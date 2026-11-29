@@ -15,21 +15,20 @@
 
     const int   cntcv =
       m.is_ok()
-          ? 7885@4{0,15770}
-              * ((*(ss - 2)->continuationCorrectionHistory)[pos.piece_on(m.to_sq())][m.to_sq()]
-                 + (*(ss - 4)->continuationCorrectionHistory)[pos.piece_on(m.to_sq())][m.to_sq()])
-            + 6307@6ply{0,12614} * (*(ss - 6)->continuationCorrectionHistory)[pos.piece_on(m.to_sq())][m.to_sq()]
-          : 80695@fallback{0,161390};
+          ? 8335@4{0,16670} * (*(ss - 2)->continuationCorrectionHistory)[pos.piece_on(m.to_sq())][m.to_sq()]
+            + 8337@4ply{0,16674} * (*(ss - 4)->continuationCorrectionHistory)[pos.piece_on(m.to_sq())][m.to_sq()]
+            + 6237@6ply{0,12614} * (*(ss - 6)->continuationCorrectionHistory)[pos.piece_on(m.to_sq())][m.to_sq()]
+          : 76511@fallback{0,161390};
 
-    return 13806@1{0,27612} * pcv + 9512@2{0,19024} * micv + 11615@3{0,23230} * (wnpcv + bnpcv) + cntcv;
+    return 14120@1{0,28240} * pcv + 9650@2{0,19300} * micv + 12401@3{0,24802} * (wnpcv + bnpcv) + cntcv;
 
 #context update_correction_history_nonPawnWeight // update_correction_history()
 
-    constexpr int nonPawnWeight = 186@;
+    constexpr int nonPawnWeight = 179@;
 
 #add
 
-    // constexpr int nonPawnWeight = 186;
+    // constexpr int nonPawnWeight = 179;
 
 #add %%TUNE_DECLARATION%%
 
@@ -43,7 +42,7 @@
 
 #context update_correction_history1 // update_correction_history()
 
-    shared.minor_piece_correction_entry(pos).minor << bonus * 150@ / 128;
+    shared.minor_piece_correction_entry(pos).minor << bonus * 144@ / 128;
     shared.nonpawn_correction_entry<WHITE>(pos).nonPawnWhite << bonus * nonPawnWeight / 128;
     shared.nonpawn_correction_entry<BLACK>(pos).nonPawnBlack << bonus * nonPawnWeight / 128;
 
@@ -53,9 +52,9 @@
     {
         const Square to = m.to_sq();
         const Piece  pc = pos.piece_on(to);
-        (*(ss - 2)->continuationCorrectionHistory)[pc][to] << bonus * 130@1 / 128;
+        (*(ss - 2)->continuationCorrectionHistory)[pc][to] << bonus * 124@1 / 128;
         (*(ss - 4)->continuationCorrectionHistory)[pc][to] << bonus * 70@2 / 128;
-        (*(ss - 6)->continuationCorrectionHistory)[pc][to] << bonus * 35@6ply / 128;
+        (*(ss - 6)->continuationCorrectionHistory)[pc][to] << bonus * 32@6ply / 128;
     }
 
 #context lowPlyHistory_fill
