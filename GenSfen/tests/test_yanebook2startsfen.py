@@ -1,6 +1,8 @@
 import sys
+import os
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import cshogi
@@ -12,6 +14,29 @@ from YaneShogiLib import flipped_sfen, trim_sfen_ply
 
 
 class StartSfenExtractionTests(unittest.TestCase):
+    def test_output_replace_failure_preserves_previous_result(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source, output = Path(directory) / 'input.db', Path(directory) / 'out.txt'
+            source.write_text(f'#YANEURAOU-DB2016 1.00\nsfen {cshogi.Board().sfen()}\n'
+                              '7g7f none 0 1 1\n', encoding='utf-8')
+            output.write_text('previous result')
+            with patch('yanebook2startsfen.os.replace', side_effect=OSError('disk full')):
+                with self.assertRaisesRegex(OSError, 'disk full'):
+                    retrieve_yanebook(str(source), str(output))
+            self.assertEqual(output.read_text(), 'previous result')
+            self.assertEqual({path.name for path in Path(directory).iterdir()}, {'input.db', 'out.txt'})
+
+    def test_output_alias_does_not_overwrite_input_book(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source, alias = Path(directory) / 'input.db', Path(directory) / 'alias.txt'
+            original = f'#YANEURAOU-DB2016 1.00\nsfen {cshogi.Board().sfen()}\n7g7f none 0 1 1\n'
+            source.write_text(original, encoding='utf-8')
+            os.link(source, alias)
+            for output in (source, alias):
+                with self.subTest(output=output), self.assertRaisesRegex(ValueError, 'different files'):
+                    retrieve_yanebook(str(source), str(output))
+                self.assertEqual(source.read_text(), original)
+
     def test_headerless_book_keeps_first_position(self):
         with tempfile.TemporaryDirectory() as directory:
             source, output = Path(directory) / 'input.db', Path(directory) / 'out.txt'

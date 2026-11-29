@@ -3,6 +3,8 @@
 import sys
 import argparse
 import itertools
+import os
+import tempfile
 from pathlib import Path
 import cshogi
 
@@ -16,6 +18,12 @@ YANEURAOU_BOOK_HEADER_V1 = "#YANEURAOU-DB2016 1.00"
 
 
 def retrieve_yanebook(yanebook_path: str, startsfens_path: str):
+    source_path = Path(yanebook_path)
+    output_path = Path(startsfens_path)
+    if source_path.resolve() == output_path.resolve() or (
+        source_path.exists() and output_path.exists() and os.path.samefile(source_path, output_path)
+    ):
+        raise ValueError('input book and output must be different files')
 
     # 先端局面
     startsfens : dict[str, int] = {}
@@ -93,12 +101,22 @@ def retrieve_yanebook(yanebook_path: str, startsfens_path: str):
 
     # ファイルに書き出す。
     count = 0
-    with open(startsfens_path, "w") as f:
-        for sfen, ply in startsfens.items():
-            f.write(f"{sfen} {ply} \n")
-            count += 1
-            if count % 10000 == 0:
-                print(f"count = {count}")
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile('w', encoding='utf-8', newline='\n',
+                                         dir=output_path.parent, delete=False,
+                                         prefix=f'.{output_path.name}.', suffix='.tmp') as f:
+            temporary = Path(f.name)
+            for sfen, ply in startsfens.items():
+                f.write(f"{sfen} {ply} \n")
+                count += 1
+                if count % 10000 == 0:
+                    print(f"count = {count}")
+        os.replace(temporary, output_path)
+        temporary = None
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
 def main():
