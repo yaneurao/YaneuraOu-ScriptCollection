@@ -102,6 +102,31 @@ class LargeBookSortTests(unittest.TestCase):
                         self.assertEqual(result.returncode, 0, result.stderr)
                         self.assertEqual(read_moves(output), expected)
 
+    def test_invalid_numeric_fields_are_rejected_without_replacing_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'input.db'
+            sfen = cshogi.Board().sfen()
+            for bad_move in ('7g7f none abc 1 1', '7g7f none 12x 1 1',
+                             '7g7f none 10 invalid 1', '7g7f none'):
+                with self.subTest(move=bad_move):
+                    source.write_text(f'#YANEURAOU-DB2016 1.00\nsfen {sfen}\n{bad_move}\n')
+                    with self.assertRaisesRegex(ValueError, 'invalid move line'):
+                        booklib.read_yaneuraou_book(str(source))
+                    with booklib.open_book_probe(source) as probe:
+                        with self.assertRaisesRegex(ValueError, 'invalid move line'):
+                            probe.probe(sfen)
+                    for script in ('sort.py', 'sort_largebook.py'):
+                        output = root / f'{script}.db'
+                        output.write_text('previous\n')
+                        extra = ['--tmp-dir', str(root)] if script == 'sort_largebook.py' else []
+                        result = subprocess.run([sys.executable, str(ROOT / 'makebook' / script),
+                                                 str(source), str(output), *extra],
+                                                capture_output=True, text=True)
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn('invalid move line', result.stderr)
+                        self.assertEqual(output.read_text(), 'previous\n')
+
     def test_equal_moves_keep_first_seen_order_across_merge_passes(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

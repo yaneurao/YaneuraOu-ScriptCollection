@@ -284,9 +284,17 @@ def read_yaneuraou_db_book_blocks(
             move = BookMove(normalize_move(parts[0]), "none", value, depth, 1)
         else:
             fields = line.split()
-            if len(fields) > 2 and fields[2].lower() == "none":
+            if len(fields) < 3:
+                raise ValueError(f"invalid move line: {path}: {line}")
+            if fields[2].lower() == "none":
                 continue
+            try:
+                value = int(fields[2])
+                depth = int(fields[3]) if len(fields) > 3 else 0
+            except ValueError as exc:
+                raise ValueError(f"invalid move line: {path}: {line}") from exc
             move = parse_book_move(line)
+            move.value, move.depth = value, depth
         insert_book_move(current_moves, move)
 
     if current_sfen != "":
