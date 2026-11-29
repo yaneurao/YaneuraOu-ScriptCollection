@@ -853,6 +853,14 @@ def user_input():
                 print_log("quit without saving")
                 break
 
+        except EOFError:
+            # 標準入力が閉じた場合、再度 input() しても復帰できない。
+            try:
+                shared.write_parameters()
+                print_log("stdin closed; parameters saved, quitting")
+            except Exception as e:
+                print_log(f"stdin closed; parameter save failed: {type(e).__name__}: {e}")
+            break
         except Exception as e:
             print_log(f"Exception :{type(e).__name__}{e}\n{traceback.format_exc()}")
 

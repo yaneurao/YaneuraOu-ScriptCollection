@@ -12,6 +12,24 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import BloodgateSPSA as spsa
 from ParamLib import Entry
 class SpsaGameTests(unittest.TestCase):
+    def test_eof_saves_once_and_exits_even_when_save_fails(self):
+        for error in (None, OSError('disk full')):
+            with self.subTest(error=error), tempfile.TemporaryDirectory() as directory:
+                config = Path(directory) / 'settings.json5'
+                config.write_text('{}', encoding='utf-8')
+                shared = Mock()
+                shared.write_parameters.side_effect = error
+                with patch.object(spsa, 'SETTING_PATH', str(config)), \
+                     patch.object(spsa, 'SharedState', return_value=shared), \
+                     patch.object(spsa, 'GameMatcher'), patch.object(spsa, 'enable_print_log'), \
+                     patch.object(spsa, 'print_log') as log, \
+                     patch('builtins.input', side_effect=EOFError) as input_mock:
+                    spsa.user_input()
+                input_mock.assert_called_once()
+                shared.write_parameters.assert_called_once_with()
+                self.assertTrue(any(('parameter save failed' if error else 'parameters saved') in str(call)
+                                    for call in log.call_args_list))
+
     def test_second_engine_start_failure_closes_first(self):
         first = Mock()
         settings = SimpleNamespace(engine_path='engine', thread_id=0)
