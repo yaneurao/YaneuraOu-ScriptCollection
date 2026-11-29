@@ -22,6 +22,30 @@ from YaneuraOuBookLib import read_yaneuraou_book
 
 
 class PureYbbTests(unittest.TestCase):
+    def test_ybb_missing_move_counts_stay_absent_when_read_or_converted(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            binary = root / 'book.ybb'
+            board = cshogi.Board()
+            moves = [booklib.BookMove(cshogi.move_to_usi(move), 'none', 100 - index, 10, index + 1)
+                     for index, move in enumerate(list(board.legal_moves)[:12])]
+            booklib.write_ybb_book({board.sfen(): moves}, binary)
+            direct = read_yaneuraou_book(str(binary))[board.sfen()]
+            with booklib.YbbBookProbe(binary) as probe:
+                probed = probe.probe(board.sfen())
+            self.assertEqual(len(direct), 12)
+            self.assertTrue(all(move.move_count == 0 for move in direct))
+            self.assertEqual(direct, probed)
+            for converter in (pure.convert_ybb_to_db, native_to_db.convert_ybb_to_db):
+                with self.subTest(converter=converter.__module__):
+                    output, work = root / f'{converter.__module__}.db', root / converter.__module__
+                    work.mkdir()
+                    converter(binary, output, work, 10, 1024, 2)
+                    converted = read_yaneuraou_book(str(output))[board.sfen()]
+                    self.assertEqual({move.move: move for move in converted},
+                                     {move.move: move for move in direct})
+                    self.assertTrue(all(move.move_count == 0 for move in converted))
+
     def test_unsorted_temporary_run_preserves_existing_output(self):
         cases = (
             ('ybb', native_to_ybb.YbbRunWriter, native_to_ybb.write_final_ybb),

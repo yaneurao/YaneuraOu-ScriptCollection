@@ -404,7 +404,7 @@ class YbbBookProbe(BookProbe):
                     moves_blob[offset : offset + self.move_struct.size]
                 )
                 depth = 0
-            moves.append(BookMove(move16_to_usi(board, move16), "none", value, depth, 1))
+            moves.append(BookMove(move16_to_usi(board, move16), "none", value, depth, 0))
         return moves
 
 
@@ -554,7 +554,7 @@ def read_ybb_book_blocks(
                     )
                     depth = 0
                 moves.append(
-                    BookMove(move16_to_usi(board, move16), "none", value, depth, 1)
+                    BookMove(move16_to_usi(board, move16), "none", value, depth, 0)
                 )
 
             yield sfen, moves

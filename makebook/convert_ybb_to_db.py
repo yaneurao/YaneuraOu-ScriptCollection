@@ -272,7 +272,7 @@ def ybb_record_to_db_block(
 
     lines = [f"sfen {sfen_no_ply} {ply}\n"]
     for move16, value, depth in moves:
-        lines.append(f"{move16_to_usi(board, move16)} none {value} {depth}\n")
+        lines.append(f"{move16_to_usi(board, move16)} none {value} {depth} 0\n")
 
     key = sfen_no_ply.encode("utf-8")
     block = "".join(lines).encode("utf-8")
