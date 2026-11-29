@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
-from conversion_paths import require_distinct_files
+from conversion_paths import require_distinct_files, require_unchanged_source, source_signature
 
 
 YANEURAOU_BOOK_HEADER_V1 = "#YANEURAOU-DB2016 1.00"
@@ -1050,6 +1050,7 @@ def convert_db_to_ybb(
     chunk_estimated_bytes = 0
     run_index = 0
     total_positions = 0
+    input_signature = source_signature(input_db.stat())
     input_positions = count_yaneuraou_db_positions(input_db)
     print(f"input positions: {input_positions:,}")
 
@@ -1087,6 +1088,7 @@ def convert_db_to_ybb(
         current_sfen = ""
 
     with input_db.open("r", encoding="utf-8-sig", errors="replace") as f:
+        require_unchanged_source(input_db, input_signature, f)
         for line_number, raw_line in enumerate(f, 1):
             line = raw_line.strip()
             if not line or line.startswith("#") or line.startswith("//"):
@@ -1115,6 +1117,7 @@ def convert_db_to_ybb(
                 current_moves[previous] = record
             if len(current_moves) > 65535:
                 raise ValueError(f"line {line_number}: too many moves: {current_sfen}")
+        require_unchanged_source(input_db, input_signature, f)
 
     finish_current()
     flush_ybb_chunk(chunk_records, run_paths, work_dir, run_index, move_record_size, total_positions, input_positions)
@@ -1196,6 +1199,7 @@ def convert_ybb_to_db(
     validate_conversion_limits(chunk_positions, chunk_bytes, max_open_runs)
     input_ybb = resolve_ybb_input(input_base)
     require_distinct_files(input_ybb, output_db)
+    input_signature = source_signature(input_ybb.stat())
     record_count, flags = read_ybb_header(input_ybb)
     print(f"input positions: {record_count:,}")
     move_struct = YBB_MOVE_DEPTH_STRUCT if flags & YBB_FLAG_MOVE_DEPTH else YBB_MOVE_STRUCT
@@ -1211,6 +1215,7 @@ def convert_ybb_to_db(
     previous_packed_sfen: bytes | None = None
 
     with input_ybb.open("rb") as index_file, input_ybb.open("rb") as moves_file:
+        require_unchanged_source(input_ybb, input_signature, index_file, moves_file)
         index_file.seek(YBB_HEADER_STRUCT.size)
         for index in range(record_count):
             header = index_file.read(YBB_INDEX_STRUCT.size)
@@ -1234,6 +1239,7 @@ def convert_ybb_to_db(
             if len(chunk_records) >= chunk_positions or chunk_estimated_bytes >= chunk_bytes:
                 run_index = flush_db_chunk(chunk_records, run_paths, work_dir, run_index, index + 1, record_count)
                 chunk_estimated_bytes = 0
+        require_unchanged_source(input_ybb, input_signature, index_file, moves_file)
 
     flush_db_chunk(chunk_records, run_paths, work_dir, run_index, record_count, record_count)
     run_paths = reduce_db_runs(run_paths, work_dir, max_open_runs, chunk_positions)

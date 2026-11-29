@@ -21,6 +21,47 @@ from YaneuraOuBookLib import read_yaneuraou_book
 
 
 class PureYbbTests(unittest.TestCase):
+    def test_changed_db_input_preserves_existing_ybb(self):
+        for module in (pure, native_to_ybb):
+            with self.subTest(module=module.__name__), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source, output, work = root / 'input.db', root / 'output.ybb', root / 'work'
+                work.mkdir()
+                source.write_text(f'# NOE:1\nsfen {cshogi.Board().sfen()}\n7g7f none 1 10 1\n')
+                output.write_bytes(b'previous')
+                original = module.parse_move_line
+                def change_input(line):
+                    with source.open('a') as file:
+                        file.write('# changed\n')
+                    return original(line)
+                with patch.object(module, 'parse_move_line', side_effect=change_input):
+                    with self.assertRaisesRegex(ValueError, 'input file changed'):
+                        module.convert_db_to_ybb(source, output, work, 10, 1024, 2, True)
+                self.assertEqual(output.read_bytes(), b'previous')
+
+    def test_changed_ybb_input_preserves_existing_db(self):
+        for module in (pure, native_to_db):
+            with self.subTest(module=module.__name__), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source, output, work = root / 'input.ybb', root / 'output.db', root / 'work'
+                work.mkdir()
+                packed = pure.pack_sfen_text(cshogi.Board().sfen())
+                move = pure.usi_to_move16('7g7f')
+                source.write_bytes(pure.YBB_HEADER_STRUCT.pack(pure.YBB_MAGIC, 1, 0)
+                                   + pure.YBB_INDEX_STRUCT.pack(packed, 0, 1, 1)
+                                   + pure.YBB_MOVE_STRUCT.pack(move, 1))
+                output.write_bytes(b'previous')
+                original = module.ybb_record_to_db_block
+                def change_input(*args):
+                    result = original(*args)
+                    with source.open('ab') as file:
+                        file.write(b'x')
+                    return result
+                with patch.object(module, 'ybb_record_to_db_block', side_effect=change_input):
+                    with self.assertRaisesRegex(ValueError, 'input file changed'):
+                        module.convert_ybb_to_db(source, output, work, 10, 1024, 2)
+                self.assertEqual(output.read_bytes(), b'previous')
+
     def test_truncated_ybb_does_not_replace_existing_db(self):
         for converter in (pure.convert_ybb_to_db, native_to_db.convert_ybb_to_db):
             for location in ('index', 'moves'):

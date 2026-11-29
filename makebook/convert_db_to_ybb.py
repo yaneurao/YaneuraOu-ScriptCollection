@@ -17,7 +17,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import BinaryIO
 
-from conversion_paths import require_distinct_files
+from conversion_paths import require_distinct_files, require_unchanged_source, source_signature
 
 import cshogi
 
@@ -360,6 +360,7 @@ def convert_db_to_ybb(
     chunk_estimated_bytes = 0
     run_index = 0
     total_positions = 0
+    input_signature = source_signature(input_db.stat())
     input_positions = count_yaneuraou_db_positions(input_db)
     print(f"input positions: {input_positions:,}")
 
@@ -401,6 +402,7 @@ def convert_db_to_ybb(
         current_sfen = ""
 
     with input_db.open("r", encoding="utf-8-sig", errors="replace") as f:
+        require_unchanged_source(input_db, input_signature, f)
         for line_number, raw_line in enumerate(f, 1):
             line = raw_line.strip()
             if not line or line.startswith("#") or line.startswith("//"):
@@ -433,6 +435,7 @@ def convert_db_to_ybb(
                 current_moves[previous] = record
             if len(current_moves) > 65535:
                 raise ValueError(f"line {line_number}: too many moves: {current_sfen}")
+        require_unchanged_source(input_db, input_signature, f)
 
     finish_current()
     flush_chunk(
