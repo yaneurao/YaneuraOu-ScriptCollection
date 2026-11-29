@@ -9,6 +9,22 @@ import kif_extractor_common as extractor
 
 
 class FloodgateDateBoundaryTest(unittest.TestCase):
+    def test_split_date_precedes_older_dated_ancestor_and_archive_year(self):
+        for ancestor in ('20250101120000', 'wdoor2025'):
+            with self.subTest(ancestor=ancestor), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source_dir = root / ancestor / '2026' / '01' / '02'
+                source_dir.mkdir(parents=True)
+                source = source_dir / 'game.csa'
+                source.write_text('V2.2\nN+Alice\nN-Bob\nPI\n+\n+7776FU\n%TORYO\n')
+                self.assertEqual(extractor.infer_game_date_from_path(source).isoformat(), '2026-01-02')
+                self.assertEqual(extractor.infer_year_from_path(source, 'floodgate'), 2026)
+                output = root / 'output.txt'
+                stats = extractor.run_extractor(root / ancestor, output, source_kind='floodgate',
+                                                 start_date='2026-01-02', end_date='2026-01-02')
+                self.assertEqual(stats.selected, 1)
+                self.assertEqual(output.read_text().splitlines(), ['startpos moves 7g7f'])
+
     def test_single_game_header_date_can_override_archive_year(self):
         game = ('V2.2\nN+Alice\nN-Bob\n$START_TIME:2026/01/02 12:00:00\n'
                 "'black_rate: 4000\n'white_rate: 4000\nPI\n+\n+7776FU\n%TORYO\n")

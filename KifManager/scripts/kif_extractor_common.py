@@ -790,11 +790,15 @@ def date_filter_passes(
 def infer_year_from_path(path: Path, source_kind: str) -> int | None:
     parts = [part.lower() for part in path.parts]
     if source_kind == "floodgate":
-        for part in reversed(parts):
+        for index in range(len(parts) - 1, -1, -1):
+            part = parts[index]
             timestamp = find_datetime_in_text(part)
             if timestamp is not None:
                 return timestamp.year
             day = find_date_in_text(part)
+            if day is not None:
+                return day.year
+            day = split_path_date(parts, index)
             if day is not None:
                 return day.year
             match = re.search(r"wdoor(20\d{2})", part)
@@ -815,14 +819,28 @@ def infer_year_from_path(path: Path, source_kind: str) -> int | None:
     return None
 
 
+def split_path_date(parts: Sequence[str], end_index: int) -> date | None:
+    """Recognize a date spanning three complete path components."""
+    if end_index < 2:
+        return None
+    match = SEPARATED_DATE_RE.fullmatch("/".join(parts[end_index - 2:end_index + 1]))
+    if match is None:
+        return None
+    return make_date_from_parts(*match.groups())
+
+
 def infer_game_time_from_path(path: Path) -> tuple[date | None, datetime | None]:
     # The closest component with a date describes the game more specifically
     # than a dated ancestor. Keep the date and time from the same component.
-    for part in reversed(path.parts):
+    for index in range(len(path.parts) - 1, -1, -1):
+        part = path.parts[index]
         timestamp = find_datetime_in_text(part)
         if timestamp is not None:
             return timestamp.date(), timestamp
         day = find_date_in_text(part)
+        if day is not None:
+            return day, None
+        day = split_path_date(path.parts, index)
         if day is not None:
             return day, None
 
