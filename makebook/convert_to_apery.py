@@ -69,6 +69,11 @@ def usi_to_apery_move16(move: str) -> int:
 
 
 def convert_to_apery(src: str, dst: str) -> None:
+    source, destination = Path(src), Path(dst)
+    if source.resolve() == destination.resolve() or (
+        source.exists() and destination.exists() and os.path.samefile(source, destination)
+    ):
+        raise ValueError("source and destination must be different files")
     book = BookLib.read_yaneuraou_book(src)
 
     keyed_entries = []
@@ -85,7 +90,6 @@ def convert_to_apery(src: str, dst: str) -> None:
 
     keyed_entries.sort(key=lambda item: item[0])
 
-    destination = Path(dst)
     fd, name = tempfile.mkstemp(prefix=f".{destination.name}.", suffix=".tmp", dir=destination.parent)
     temporary = Path(name)
     try:

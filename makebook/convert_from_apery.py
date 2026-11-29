@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from dataclasses import dataclass
 from collections import defaultdict
@@ -106,6 +107,11 @@ def is_legal_move16(board: cshogi.Board, move16: int) -> bool:
 
 
 def convert_from_apery(src: str, dst: str, unreg_depth: int) -> None:
+    source, destination = Path(src), Path(dst)
+    if source.resolve() == destination.resolve() or (
+        source.exists() and destination.exists() and os.path.samefile(source, destination)
+    ):
+        raise ValueError("source and destination must be different files")
     sys.setrecursionlimit(max(10000, sys.getrecursionlimit()))
 
     apery_book = read_apery_entries(src)

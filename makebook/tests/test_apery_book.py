@@ -8,11 +8,29 @@ import cshogi
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from convert_from_apery import read_apery_entries
+from convert_from_apery import convert_from_apery, read_apery_entries
 from convert_to_apery import convert_to_apery, usi_to_apery_move16
 
 
 class AperyBookTests(unittest.TestCase):
+    def test_input_output_alias_is_rejected_before_conversion(self):
+        for converter in (convert_to_apery, lambda source, dest: convert_from_apery(source, dest, 1)):
+            for kind in ('same', 'hardlink', 'symlink'):
+                with self.subTest(converter=converter, kind=kind), tempfile.TemporaryDirectory() as directory:
+                    source = Path(directory) / 'source.db'
+                    source.write_bytes(b'original input')
+                    output = source if kind == 'same' else Path(directory) / 'output.bin'
+                    if kind == 'hardlink':
+                        os.link(source, output)
+                    elif kind == 'symlink':
+                        try:
+                            output.symlink_to(source)
+                        except OSError as exc:
+                            self.skipTest(f'symlinks unavailable: {exc}')
+                    with self.assertRaisesRegex(ValueError, 'source and destination must be different'):
+                        converter(str(source), str(output))
+                    self.assertEqual(source.read_bytes(), b'original input')
+
     def test_invalid_move_is_rejected_without_overwriting_output(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / 'book.db'
@@ -63,3 +81,4 @@ class AperyBookTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+import os
