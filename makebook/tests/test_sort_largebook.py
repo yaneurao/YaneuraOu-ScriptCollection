@@ -19,6 +19,27 @@ import YaneuraOuBookLib as booklib
 
 
 class LargeBookSortTests(unittest.TestCase):
+    def test_interleaved_equivalent_sfens_keep_last_move_value(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'input.db'
+            sfen = cshogi.Board().sfen()
+            source.write_text(f'#YANEURAOU-DB2016 1.00\nsfen {sfen}\n7g7f none 10 10 1\n'
+                              f'sfen {sfen[:-1]}01\n7g7f none 20 20 1\n'
+                              f'sfen {sfen}\n7g7f none 30 30 1\n')
+            outputs = []
+            for script, chunk in (('sort.py', None), ('sort_largebook.py', 1),
+                                  ('sort_largebook.py', 100)):
+                output = root / f'{script}-{chunk}.db'
+                extra = [] if chunk is None else ['--tmp-dir', str(root), '--chunk-positions', str(chunk)]
+                result = subprocess.run([sys.executable, str(ROOT / 'makebook' / script),
+                                         str(source), str(output), *extra], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                outputs.append(booklib.read_yaneuraou_book(str(output)))
+            self.assertTrue(all(result == outputs[0] for result in outputs))
+            move = outputs[0][sfen][0]
+            self.assertEqual((move.value, move.depth, move.move_count), (30, 30, 3))
+
     def test_equivalent_sfen_spellings_merge_before_writing(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

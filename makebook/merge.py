@@ -124,8 +124,10 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
 
-    book1 = dict(normalized_book_entries(read_yaneuraou_book(args.src1, ignore_book_ply=args.ignore_book_ply)))
-    book2 = dict(normalized_book_entries(read_yaneuraou_book(args.src2, ignore_book_ply=args.ignore_book_ply)))
+    book1 = dict(normalized_book_entries(read_yaneuraou_book(
+        args.src1, ignore_book_ply=args.ignore_book_ply, normalize_positions=True)))
+    book2 = dict(normalized_book_entries(read_yaneuraou_book(
+        args.src2, ignore_book_ply=args.ignore_book_ply, normalize_positions=True)))
     if args.mode:
         side1, side2 = args.mode[0], args.mode[1]
         book1 = filter_book_by_side(book1, side1)

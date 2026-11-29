@@ -24,7 +24,7 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    book = read_yaneuraou_book(args.src, ignore_book_ply=args.ignore_book_ply)
+    book = read_yaneuraou_book(args.src, ignore_book_ply=args.ignore_book_ply, normalize_positions=True)
     write_yaneuraou_book(book, args.dst)
     print(f"positions = {len(book)}")
     print(f"entries   = {sum(len(moves) for moves in book.values())}")

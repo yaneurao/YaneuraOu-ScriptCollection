@@ -184,12 +184,15 @@ def insert_book_move(moves: list[BookMove], new_move: BookMove) -> None:
     moves.append(new_move)
 
 
-def read_yaneuraou_book(path: str, *, ignore_book_ply: bool = False) -> dict[str, list[BookMove]]:
+def read_yaneuraou_book(path: str, *, ignore_book_ply: bool = False,
+                        normalize_positions: bool = False) -> dict[str, list[BookMove]]:
     book: dict[str, list[BookMove]] = {}
 
     for sfen, block_moves in read_yaneuraou_book_blocks(
         path, ignore_book_ply=ignore_book_ply
     ):
+        if normalize_positions:
+            sfen = normalize_sfen(sfen)
         moves = book.setdefault(sfen, [])
         for move in block_moves:
             insert_book_move(moves, move)

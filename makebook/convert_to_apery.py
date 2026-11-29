@@ -74,7 +74,7 @@ def convert_to_apery(src: str, dst: str) -> None:
         source.exists() and destination.exists() and os.path.samefile(source, destination)
     ):
         raise ValueError("source and destination must be different files")
-    book = BookLib.read_yaneuraou_book(src)
+    book = BookLib.read_yaneuraou_book(src, normalize_positions=True)
 
     keyed_entries = []
     board = cshogi.Board()

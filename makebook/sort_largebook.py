@@ -123,6 +123,7 @@ def make_sorted_runs(
         chunk.clear()
 
     for sfen, moves in read_yaneuraou_book_blocks(src, ignore_book_ply=ignore_book_ply):
+        sfen = normalize_sfen(sfen)
         dst_moves = chunk.setdefault(sfen, [])
         merge_move_lists(dst_moves, moves)
         if len(chunk) >= chunk_positions:
