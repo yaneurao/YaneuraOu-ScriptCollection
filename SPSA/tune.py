@@ -300,7 +300,7 @@ def validate_parameter_range(param:Entry, bounds:tuple):
         raise ValueError(f"{param.name}: 値 {param.v} (適用値 {effective}) は範囲 [{lower}, {upper}] 外です")
 
 
-def get_target_path(filename:str)->str:
+def get_target_path(filename:str, target_dir:str)->str:
     """ tuneファイル内のWindows形式パスを実行環境のパスに変換する。"""
 
     filename = filename.replace("\\", os.sep)
@@ -356,10 +356,10 @@ def replace_parameter_names(lines:list[str], replacements:dict[str,str])->list[s
     ]
 
 
-def get_context_matches(filename:str, context:list[str]):
+def get_context_matches(filename:str, context:list[str], target_dir:str):
     """ ファイルのなかのcontextに合致した箇所を取得する。"""
 
-    path = get_target_path(filename)
+    path = get_target_path(filename, target_dir)
     # print(path)
 
     if not os.path.exists(path):
@@ -374,10 +374,10 @@ def get_context_matches(filename:str, context:list[str]):
     return path, filetext, matches
 
 
-def get_context_numbers(filename:str, context:list[str])->list[str]:
+def get_context_numbers(filename:str, context:list[str], target_dir:str)->list[str]:
     """ context内の`@`付き数値に対応する、現在のソースコード上の数値を取得する。"""
 
-    _, _, matches = get_context_matches(filename, context)
+    _, _, matches = get_context_matches(filename, context, target_dir)
 
     if len(matches) != 1:
         print("target context : ")
@@ -387,10 +387,10 @@ def get_context_numbers(filename:str, context:list[str])->list[str]:
     return list(matches[0].groups())
 
 
-def replace_context(filename:str, context:list[str], modified:list[str]):
+def replace_context(filename:str, context:list[str], modified:list[str], target_dir:str):
     """ ファイルのなかのcontextに合致したところをmodifiedに置換する。"""
 
-    path, filetext, matches = get_context_matches(filename, context)
+    path, filetext, matches = get_context_matches(filename, context, target_dir)
 
     if len(matches) != 1:
         print("target context : ")
@@ -405,11 +405,11 @@ def replace_context(filename:str, context:list[str], modified:list[str]):
     with open(path, 'w', encoding='utf-8') as f:
         f.write(new_text)
 
-def add_content(filename:str, marker : str, lines: list[str]):
+def add_content(filename:str, marker : str, lines: list[str], target_dir:str):
     """
     ソースファイルのmarkerが書いてある行の次の行にlinesを追加する。
     """
-    path = get_target_path(filename)
+    path = get_target_path(filename, target_dir)
 
     if not os.path.exists(path):
         raise Exception(f"file not found : {path}")
@@ -551,7 +551,7 @@ def apply_parameters(tune_file:str , params_file : str, target_dir:str):
 
         context  = content_block.content
         replaced = context_lines
-        replace_context(filename, context, replaced)
+        replace_context(filename, context, replaced, target_dir)
 
         print(f"Patch applied to {prefix} .. done.")
 
@@ -606,7 +606,7 @@ def tune_parameters(tune_file:str, params_file : str, target_dir:str):
             return
 
         filename = tune_block.setblock['file']
-        source_numbers = get_context_numbers(filename, block.content)
+        source_numbers = get_context_numbers(filename, block.content, target_dir)
 
         if len(source_numbers) != len(params_name):
             raise Exception(f"Error : parameter count mismatch, file = {filename}, prefix = {prefix}, params = {len(params_name)}, source numbers = {len(source_numbers)}")
@@ -686,19 +686,19 @@ def tune_parameters(tune_file:str, params_file : str, target_dir:str):
             if block_name:
                 print(f"add block, prefix = {prefix} , name = {block_name}")
                 # block_nameをマーカーとして、その次の行に追加する
-                add_content(filename, block_name, modified_block2)
+                add_content(filename, block_name, modified_block2, target_dir)
             else:
                 # context block名
                 prefix = content_block.params[0] if content_block.params else ""
                 print(f"replace block, prefix = {prefix}")
 
                 # contextが合致する箇所を探す。
-                replace_context(filename, context, modified_block2)
+                replace_context(filename, context, modified_block2, target_dir)
                 replaced = True
 
         if not replaced:
             print(f"modified block, prefix = {prefix}")
-            replace_context(filename, context, modified_block)
+            replace_context(filename, context, modified_block, target_dir)
 
         # あと、ここで得られた変数を追加する。
         #  "int myValue;"" みたいな文字列と、
@@ -720,9 +720,9 @@ def tune_parameters(tune_file:str, params_file : str, target_dir:str):
         # `#set tune`と`#set declare`で指定されたところに追加する。
 
         if 'declaration' in tune_block.setblock:
-            add_content(filename, tune_block.setblock['declaration'], tune_params_to_declare)
+            add_content(filename, tune_block.setblock['declaration'], tune_params_to_declare, target_dir)
         if 'options' in tune_block.setblock:
-            add_content(filename, tune_block.setblock['options']    , tune_params_to_options)
+            add_content(filename, tune_block.setblock['options']    , tune_params_to_options, target_dir)
 
     print("end tune_parameters()")
 

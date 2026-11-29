@@ -1,4 +1,5 @@
 import sys
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -127,6 +128,39 @@ class ParameterSafetyTests(unittest.TestCase):
                 with self.assertRaisesRegex(Exception, 'Y_1'):
                     tune.apply_parameters(str(config), str(params), d)
             self.assertEqual(source.read_text(), original)
+
+    def test_api_uses_requested_target_even_if_global_points_elsewhere(self):
+        for command in (tune.apply_parameters, tune.tune_parameters):
+            with self.subTest(command=command.__name__), tempfile.TemporaryDirectory() as d:
+                root = Path(d)
+                wrong, target = root / 'wrong', root / 'target'
+                wrong.mkdir()
+                target.mkdir()
+                for folder in (wrong, target):
+                    (folder / 'x.cpp').write_text('int x = 6;\n')
+                config = root / 'x.tune'
+                config.write_text('#set file x.cpp\n#context X\nint x = 6@;\n')
+                params = root / 'x.params'
+                params.write_text('X_1,int,8,0,20,1,0.002\n')
+                with patch.object(tune, 'target_dir', str(wrong), create=True):
+                    command(str(config), str(params), str(target))
+                self.assertEqual((wrong / 'x.cpp').read_text(), 'int x = 6;\n')
+                self.assertEqual((target / 'x.cpp').read_text().strip(),
+                                 'int x = 8;' if command is tune.apply_parameters else 'int x = X_1;')
+
+    def test_cli_uses_requested_target(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            source = root / 'x.cpp'
+            source.write_text('int x = 6;\n')
+            config = root / 'x.tune'
+            config.write_text('#set file x.cpp\n#context X\nint x = 6@;\n')
+            params = root / 'x.params'
+            params.write_text('X_1,int,8,0,20,1,0.002\n')
+            result = subprocess.run([sys.executable, tune.__file__, 'apply', str(config), d, str(params)],
+                                    capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            self.assertEqual(source.read_text().strip(), 'int x = 8;')
 
     def test_explicit_options_validate_duplicates_and_values(self):
         for directives in (
