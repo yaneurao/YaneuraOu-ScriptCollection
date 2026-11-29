@@ -436,7 +436,7 @@ python teacher/csa_to_hcpe.py --input floodgate_csa_dir --output floodgate3800.h
 | `--filter_rating` | `0` | 両対局者のrating下限。0ならratingで絞らない。`--filter-rating` でも指定できる。 |
 | `--filter_moves` | `16` | この手数未満の棋譜を除外する。 |
 | `--no-draw` | off | 千日手を出力から除外する。 |
-| `--out_maxmove` | off | 持将棋/最大手数系の棋譜を出力に含める。 |
+| `--out_maxmove` | off | 持将棋と `%MAX_MOVES` の棋譜を出力に含める。勝敗が未記載の `%MAX_MOVES` は `gameResult=0`（引き分け扱い）で出力する。 |
 | `--uniq` | off | 同じ初期局面・同じ指し手列の棋譜を重複除去する。 |
 | `--teacher-eval` | `0` | HCPEの `eval` に書く固定値。 |
 

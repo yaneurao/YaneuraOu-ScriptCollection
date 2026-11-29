@@ -14,6 +14,24 @@ sys.path.insert(0, str(SCRIPT.parent))
 
 
 class CsaInputAliasTests(unittest.TestCase):
+    def test_max_moves_requires_opt_in_and_writes_draw_result(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'game.csa', root / 'out.hcpe'
+            source.write_text('V2.2\nN+Black\nN-White\nPI\n+\n+7776FU\n%MAX_MOVES\n')
+            for enabled in (False, True):
+                args = [sys.executable, str(SCRIPT), str(source), str(output), '--filter-moves', '0']
+                if enabled:
+                    args.append('--out_maxmove')
+                result = subprocess.run(args, capture_output=True, text=True, timeout=20)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(output.stat().st_size, 38 if enabled else 0)
+                if enabled:
+                    sys.path.insert(0, str(SCRIPT.parents[1] / 'CommonLib'))
+                    import numpy as np
+                    from TeacherFormatLib import HCPE
+                    self.assertEqual(np.fromfile(output, dtype=HCPE)['gameResult'].tolist(), [0])
+
     def test_multistatement_games_keep_moves_results_and_rating_sections(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

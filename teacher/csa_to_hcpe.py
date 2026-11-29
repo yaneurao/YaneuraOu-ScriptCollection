@@ -281,7 +281,7 @@ def main() -> None:
     if args.include_draw:
         endgames.add("%SENNICHITE")
     if args.out_maxmove:
-        endgames.add("%JISHOGI")
+        endgames.update({"%JISHOGI", "%MAX_MOVES"})
 
     stats = Stats(files=len(csa_files))
     duplicates: set[str] = set()
