@@ -349,7 +349,12 @@ def should_prune_kifu_directory(
     folder_date = parse_floodgate_daily_folder_date(path.name)
     if folder_date is None:
         return False
-    return not date_filter_passes(folder_date, date_filter)
+    # The interval ends at midnight *inclusive* on the following day.  A
+    # daily folder can therefore contain that one boundary game even though
+    # its date is later than end_date; inspect its filenames before excluding it.
+    first = date_filter.start_datetime.date() if date_filter.start_datetime is not None else date_filter.start_date
+    last = date_filter.end_datetime.date() if date_filter.end_datetime is not None else date_filter.end_date
+    return (first is not None and folder_date < first) or (last is not None and folder_date > last)
 
 
 def path_may_pass_date_filter(path: Path, date_filter: DateFilter | None) -> bool:
