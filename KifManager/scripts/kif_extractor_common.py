@@ -249,6 +249,9 @@ def floodgate14_rating_cache_path(cache_dir: Path, rating_date: date) -> Path:
 def parse_floodgate14_rating_text(text: str) -> dict[str, float]:
     parser = Floodgate14RatingHtmlParser()
     parser.feed(text)
+    parser.close()
+    if parser.in_rating_table:
+        raise RuntimeError("floodgate14 ratingの表が途中で切れています")
     if parser.ratings:
         return parser.ratings
 
