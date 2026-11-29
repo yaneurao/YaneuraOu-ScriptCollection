@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import os
 from pathlib import Path
+import re
 import shutil
 import stat
 import sys
@@ -151,9 +152,22 @@ def collect_teacher_files(src_dir: Path, recursive: bool, fmt: str) -> list[Path
     return files
 
 
-def ensure_output_dir(path: Path, *, force: bool, prefix: str, fmt: str) -> None:
+def existing_output_files(path: Path, prefix: str, fmt: str, digits: int) -> list[Path]:
+    pattern = re.compile(rf"{re.escape(prefix)}-([0-9]+)\.{re.escape(fmt)}\Z")
+    result = []
+    for candidate in path.iterdir():
+        match = pattern.fullmatch(candidate.name)
+        if match is None or candidate.is_dir():
+            continue
+        number = int(match.group(1))
+        if number > 0 and match.group(1) == f"{number:0{digits}d}":
+            result.append(candidate)
+    return result
+
+
+def ensure_output_dir(path: Path, *, force: bool, prefix: str, fmt: str, digits: int) -> None:
     path.mkdir(parents=True, exist_ok=True)
-    existing_outputs = sorted(path.glob(f"{prefix}-*.{fmt}"))
+    existing_outputs = existing_output_files(path, prefix, fmt, digits)
     other_entries = [p for p in path.iterdir() if p.name != ".gitkeep" and p not in existing_outputs]
     if other_entries and not force:
         raise FileExistsError(f"destination folder is not empty: {path} (use --force to allow this)")
@@ -321,7 +335,7 @@ def main() -> None:
     position_field = format_info["position_field"]
 
     input_files = collect_teacher_files(args.src_teacher_folder, args.recursive, fmt)
-    ensure_output_dir(args.dst_teacher_folder, force=args.force, prefix=args.prefix, fmt=fmt)
+    ensure_output_dir(args.dst_teacher_folder, force=args.force, prefix=args.prefix, fmt=fmt, digits=args.digits)
 
     tmp_root = args.tmp_dir if args.tmp_dir is not None else args.dst_teacher_folder
     tmp_root.mkdir(parents=True, exist_ok=True)
@@ -364,7 +378,7 @@ def main() -> None:
                 seed=args.seed,
             )
             outputs = [args.dst_teacher_folder / path.name for path in staged_outputs]
-            old_outputs = set(args.dst_teacher_folder.glob(f"{args.prefix}-*.{fmt}"))
+            old_outputs = set(existing_output_files(args.dst_teacher_folder, args.prefix, fmt, args.digits))
             for staged, output in zip(staged_outputs, outputs):
                 staged.replace(output)
             for obsolete in old_outputs.difference(outputs):

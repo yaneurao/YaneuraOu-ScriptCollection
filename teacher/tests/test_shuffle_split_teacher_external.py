@@ -84,6 +84,27 @@ class ShuffleSplitSafetyTests(unittest.TestCase):
             self.assertEqual((output / 'shuffled-00001.hcpe').read_bytes(), bytes(range(38)))
             self.assertFalse((output / 'shuffled-00002.hcpe').exists())
 
+    def test_force_preserves_unrelated_prefix_matches(self):
+        for prefix in ('shuffled', 'mix[1]'):
+            with self.subTest(prefix=prefix), tempfile.TemporaryDirectory() as directory:
+                source, output = Path(directory) / 'source', Path(directory) / 'output'
+                source.mkdir()
+                output.mkdir()
+                (source / 'input.hcpe').write_bytes(bytes(range(38)))
+                keep = [output / f'{prefix}-backup.hcpe', output / f'{prefix}-02.hcpe',
+                        output / 'mix1-00002.hcpe']
+                for path in keep:
+                    path.write_bytes(b'keep')
+                stale = output / f'{prefix}-00002.hcpe'
+                stale.write_bytes(b'stale')
+                result = subprocess.run([sys.executable, str(SCRIPT), str(source), str(output),
+                                         '--force', '--prefix', prefix, '--bucket-count', '2'],
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertFalse(stale.exists())
+                for path in keep:
+                    self.assertEqual(path.read_bytes(), b'keep')
+
     def test_separate_directories_preserve_all_records(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "source"
