@@ -296,6 +296,19 @@ class BookLoadingTests(unittest.TestCase):
                         self.assertEqual([m.move for m in book.body[bookminer.SFEN_START].moveinfos],
                                          ['2g2f', '7g7f'])
 
+    def test_comma_moves_preserve_depth_and_trim_whitespace(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'comma.db'
+            path.write_text(f'#YANEURAOU-DB2016 1.00\nsfen {bookminer.SFEN_START_PLY1}\n'
+                            '7g7f, 100, 9\n2g2f,-5\n1g1f, None, 2\n')
+            for reader in (bookminer.read_bookminer_backup, bookminer.read_yaneuraou_book):
+                with self.subTest(reader=reader.__name__):
+                    book = bookminer.Book()
+                    reader(book, str(path))
+                    position = book.body[bookminer.SFEN_START]
+                    self.assertEqual({m.move: (m.eval, m.depth) for m in position.moveinfos},
+                                     {'7g7f': (100, 9), '2g2f': (-5, 0)})
+
     def test_rejects_move_before_first_sfen_without_contaminating_position(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'malformed.db'

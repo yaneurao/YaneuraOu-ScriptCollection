@@ -2552,15 +2552,16 @@ def bfs_for_ply(book:Book):
 
 def parse_book_move_line(line:str, normalize_eval:bool = True)->MoveInfo:
     if ',' in line:
-        move, eval_str, *_ = line.split(',')
-        depth = 0
+        parts = [part.strip() for part in line.split(',')]
+        move, eval_str = parts[:2]
+        depth = int(parts[2]) if len(parts) >= 3 and eval_str.lower() != 'none' else 0
     else:
         parts = line.split()
         move = parts[0]
         eval_str = parts[2]
         depth = int(parts[3]) if len(parts) >= 4 else 0
 
-    if eval_str == 'None':
+    if eval_str.lower() == 'none':
         eval = None
     else:
         eval_raw = int(eval_str)

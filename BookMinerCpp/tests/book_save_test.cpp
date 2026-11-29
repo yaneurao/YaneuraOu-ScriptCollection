@@ -102,6 +102,22 @@ int main(int argc, char** argv)
         if (!rejected) throw std::runtime_error(std::string("malformed position move was accepted: ") + text);
     }
     {
+        const auto input = dir / "comma.db";
+        { std::ofstream out(input); out << "#YANEURAOU-DB2016 1.00\nsfen " << bookminer::StartSfenPly1
+            << "\n7g7f, 100, 9\n2g2f,-5\n1g1f, None, 2\n"; }
+        bookminer::BookStore book;
+        book.load_yaneuraou_book(input, false, nullptr, nullptr);
+        const auto loaded = book.find_position_copy(bookminer::StartSfenPly1);
+        auto probe = bookminer::open_book_probe(input);
+        const auto probed = probe->find_position_copy(bookminer::StartSfenPly1);
+        for (const auto* position : {&loaded, &probed})
+        {
+            if (!*position || (*position)->moves.size() != 2 || (*position)->moves[0].depth != 9
+                || (*position)->moves[0].eval != 100 || (*position)->moves[1].depth != 0)
+                throw std::runtime_error("comma book move lost its depth or whitespace handling");
+        }
+    }
+    {
         const auto input = dir / "commented.db";
         { std::ofstream out(input, std::ios::binary); out << "\xef\xbb\xbf  #YANEURAOU-DB2016 1.00\r\n"
               << "  // comment\r\n\t  \r\n  sfen " << bookminer::StartSfenPly1

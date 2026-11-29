@@ -138,11 +138,21 @@ ParsedMoveLine parse_book_move_line(const std::string& line, bool normalize_eval
 
     if (line.find(',') != std::string::npos)
     {
-        const auto parts = split_char(line, ',');
+        auto parts = split_char(line, ',');
         if (parts.size() < 2)
             throw std::runtime_error("invalid comma move line: " + line);
+        for (auto& part : parts)
+            normalize_db_line(part);
         move_text = parts[0];
         eval_text = parts[1];
+        if (parts.size() >= 3 && eval_text != "None")
+        {
+            int depth = 0;
+            if (!parse_int(parts[2], depth))
+                throw std::runtime_error("invalid depth: " + parts[2]);
+            if (depth >= 0)
+                parsed.depth = static_cast<std::uint16_t>(std::min(depth, static_cast<int>(std::numeric_limits<std::uint16_t>::max())));
+        }
     }
     else
     {
