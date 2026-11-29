@@ -130,12 +130,17 @@ class BlockStream:
     def __init__(self, path: Path):
         self.path = path
         self._blocks = read_yaneuraou_book_blocks(str(path))
+        self._previous_sfen: str | None = None
 
     def next(self) -> tuple[str, list[BookMove]] | None:
         try:
-            return next(self._blocks)
+            sfen, moves = next(self._blocks)
         except StopIteration:
             return None
+        if self._previous_sfen is not None and sfen <= self._previous_sfen:
+            raise ValueError(f"temporary book is not strictly sorted: {self.path}")
+        self._previous_sfen = sfen
+        return sfen, moves
 
     def close(self) -> None:
         self._blocks.close()

@@ -59,8 +59,10 @@ def side_to_move(sfen: str) -> str:
 
 class BlockReader:
     def __init__(self, path: Path, side: str | None):
+        self.path = path
         self._blocks = read_yaneuraou_book_blocks(str(path))
         self._side = side
+        self._previous_sfen: str | None = None
         self.current: tuple[str, list[BookMove]] | None = None
         try:
             self.advance()
@@ -78,6 +80,10 @@ class BlockReader:
             except StopIteration:
                 self.current = None
                 return
+            sfen = self.current[0]
+            if self._previous_sfen is not None and sfen <= self._previous_sfen:
+                raise ValueError(f"temporary book is not strictly sorted: {self.path}")
+            self._previous_sfen = sfen
             if self._side is None or side_to_move(self.current[0]) == self._side:
                 return
 

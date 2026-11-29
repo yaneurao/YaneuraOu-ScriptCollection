@@ -19,6 +19,46 @@ import YaneuraOuBookLib as booklib
 
 
 class LargeBookSortTests(unittest.TestCase):
+    def test_unsorted_temporary_book_preserves_existing_sort_output(self):
+        for duplicate in (False, True):
+            with self.subTest(duplicate=duplicate), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                run, output = root / 'bad-run.db', root / 'output.db'
+                board = cshogi.Board()
+                first = board.sfen()
+                board.push_usi('7g7f')
+                second = board.sfen()
+                high, low = sorted((first, second), reverse=True)
+                if duplicate:
+                    low = high
+                run.write_text(f'#YANEURAOU-DB2016 1.00\nsfen {high}\n7g7f none 0 10 1\n'
+                               f'sfen {low}\n2g2f none 0 10 1\n')
+                output.write_bytes(b'previous')
+                options = dict(tmp_dir=str(root), chunk_positions=10, chunk_bytes=1024,
+                               max_open_runs=2, ignore_book_ply=False, keep_temp=False)
+                with patch.object(sort_largebook, 'make_sorted_runs',
+                                  return_value=([run], sort_largebook.SortStats())):
+                    with self.assertRaisesRegex(ValueError, 'not strictly sorted'):
+                        sort_largebook.sort_largebook('unused.db', str(output), **options)
+                self.assertEqual(output.read_bytes(), b'previous')
+
+    def test_merge_reader_rejects_unsorted_temporary_book(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            run = root / 'bad-run.db'
+            board = cshogi.Board()
+            first = board.sfen()
+            board.push_usi('7g7f')
+            high, low = sorted((first, board.sfen()), reverse=True)
+            run.write_text(f'#YANEURAOU-DB2016 1.00\nsfen {high}\n7g7f none 0 10 1\n'
+                           f'sfen {low}\n2g2f none 0 10 1\n')
+            reader = merge_largebook.BlockReader(run, None)
+            try:
+                with self.assertRaisesRegex(ValueError, 'not strictly sorted'):
+                    reader.advance()
+            finally:
+                reader.close()
+
     def test_merge_readers_close_when_output_fails(self):
         for module in (sort_largebook, merge_largebook):
             with self.subTest(module=module.__name__), tempfile.TemporaryDirectory() as directory:
