@@ -10,6 +10,20 @@ import kif_extractor_common as extractor
 
 
 class MultipleCsaGamesTest(unittest.TestCase):
+    def test_score_cp_without_value_does_not_use_depth_as_evaluation(self):
+        self.assertIsNone(extractor.parse_eval_from_comment("'info score cp unknown depth 500"))
+        self.assertIsNone(extractor.parse_eval_from_comment("'info score cp mate 3 depth 500"))
+        self.assertEqual(extractor.parse_eval_from_comment("'info score cp -250 depth 40"), -250)
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'game.csa'
+            source.write_text('V2.2\nN+Alice\nN-Bob\nPI\n+\n+7776FU\n'
+                              "'** -500\n-3334FU\n+2726FU\n"
+                              "'info score cp unknown depth 500\n%TORYO\n")
+            game = extractor.parse_csa(source, include_eval_records=True)[0]
+            self.assertEqual([(record.side, record.value) for record in game.eval_records],
+                             [(extractor.cshogi.BLACK, -500)])
+            self.assertFalse(extractor.reversal_passes(game, 300))
+
     def test_score_cp_comments_accept_case_and_whitespace(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

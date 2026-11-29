@@ -1442,7 +1442,9 @@ def parse_eval_from_comment(line: str) -> int | None:
     elif "評価値" in line:
         tail = line.split("評価値", 1)[1]
     else:
-        tail = line
+        # A score without a numeric cp value must not fall back to unrelated
+        # numbers such as depth, nodes, or mate distance in the same line.
+        return None
 
     for token in re.split(r"[\s,]+", tail):
         token = token.strip()
