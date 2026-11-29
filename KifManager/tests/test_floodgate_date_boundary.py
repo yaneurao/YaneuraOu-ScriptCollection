@@ -8,6 +8,22 @@ import kif_extractor_common as extractor
 
 
 class FloodgateDateBoundaryTest(unittest.TestCase):
+    def test_multigame_header_dates_override_filename_date(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'floodgate+20250101120000.csa'
+            def game(year, black, white, move):
+                return (f'V2.2\nN+{black}\nN-{white}\n$START_TIME:{year}/01/02 10:00:00\n'
+                        f"'black_rate: 4000\n'white_rate: 4000\nPI\n+\n{move}\n-3334FU\n%TORYO\n")
+            source.write_text(game(2025, 'Old', 'Player', '+7776FU') + '/\n' +
+                              game(2026, 'Alice', 'Bob', '+2726FU'))
+            output = root / 'output.txt'
+            stats = extractor.run_extractor(root, output, source_kind='floodgate',
+                                             start_date='2026-01-02', end_date='2026-01-02',
+                                             min_rating=3800, require_rating=True)
+            self.assertEqual(stats.selected, 1)
+            self.assertEqual(output.read_text().splitlines(), ['startpos moves 2g2f 3c3d'])
+
     def test_header_date_is_used_when_path_has_no_year(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

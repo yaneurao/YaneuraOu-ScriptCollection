@@ -163,6 +163,7 @@ class GameRecord:
     game_date: date | None = None
     winner: int | None = None
     draw: bool = False
+    date_from_csa_game: bool = False
 
 
 @dataclass
@@ -366,12 +367,14 @@ def path_may_pass_date_filter(path: Path, date_filter: DateFilter | None) -> boo
 
     game_datetime = infer_game_datetime_from_path(path)
     if game_datetime is not None:
-        return date_filter_passes(game_datetime.date(), date_filter, game_datetime)
+        passes = date_filter_passes(game_datetime.date(), date_filter, game_datetime)
+        return passes or (path.suffix.lower() in {".csa", ".csv"} and csa_has_multiple_games(path))
 
     game_date = infer_game_date_from_path(path)
     if game_date is None:
         return True
-    return date_filter_passes(game_date, date_filter)
+    passes = date_filter_passes(game_date, date_filter)
+    return passes or (path.suffix.lower() in {".csa", ".csv"} and csa_has_multiple_games(path))
 
 
 def log_kifu_scan_sources(
@@ -683,17 +686,18 @@ def year_filter_passes(path: Path, year_filter: YearFilter) -> bool:
         # Floodgate CSA headers may contain the date even if the path does not.
         # Defer the decision until the individual game's date is available.
         return year_filter.source_kind == "floodgate"
-    if year_filter.start_year is not None and year < year_filter.start_year:
-        return False
-    if year_filter.end_year is not None and year > year_filter.end_year:
-        return False
+    if ((year_filter.start_year is not None and year < year_filter.start_year)
+            or (year_filter.end_year is not None and year > year_filter.end_year)):
+        return (year_filter.source_kind == "floodgate" and path.suffix.lower() in {".csa", ".csv"}
+                and path.is_file() and csa_has_multiple_games(path))
     return True
 
 
-def game_year_filter_passes(path: Path, game_date: date | None, year_filter: YearFilter | None) -> bool:
+def game_year_filter_passes(path: Path, game_date: date | None, year_filter: YearFilter | None,
+                            *, use_game_date: bool = False) -> bool:
     if year_filter is None or year_filter.source_kind != "floodgate":
         return True
-    if infer_year_from_path(path, year_filter.source_kind) is not None:
+    if not use_game_date and infer_year_from_path(path, year_filter.source_kind) is not None:
         return True
     if game_date is None:
         return False
@@ -1262,11 +1266,12 @@ def collect_high_rating_players_from_headers(
             continue
 
         try:
-            headers = iter_csa_headers(path, require_date=date_filter is not None)
+            headers = list(iter_csa_headers(path, require_date=date_filter is not None or year_filter is not None))
             for header in headers:
-                game_datetime = infer_game_datetime_from_path(path)
+                use_game_date = len(headers) > 1 and header.game_date is not None
+                game_datetime = None if use_game_date else infer_game_datetime_from_path(path)
                 game_date = header.game_date or (game_datetime.date() if game_datetime is not None else infer_game_date_from_path(path))
-                if not game_year_filter_passes(path, game_date, year_filter):
+                if not game_year_filter_passes(path, game_date, year_filter, use_game_date=use_game_date):
                     continue
                 if not date_filter_passes(game_date, date_filter, game_datetime):
                     continue
@@ -1435,7 +1440,8 @@ def parse_csa(
         else:
             header = scan_csa_header_lines(sections[index])
             eval_records = extract_csa_eval_records_from_lines(sections[index]) if include_eval_records else []
-        game_date = infer_game_date_from_path(path) or header.game_date
+        date_from_csa_game = sections is not None and header.game_date is not None
+        game_date = header.game_date if date_from_csa_game else (infer_game_date_from_path(path) or header.game_date)
         names = read_names(parsed.names, path, required=require_names)
         if not allow_non_startpos:
             ensure_startpos(parsed.sfen)
@@ -1457,6 +1463,7 @@ def parse_csa(
                 game_date=game_date,
                 winner=csa_winner_side(getattr(parsed, "win", None)),
                 draw=csa_is_draw(getattr(parsed, "endgame", None), getattr(parsed, "win", None)),
+                date_from_csa_game=date_from_csa_game,
             )
         )
     return records
@@ -1780,7 +1787,7 @@ def collect_games_from_roots(
             continue
 
         for game in parsed_games:
-            if not game_year_filter_passes(game.path, game.game_date, year_filter):
+            if not game_year_filter_passes(game.path, game.game_date, year_filter, use_game_date=game.date_from_csa_game):
                 stats.skipped_year += 1
                 continue
             if (
@@ -1799,7 +1806,8 @@ def collect_games_from_roots(
                 stats.skipped_finalist += 1
                 continue
 
-            if not date_filter_passes(game.game_date, date_filter, infer_game_datetime_from_path(game.path)):
+            game_datetime = None if game.date_from_csa_game else infer_game_datetime_from_path(game.path)
+            if not date_filter_passes(game.game_date, date_filter, game_datetime):
                 stats.skipped_date += 1
                 continue
 
