@@ -49,7 +49,44 @@ def run(master, source, output, mode='bidirectional'):
                            '--progress-interval', '0', '--search-mode', mode], text=True, capture_output=True)
 
 
+def assert_no_repeated_positions(test, command):
+    tokens = command.split()
+    test.assertEqual(tokens[:2], ['startpos', 'moves'])
+    board = cshogi.Board()
+    seen = {normalize_sfen_key(board.sfen())}
+    for move in tokens[2:]:
+        checked_push_usi(board, move, context=command)
+        key = normalize_sfen_key(board.sfen())
+        test.assertNotIn(key, seen, f'repeated position after {move}: {command}')
+        seen.add(key)
+
+
 class BookWithMasterTest(unittest.TestCase):
+    def test_cycle_connection_removes_overlap_with_master_history(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            master, source, output = root / 'master.db', root / 'source.db', root / 'out.txt'
+            prefix = ['7g7f', '3c3d']
+            cycle = ['5i6h', '5a6b', '6h5i', '6b5a']
+            master_moves = ['5i5h', '3c3d', '7g7f', '5a6b', '5h5i', '6b5a']
+            write_db(master, [(position(master_moves[:i]), [move]) for i, move in enumerate(master_moves)])
+            entries = [(position(prefix + cycle[:i]), [move] + (['5i5h'] if i == 0 else []))
+                       for i, move in enumerate(cycle)]
+            leaf = position(prefix + ['5i5h'])
+            entries.append((leaf, []))
+            write_db(source, entries)
+            for mode in ('forward', 'bidirectional'):
+                with self.subTest(mode=mode):
+                    result = run(master, source, output, mode)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    line = output.read_text().strip()
+                    assert_no_repeated_positions(self, line)
+                    self.assertEqual(normalize_sfen_key(decode_position_string(line)), normalize_sfen_key(leaf))
+
+    def test_position_loop_removal_preserves_nonloop_suffix(self):
+        moves = ['5i5h', '5a5b', '5h5i', '5b5a', '7g7f']
+        self.assertEqual(compact.remove_position_loops(moves), ['7g7f'])
+
     def test_leafless_book_skips_loading_master_and_writes_empty_output(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -182,6 +219,7 @@ class BookWithMasterTest(unittest.TestCase):
                     lines = output.read_text().splitlines()
                     self.assertEqual(len(lines), 1)
                     self.assertTrue(lines[0].startswith('startpos moves '), lines)
+                    assert_no_repeated_positions(self, lines[0])
                     self.assertEqual(normalize_sfen_key(decode_position_string(lines[0])), normalize_sfen_key(leaf))
 
     def test_multiple_cyclic_roots_connect_independently(self):
@@ -208,6 +246,8 @@ class BookWithMasterTest(unittest.TestCase):
                     lines = output.read_text().splitlines()
                     self.assertEqual(len(lines), 2)
                     self.assertTrue(all(line.startswith('startpos moves ') for line in lines), lines)
+                    for line in lines:
+                        assert_no_repeated_positions(self, line)
                     self.assertEqual({normalize_sfen_key(decode_position_string(line)) for line in lines}, expected)
 
     def test_master_can_connect_through_any_position_in_a_root_cycle(self):
@@ -231,6 +271,7 @@ class BookWithMasterTest(unittest.TestCase):
                             lines = output.read_text().splitlines()
                             self.assertEqual(len(lines), 1)
                             self.assertTrue(lines[0].startswith('startpos moves '), lines)
+                            assert_no_repeated_positions(self, lines[0])
                             self.assertEqual(normalize_sfen_key(decode_position_string(lines[0])),
                                              normalize_sfen_key(position(prefix + ['9i9h'])))
 
@@ -273,6 +314,7 @@ class BookWithMasterTest(unittest.TestCase):
                     lines = output.read_text().splitlines()
                     self.assertEqual(len(lines), 1)
                     self.assertTrue(lines[0].startswith('startpos moves '), lines)
+                    assert_no_repeated_positions(self, lines[0])
                     self.assertEqual(normalize_sfen_key(decode_position_string(lines[0])),
                                      normalize_sfen_key(position(prefix + ['9i9h'])))
 

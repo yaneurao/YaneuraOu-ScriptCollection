@@ -546,6 +546,29 @@ def select_root_connections(source, roots, candidates, cycle_owner, master_searc
     return root_targets, root_candidates
 
 
+def remove_position_loops(moves):
+    """Remove repeated exact positions while preserving the final board state."""
+    board = cshogi.Board()
+    keys = [pack_sfen(board)]
+    positions = {keys[0]: 0}
+    result = []
+    for move in moves:
+        board.push_usi(move)
+        key = pack_sfen(board)
+        previous = positions.get(key)
+        if previous is None:
+            result.append(move)
+            keys.append(key)
+            positions[key] = len(result)
+            continue
+        board.pop()
+        while len(result) > previous:
+            del positions[keys.pop()]
+            result.pop()
+            board.pop()
+    return result
+
+
 def write_results(output, source, roots, leaves, source_search, master, master_search,
                   root_targets, root_candidates, cycle_next, cycle_moves, progress=100000):
     parents, moves, orientation = source_search
@@ -571,16 +594,30 @@ def write_results(output, source, roots, leaves, source_search, master, master_s
                     orientation_at_root = bool(master_orientation[target])
                     cycle_tail = []
                     candidate = root if root_candidates is None or root_candidates[root] == EMPTY else int(root_candidates[root])
-                    while candidate != root:
-                        cycle_tail.append(source.move_text(candidate, cycle_moves[candidate], orientation_at_root))
-                        encoded = int(cycle_next[candidate])
-                        orientation_at_root ^= bool(encoded & FLIP)
-                        candidate = encoded & MASK
-                    if orientation_at_root != bool(source.original_flip[root]):
+                    # Join the route from the SCC entry to the existing root-to-
+                    # leaf tree at its first intersection; returning to root
+                    # unconditionally can traverse the same position twice.
+                    if candidate != root:
+                        node = int(leaf)
+                        path_nodes = [node]
+                        while node != root:
+                            node = int(parents[node])
+                            path_nodes.append(node)
+                        path_nodes.reverse()
+                        tree_index = {node: index for index, node in enumerate(path_nodes)}
+                        while candidate not in tree_index:
+                            cycle_tail.append(source.move_text(candidate, cycle_moves[candidate], orientation_at_root))
+                            encoded = int(cycle_next[candidate])
+                            orientation_at_root ^= bool(encoded & FLIP)
+                            candidate = encoded & MASK
+                        tail = tail[tree_index[candidate]:]
+                    if orientation_at_root != bool(orientation[candidate]):
                         tail = [flipped_move(move) for move in tail]
                     # Virtual targets can have a master parent, but no moves of their own.
                     _, head = path_moves(master, master_parents, master_moves, master_orientation, target)
                     tail = head + cycle_tail + tail
+                    if cycle_next is not None and cycle_next[root] != EMPTY:
+                        tail = remove_position_loops(tail)
                     command = 'startpos'
                     matched += 1
                 if tail:
