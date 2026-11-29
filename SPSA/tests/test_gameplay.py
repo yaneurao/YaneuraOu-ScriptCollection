@@ -12,6 +12,27 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import BloodgateSPSA as spsa
 from ParamLib import Entry
 class SpsaGameTests(unittest.TestCase):
+    def test_fixed_option_check_reads_evaldir_with_spaces_and_equals(self):
+        for declaration in ('EvalDir custom dir=1',
+                            'option name EvalDir type string default custom dir=1'):
+            with self.subTest(declaration=declaration), tempfile.TemporaryDirectory() as directory:
+                engine_dir = Path(directory)
+                eval_dir = engine_dir / 'custom dir=1'
+                eval_dir.mkdir()
+                (engine_dir / 'engine_options.txt').write_text(declaration + '\n', encoding='utf-8')
+                (eval_dir / 'eval_options.txt').write_text('FV_SCALE 24\n', encoding='utf-8')
+                shared = spsa.SharedState.__new__(spsa.SharedState)
+                shared.parameters = [Entry('FV_SCALE', 'int', 24, 16, 64, 1, 0.002, '', False)]
+                shared.engine_settings = [[], [{'path': str(engine_dir / 'engine.exe')}]]
+                with self.assertRaisesRegex(ValueError, 'FV_SCALE'):
+                    shared.validate_tunable_options_are_not_fixed()
+
+    def test_evaldir_option_keeps_slashes_and_empty_value(self):
+        shared = spsa.SharedState.__new__(spsa.SharedState)
+        self.assertEqual(shared.parse_option_line('EvalDir //server/share'), ('EvalDir', '//server/share'))
+        self.assertEqual(shared.parse_option_line('EvalDir=<empty>'), ('EvalDir', ''))
+        self.assertIsNone(shared.parse_option_line('# comment'))
+
     def test_fixed_tunable_options_match_case_insensitively(self):
         for option_file, setting in (('engine_options.txt', 'fv_scale = 24\n'),
                                      ('eval/eval_options.txt', 'FV_scale 24\n')):

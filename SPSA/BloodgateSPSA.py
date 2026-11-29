@@ -396,7 +396,7 @@ class SharedState:
 
             option_files = [engine_dir / "engine_options.txt"]
             eval_dir = self.read_option_value(option_files[0], "EvalDir")
-            if eval_dir:
+            if eval_dir is not None:
                 eval_path = Path(eval_dir)
                 if not eval_path.is_absolute():
                     eval_path = engine_dir / eval_path
@@ -438,20 +438,20 @@ class SharedState:
         return options
 
     def parse_option_line(self, line:str)->tuple[str, str]|None:
-        line = line.split("//", 1)[0].strip()
-        if not line:
+        line = line.strip()
+        if not line or line.startswith(("#", "//")):
             return None
-
-        if "=" in line and not line.lower().startswith("option "):
-            name, value = line.split("=", 1)
-            return name.strip(), value.strip()
 
         tokens = line.split()
         if not tokens:
             return None
 
         if tokens[0].lower() != "option":
-            return tokens[0], " ".join(tokens[1:])
+            name_end = next((i for i, c in enumerate(line) if c.isspace() or c == '='), len(line))
+            name, value = line[:name_end], line[name_end:].strip()
+            if value.startswith('='):
+                value = value[1:].strip()
+            return name, '' if value == '<empty>' else value
 
         lower_tokens = [t.lower() for t in tokens]
         if "name" not in lower_tokens:
@@ -467,7 +467,13 @@ class SharedState:
         value = ""
         if "default" in lower_tokens:
             default_pos = lower_tokens.index("default") + 1
-            value = tokens[default_pos] if default_pos < len(tokens) else ""
+            type_pos = lower_tokens.index("type") + 1 if "type" in lower_tokens else len(tokens)
+            if type_pos < len(tokens) and lower_tokens[type_pos] == "string":
+                value = " ".join(tokens[default_pos:])
+            else:
+                value = tokens[default_pos] if default_pos < len(tokens) else ""
+        if value == '<empty>':
+            value = ''
         return (name, value) if name else None
 
     def write_parameters(self):
