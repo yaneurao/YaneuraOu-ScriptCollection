@@ -2157,15 +2157,13 @@ struct PetaNextLookup {
     const bookminer::PositionInfo* position() const { return normal ? &*normal : peta; }
 };
 
-BookPositionLookup find_considered_book_position_cancellable(
+BookPositionLookup find_playable_book_position_cancellable(
     const bookminer::BookStore& book, const std::string& sfen, const std::atomic<bool>* cancelled)
 {
-    if (!cancelled)
-        return find_considered_book_position_with_flip(book, sfen);
     const auto key = bookminer::PackedSfen::from_sfen(sfen);
     std::optional<bookminer::PositionInfo> position;
     bool flipped = false;
-    while (!book.try_find_considered_position(key, position, &flipped))
+    while (!book.try_find_playable_position(key, position, &flipped))
     {
         check_peta_next_cancel(cancelled);
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -2183,7 +2181,7 @@ PetaNextLookup find_peta_next_position(const bookminer::BookStore& peta_book,
         return {hit.position, std::nullopt, hit.flipped};
     if (fallback_book != nullptr)
     {
-        auto normal = find_considered_book_position_cancellable(*fallback_book, sfen, cancelled);
+        auto normal = find_playable_book_position_cancellable(*fallback_book, sfen, cancelled);
         if (has_considered(normal.position))
             return {nullptr, std::move(normal.position), normal.flipped};
     }
@@ -2225,7 +2223,7 @@ bool peta_cut_by_eval_limit(const bookminer::PositionInfo& position, bool flippe
         {
             auto board = bookminer::SfenPosition::from_sfen(sfen_with_ply);
             board.push_usi(move);
-            if (has_considered(find_considered_book_position_cancellable(*normal_book, board.sfen(), cancelled).position))
+            if (has_considered(find_playable_book_position_cancellable(*normal_book, board.sfen(), cancelled).position))
                 return false;
         }
     }

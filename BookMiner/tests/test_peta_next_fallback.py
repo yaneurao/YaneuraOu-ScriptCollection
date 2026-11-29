@@ -16,6 +16,32 @@ spec.loader.exec_module(miner)
 
 
 class PetaNextFallbackTest(unittest.TestCase):
+    def test_normal_none_does_not_hide_flipped_fallback_or_bypass_eval_limit(self):
+        peta, normal = miner.Book(), miner.Book()
+        start = miner.SFEN_START
+        normal.body[start] = miner.PositionInfo([miner.MoveInfo('none', 100, 0)], 1)
+        normal.body[miner.flipped_sfen(start)] = miner.PositionInfo([
+            miner.MoveInfo(miner.flipped_move('7g7f'), 0, 0)], 1)
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(miner, 'peta_book', peta), patch.object(miner, 'BOOK_DIR', directory):
+            roots = Path(directory) / 'roots.txt'
+            roots.write_text('startpos\n')
+            output = Path(directory) / 'think_sfens.txt'
+            miner.peta_next(0, 10, 200, str(roots), fallback_book=normal)
+            self.assertIn('startpos moves 7g7f', output.read_text())
+
+            peta.body[start] = miner.PositionInfo([miner.MoveInfo('7g7f', 500, 0)], 1)
+            board = miner.cshogi.Board()
+            board.push_usi('7g7f')
+            child = miner.trim_sfen(board.sfen())
+            normal.body[child] = miner.PositionInfo([miner.MoveInfo('none', 100, 0)], 2)
+            miner.peta_next(0, 10, 200, str(roots), eval_limit=400, fallback_book=normal)
+            self.assertEqual(output.read_text(), '')
+            normal.body[miner.flipped_sfen(child)] = miner.PositionInfo([
+                miner.MoveInfo(miner.flipped_move('3c3d'), 0, 0)], 2)
+            miner.peta_next(0, 10, 200, str(roots), eval_limit=400, fallback_book=normal)
+            self.assertIn('startpos moves 7g7f 3c3d', output.read_text())
+
     def test_next_treats_none_as_missing_and_uses_normal_fallback(self):
         peta, normal = miner.Book(), miner.Book()
         peta.body[miner.SFEN_START] = miner.PositionInfo([miner.MoveInfo('none', 100, 0)], 1)

@@ -139,6 +139,28 @@ int main(int argc, char** argv)
     }
     {
         const std::vector<PetaRootPosition> roots{{"startpos", bookminer::StartSfenPly1, std::nullopt}};
+        const auto start = bookminer::trim_sfen_ply(bookminer::StartSfenPly1).first;
+        bookminer::BookStore peta, normal;
+        normal.merge_position(start, 1, {{bookminer::move16_from_usi("none"), 100, 0}});
+        normal.merge_position(bookminer::flipped_sfen(start), 1,
+            {{bookminer::flipped_move16(bookminer::move16_from_usi("7g7f")), 0, 0}});
+        const auto leaves = peta_next_for_turn(nullptr, peta, 1, 0, 10, 200, {}, std::nullopt, &normal, &roots);
+        if (leaves != std::vector<std::string>{"startpos moves 7g7f"})
+            throw std::runtime_error("normal missing move hid playable flipped fallback");
+        bookminer::PositionInfo high;
+        high.moves = {{bookminer::move16_from_usi("7g7f"), 500, 0}};
+        auto child = bookminer::SfenPosition::from_sfen(bookminer::StartSfenPly1);
+        child.push_usi("7g7f");
+        normal.merge_position(child.sfen_with_ply(), 2, {{bookminer::move16_from_usi("none"), 100, 0}});
+        if (!peta_cut_by_eval_limit(high, false, bookminer::StartSfenPly1, 400, &normal))
+            throw std::runtime_error("normal missing move incorrectly bypassed eval limit");
+        normal.merge_position(bookminer::flipped_sfen(child.sfen()), 2,
+            {{bookminer::flipped_move16(bookminer::move16_from_usi("3c3d")), 0, 0}});
+        if (peta_cut_by_eval_limit(high, false, bookminer::StartSfenPly1, 400, &normal))
+            throw std::runtime_error("playable flipped normal child did not bypass eval limit");
+    }
+    {
+        const std::vector<PetaRootPosition> roots{{"startpos", bookminer::StartSfenPly1, std::nullopt}};
         bookminer::BookStore peta;
         peta.merge_position(bookminer::StartSfenPly1, 1,
                             {{bookminer::move16_from_usi("none"), 100, 0}});

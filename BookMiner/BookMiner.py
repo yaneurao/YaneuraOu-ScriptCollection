@@ -3322,8 +3322,8 @@ def find_peta_next_position(peta:Book, fallback:Book|None, sfen:Sfen,
             check_peta_next_cancel(cancel)
         try:
             check_peta_next_cancel(cancel)
-            normal, normal_flipped = find_considered_book_position_with_flip(fallback, sfen)
-            if normal is not None and has_considered(normal):
+            normal, normal_flipped = find_playable_peta_position_with_flip(fallback, sfen)
+            if normal is not None:
                 moves = [MoveInfo(m.move, m.eval, m.depth) for m in normal.moveinfos
                          if m.move not in ('none', 'None') and isinstance(m.eval, int)]
                 moves.sort(key=lambda m: m.eval if isinstance(m.eval, int) else -float('inf'), reverse=True)
@@ -3354,8 +3354,8 @@ def peta_cut_by_eval_limit(position:PositionInfo, flipped:bool, sfen_with_ply:Sf
             check_peta_next_cancel(cancel)
         try:
             check_peta_next_cancel(cancel)
-            child, _ = find_considered_book_position_with_flip(normal_book, trim_sfen(board.sfen()))
-            if child is not None and has_considered(child):
+            child, _ = find_playable_peta_position_with_flip(normal_book, trim_sfen(board.sfen()))
+            if child is not None:
                 return False
         finally:
             normal_book.lock.release()

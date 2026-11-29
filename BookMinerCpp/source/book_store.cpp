@@ -1302,6 +1302,29 @@ bool BookStore::try_find_considered_position(const PackedSfen& key, std::optiona
     return true;
 }
 
+bool BookStore::try_find_playable_position(const PackedSfen& key, std::optional<PositionInfo>& result, bool* flipped_result) const
+{
+    std::unique_lock lock(mutex_, std::try_to_lock);
+    if (!lock.owns_lock()) return false;
+    const auto playable = [](const PositionInfo* position) {
+        return position && std::any_of(position->moves.begin(), position->moves.end(),
+            [](const auto& move) { return move.move16 != MoveNone; });
+    };
+    const auto* position = find_position_locked(key);
+    bool flipped = false;
+    if (!playable(position))
+    {
+        position = find_position_locked(key.flipped());
+        flipped = true;
+    }
+    if (playable(position))
+        result = *position;
+    else
+        result.reset();
+    if (flipped_result) *flipped_result = result.has_value() && flipped;
+    return true;
+}
+
 bool BookStore::is_searching(const std::string& sfen, const std::string& flipped_sfen) const
 {
     const PackedSfen key = PackedSfen::from_sfen(sfen);
