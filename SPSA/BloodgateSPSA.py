@@ -378,7 +378,8 @@ class SharedState:
         if len(self.engine_settings) < 2:
             return
 
-        tunable_names = {p.name for p in self.parameters if not p.not_used}
+        # やねうら王の USI オプション名は大文字・小文字を区別しない。
+        tunable_names = {p.name.casefold() for p in self.parameters if not p.not_used}
         if not tunable_names:
             return
 
@@ -405,7 +406,7 @@ class SharedState:
 
             for option_file in option_files:
                 fixed_options = self.read_option_names(option_file)
-                duplicated = sorted(tunable_names & fixed_options)
+                duplicated = sorted(name for name in fixed_options if name.casefold() in tunable_names)
                 if duplicated:
                     conflicts.append(f"{option_file}: {', '.join(duplicated)}")
 

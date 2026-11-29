@@ -12,6 +12,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import BloodgateSPSA as spsa
 from ParamLib import Entry
 class SpsaGameTests(unittest.TestCase):
+    def test_fixed_tunable_options_match_case_insensitively(self):
+        for option_file, setting in (('engine_options.txt', 'fv_scale = 24\n'),
+                                     ('eval/eval_options.txt', 'FV_scale 24\n')):
+            with self.subTest(option_file=option_file), tempfile.TemporaryDirectory() as directory:
+                engine_dir = Path(directory)
+                path = engine_dir / option_file
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(setting, encoding='utf-8')
+                shared = spsa.SharedState.__new__(spsa.SharedState)
+                shared.parameters = [Entry('FV_SCALE', 'int', 24, 16, 64, 1, 0.002, '', False)]
+                shared.engine_settings = [[], [{'path': str(engine_dir / 'engine.exe')}]]
+                with self.assertRaisesRegex(ValueError, '(?i)fv_scale'):
+                    shared.validate_tunable_options_are_not_fixed()
+                shared.parameters[0].not_used = True
+                shared.validate_tunable_options_are_not_fixed()
+
     def test_eof_saves_once_and_exits_even_when_save_fails(self):
         for error in (None, OSError('disk full')):
             with self.subTest(error=error), tempfile.TemporaryDirectory() as directory:
