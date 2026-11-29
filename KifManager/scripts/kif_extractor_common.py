@@ -824,6 +824,10 @@ def infer_game_datetime_from_path(path: Path) -> datetime | None:
     file_datetime = find_datetime_in_text(path.name)
     if file_datetime is not None:
         return file_datetime
+    # A date in the filename is more specific than a timestamp in a parent
+    # directory; let the caller use that date rather than mixing the two.
+    if find_date_in_text(path.name) is not None:
+        return None
     return find_datetime_in_text("/".join(path.parts))
 
 
