@@ -30,6 +30,7 @@ COMMON_LIB_DIR = Path(__file__).resolve().parents[1] / "CommonLib"
 sys.path.insert(0, str(COMMON_LIB_DIR))
 
 from TeacherFormatLib import HCPE  # noqa: E402
+from CsaSafety import remove_pre_move_eval_comments  # noqa: E402
 
 
 CSA_BLACK_RATE_RE = re.compile(r"^'black_rate\s*:\s*(.+)$", re.IGNORECASE)
@@ -134,20 +135,16 @@ def collect_csa_files(input_path: Path, recursive: bool) -> list[Path]:
 
 
 def parse_csa_games(path: Path) -> list[object]:
-    last_decode_error: UnicodeDecodeError | None = None
     for encoding in CSA_ENCODINGS:
         try:
-            return CSA.Parser.parse_file(str(path), encoding=encoding)
-        except UnicodeDecodeError as exc:
-            last_decode_error = exc
+            text = path.read_text(encoding=encoding)
+            break
+        except UnicodeDecodeError:
+            continue
+    else:
+        text = path.read_text(encoding="utf-8", errors="replace")
 
-    text = path.read_text(encoding="utf-8", errors="replace")
-    try:
-        return CSA.Parser.parse_str(text)
-    except Exception as exc:  # noqa: BLE001
-        if last_decode_error is not None:
-            raise RuntimeError(f"{last_decode_error}; fallback parse failed: {exc}") from exc
-        raise
+    return CSA.Parser.parse_str(remove_pre_move_eval_comments(text))
 
 
 def duplicate_key(kif: object) -> str:

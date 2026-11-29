@@ -14,6 +14,16 @@ sys.path.insert(0, str(SCRIPT.parent))
 
 
 class CsaInputAliasTests(unittest.TestCase):
+    def test_initial_eval_comment_does_not_crash_converter(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'game.csa', root / 'out.hcpe'
+            source.write_text("V2.2\nN+Alice\nN-Bob\nPI\n+\n'** 100\n+7776FU\n%TORYO\n")
+            result = subprocess.run([sys.executable, str(SCRIPT), str(source), str(output),
+                                     '--filter-moves', '0'], capture_output=True, text=True, timeout=20)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(output.stat().st_size, 38)
+
     def test_rating_filter_uses_each_game_header_in_multigame_file(self):
         for first, second in ((4000, 1000), (1000, 4000), (4000, None)):
             with self.subTest(first=first, second=second), tempfile.TemporaryDirectory() as directory:

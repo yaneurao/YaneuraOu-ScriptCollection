@@ -23,6 +23,9 @@ from typing import Iterable, Sequence
 import cshogi
 from cshogi import CSA, KIF
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "CommonLib"))
+from CsaSafety import remove_pre_move_eval_comments
+
 
 SUPPORTED_SUFFIXES = {".csa", ".csv", ".kif", ".kifu"}
 ARCHIVE_SUFFIXES = {".zip", ".7z"}
@@ -1383,7 +1386,7 @@ def parse_csa(
     path: Path, *, include_eval_records: bool = False, allow_non_startpos: bool = False,
     require_names: bool = True,
 ) -> list[GameRecord]:
-    parsed_games = CSA.Parser.parse_file(str(path))
+    parsed_games = CSA.Parser.parse_str(remove_pre_move_eval_comments(read_text(path)))
     if not parsed_games:
         raise ParseError("no CSA game found")
 

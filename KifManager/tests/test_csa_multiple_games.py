@@ -1,5 +1,6 @@
 from pathlib import Path
 import sys
+import subprocess
 import tempfile
 import unittest
 
@@ -8,6 +9,21 @@ import kif_extractor_common as extractor
 
 
 class MultipleCsaGamesTest(unittest.TestCase):
+    def test_initial_eval_comment_does_not_crash_cshogi(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'games.csa'
+            game = ("V2.2\nN+Alice\nN-Bob\nPI\n+\n'** 100\n"
+                    "+7776FU\n%TORYO\n")
+            source.write_text(game + '/\n' + game)
+            script_dir = Path(__file__).resolve().parents[1] / 'scripts'
+            code = ("import sys; sys.path.insert(0, sys.argv[1]); "
+                    "from pathlib import Path; import kif_extractor_common as e; "
+                    "g=e.parse_csa(Path(sys.argv[2]), include_eval_records=True); "
+                    "assert len(g)==2 and all([r.value for r in x.eval_records]==[100] for x in g)")
+            result = subprocess.run([sys.executable, '-c', code, str(script_dir), str(source)],
+                                    capture_output=True, text=True, timeout=20)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
     def make_game(self, black, white, rating, value, move):
         return (f"V2.2\nN+{black}\nN-{white}\n'black_rate: {rating}\n"
                 f"'white_rate: {rating + 10}\nPI\n+\n{move}\n'** {value}\n-3334FU\n%TORYO\n")
