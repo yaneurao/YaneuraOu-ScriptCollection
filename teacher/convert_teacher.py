@@ -13,6 +13,7 @@ import argparse
 from contextlib import contextmanager
 import os
 from pathlib import Path
+import stat
 import sys
 import tempfile
 
@@ -64,13 +65,26 @@ def collect_input_files(input_path: Path, recursive: bool) -> tuple[str, str, li
     if not input_path.is_dir():
         raise FileNotFoundError(f"input folder not found: {input_path}")
 
-    pattern = "**/*" if recursive else "*"
     by_format: dict[str, list[Path]] = {fmt: [] for fmt in INPUT_FORMATS}
-    for path in input_path.glob(pattern):
-        if path.is_file():
-            ext = extension_of(path)
-            if ext in by_format:
+    def raise_scan_error(error: OSError) -> None:
+        raise error
+
+    if recursive:
+        candidates = (Path(directory) / name
+                      for directory, _subdirs, names in os.walk(input_path, onerror=raise_scan_error)
+                      for name in names)
+    else:
+        candidates = input_path.iterdir()
+    for path in candidates:
+        ext = extension_of(path)
+        if ext not in by_format:
+            continue
+        try:
+            if stat.S_ISREG(path.stat().st_mode):
                 by_format[ext].append(path)
+        except FileNotFoundError:
+            if not path.is_symlink():
+                raise
 
     found = {fmt: sorted(paths) for fmt, paths in by_format.items() if paths}
     if not found:

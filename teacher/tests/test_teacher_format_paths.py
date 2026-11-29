@@ -3,6 +3,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "CommonLib"))
@@ -14,6 +15,29 @@ from convert_teacher import (collect_input_files, resolve_output_format,
 
 
 class DottedDirectoryTests(unittest.TestCase):
+    def test_recursive_scan_error_preserves_existing_output(self):
+        import convert_teacher as converter
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'source'
+            source.mkdir()
+            (source / 'input.hcpe').write_bytes(bytes(38))
+            blocked = source / 'blocked'
+            blocked.mkdir()
+            output = root / 'output.psv'
+            output.write_bytes(b'previous')
+            original_scandir = os.scandir
+            def scandir(path):
+                if Path(path) == blocked:
+                    raise PermissionError('cannot scan blocked directory')
+                return original_scandir(path)
+            with patch.object(sys, 'argv', ['convert_teacher.py', '--input', str(source),
+                                          '--output', str(output), '--recursive']), \
+                 patch.object(converter.os, 'scandir', side_effect=scandir):
+                with self.assertRaisesRegex(PermissionError, 'cannot scan'):
+                    converter.main()
+            self.assertEqual(output.read_bytes(), b'previous')
+
     def test_folder_conversion_rejects_colliding_output_names_before_writing(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
