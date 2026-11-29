@@ -286,6 +286,20 @@ class PetaNextFallbackTest(unittest.TestCase):
             miner.peta_next(0, 10, 200, str(roots), refutation_book=source, eval_refutation_margin=10)
             self.assertIn('moves 3c3d', (Path(directory) / 'think_sfens.txt').read_text())
 
+    def test_refutation_uses_flipped_normal_behind_special_move(self):
+        board = miner.cshogi.Board()
+        board.push_usi('7g7f')
+        sfen = miner.trim_sfen(board.sfen())
+        peta = miner.PositionInfo([miner.MoveInfo('3c3d', 100, 0), miner.MoveInfo('8c8d', 0, 1)], 2)
+        for special in ('none', 'null', 'resign', 'win'):
+            with self.subTest(special=special):
+                source = miner.Book()
+                source.body[sfen] = miner.PositionInfo([miner.MoveInfo(special, 500, 0)], 2)
+                source.body[miner.flipped_sfen(sfen)] = miner.PositionInfo([
+                    miner.MoveInfo(miner.flipped_move('8c8d'), 10, 1),
+                    miner.MoveInfo(miner.flipped_move('3c3d'), 0, 1)], 2)
+                self.assertTrue(miner.is_refuted_move_by_peta_impact(source, peta, False, sfen, '3c3d', 100, 10))
+
     def test_opponent_pv_returning_to_game_history_is_rebased(self):
         own = miner.Book()
         board = miner.cshogi.Board()

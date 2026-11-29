@@ -305,6 +305,20 @@ BookPositionLookup find_considered_book_position_with_flip(const bookminer::Book
     return {};
 }
 
+BookPositionLookup find_playable_book_position_with_flip(const bookminer::BookStore& book, const std::string& sfen)
+{
+    const auto key = bookminer::PackedSfen::from_sfen(sfen);
+    const auto playable = [](const std::optional<bookminer::PositionInfo>& position) {
+        return position && std::any_of(position->moves.begin(), position->moves.end(),
+            [](const auto& move) { return bookminer::is_board_move(move.move16); });
+    };
+    auto direct = book.find_position_copy(key);
+    if (playable(direct)) return {std::move(direct), false};
+    auto flipped = book.find_position_copy(key.flipped());
+    if (playable(flipped)) return {std::move(flipped), true};
+    return {};
+}
+
 std::vector<bookminer::MoveInfo> to_book_moves(const std::vector<bookminer::EngineMoveInfo>& engine_moves)
 {
     std::vector<bookminer::MoveInfo> moves;
@@ -377,7 +391,7 @@ bool is_refuted_move_by_peta_impact(
     int peta_move_eval,
     int eval_refutation_margin)
 {
-    const auto old_hit = find_considered_book_position_with_flip(source_book, sfen);
+    const auto old_hit = find_playable_book_position_with_flip(source_book, sfen);
     if (!old_hit.position.has_value() || old_hit.position->moves.empty())
         return false;
 
@@ -3266,12 +3280,13 @@ std::string peta_refutation(
             continue;
         }
 
-        const auto& peta_best = peta_position.moves.front();
-        if (peta_best.depth != 0)
+        const auto playable_best = best_moveinfo_in_sfen_orientation(peta_position, false);
+        if (!playable_best.info || playable_best.info->depth != 0)
             continue;
+        const auto& peta_best = *playable_best.info;
 
         const std::string sfen = bookminer::trim_sfen(bookminer::unpack_sfen_bytes(entry.key.bytes));
-        const auto old_hit = find_considered_book_position_with_flip(book, sfen);
+        const auto old_hit = find_playable_book_position_with_flip(book, sfen);
         if (!old_hit.position.has_value() || old_hit.position->moves.empty())
             continue;
 

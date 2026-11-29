@@ -730,6 +730,28 @@ int main(int argc, char** argv)
             special_book.merge_position(flipped, 2,
                 {{bookminer::flipped_move16(bookminer::move16_from_usi("3c3d")), 0, 0}});
             const auto book_candidates = candidate_best_moves_for_sfen(special_book, board.sfen(), 0);
+            special_book.merge_position(flipped, 2,
+                {{bookminer::flipped_move16(bookminer::move16_from_usi("8c8d")), 10, 1}});
+            bookminer::PositionInfo refuted_with_special;
+            refuted_with_special.moves = {{bookminer::move16_from_usi(special), 500, 0},
+                                          {bookminer::move16_from_usi("3c3d"), 100, 0},
+                                          {bookminer::move16_from_usi("8c8d"), 0, 1}};
+            if (!is_refuted_move_by_peta_impact(special_book, refuted_with_special, false, board.sfen(),
+                                                bookminer::move16_from_usi("3c3d"), 100, 10))
+                throw std::runtime_error("refutation ignored flipped normal entry behind a special move");
+            bookminer::BookStore peta_with_special;
+            peta_with_special.merge_position(board.sfen_with_ply(), 2, refuted_with_special.moves);
+            const auto previous_cwd = std::filesystem::current_path();
+            const auto test_dir = roots_path.parent_path() / "refutation-special-fixture";
+            std::filesystem::create_directories(test_dir / "book");
+            std::filesystem::current_path(test_dir);
+            (void)peta_refutation(special_book, peta_with_special, 10, std::nullopt, 200);
+            std::ifstream result("book/think_sfens.txt");
+            const std::string output((std::istreambuf_iterator<char>(result)), {});
+            result.close();
+            std::filesystem::current_path(previous_cwd);
+            if (output.find("moves 3c3d") == std::string::npos)
+                throw std::runtime_error("pf ignored a board move behind a special move");
             if (book_candidates.size() != 1 || book_candidates.front().move != "3c3d")
                 throw std::runtime_error("opponent book ignored flipped entry behind a special move");
             if (opponent_peta_cut_by_eval_limit(special_book, board.sfen(), board.sfen_with_ply(), 400))

@@ -3299,7 +3299,7 @@ def is_refuted_move_by_peta_impact(
         check_peta_next_cancel(cancel)
     try:
         check_peta_next_cancel(cancel)
-        old_position, old_flipped = find_considered_book_position_with_flip(source_book, sfen)
+        old_position, old_flipped = find_playable_peta_position_with_flip(source_book, sfen)
         if old_position is None or not old_position.moveinfos:
             return False
         old_best, old_best_move = best_moveinfo_in_sfen_orientation(old_position, old_flipped)
