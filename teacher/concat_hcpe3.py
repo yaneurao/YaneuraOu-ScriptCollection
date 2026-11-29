@@ -20,11 +20,11 @@ import tempfile
 try:
     from .atomic_output import atomic_binary_output, atomic_text_output
     from .input_files import discover_files
-    from .output_names import validate_output_prefix
+    from .output_names import reject_directory_targets, validate_output_prefix
 except ImportError:
     from atomic_output import atomic_binary_output, atomic_text_output
     from input_files import discover_files
-    from output_names import validate_output_prefix
+    from output_names import reject_directory_targets, validate_output_prefix
 
 
 COPY_BUFFER_SIZE = 16 * 1024 * 1024
@@ -208,6 +208,7 @@ def main() -> None:
     # --force permits overwriting old outputs, but never an input linked to one
     # of those output paths (including the manifest).
     targets = output_files + ([] if args.no_manifest else [manifest_path])
+    reject_directory_targets(targets)
     existing_targets = [target for target in targets if target.exists()]
     if existing_targets:
         input_ids = {(stat.st_dev, stat.st_ino) for stat in (path.stat() for path in input_files)}

@@ -12,6 +12,23 @@ import concat_hcpe3 as concat
 
 
 class ConcatInputAliasTests(unittest.TestCase):
+    def test_later_output_directory_preserves_existing_first_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'source', root / 'output'
+            source.mkdir()
+            output.mkdir()
+            (source / 'a.hcpe3').write_bytes(b'a')
+            (source / 'b.hcpe3').write_bytes(b'b')
+            first = output / 'merged-00001.hcpe3'
+            first.write_bytes(b'old')
+            (output / 'merged-00002.hcpe3').mkdir()
+            result = subprocess.run([sys.executable, str(SCRIPT), '-s', str(source), '1',
+                                     '-o', str(output), '--force'], capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('output path is a directory', result.stderr)
+            self.assertEqual(first.read_bytes(), b'old')
+
     def test_recursive_scan_error_preserves_existing_output(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

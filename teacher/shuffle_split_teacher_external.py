@@ -22,9 +22,9 @@ import tempfile
 import numpy as np
 
 try:
-    from .output_names import validate_output_prefix
+    from .output_names import reject_directory_targets, validate_output_prefix
 except ImportError:
-    from output_names import validate_output_prefix
+    from output_names import reject_directory_targets, validate_output_prefix
 
 COMMON_LIB_DIR = Path(__file__).resolve().parents[1] / "CommonLib"
 sys.path.insert(0, str(COMMON_LIB_DIR))
@@ -401,6 +401,7 @@ def main() -> None:
                 seed=args.seed,
             )
             outputs = [args.dst_teacher_folder / path.name for path in staged_outputs]
+            reject_directory_targets(outputs)
             old_outputs = set(existing_output_files(args.dst_teacher_folder, args.prefix, fmt, args.digits))
             reject_input_aliases(input_files, old_outputs | set(outputs))
             for staged, output in zip(staged_outputs, outputs):

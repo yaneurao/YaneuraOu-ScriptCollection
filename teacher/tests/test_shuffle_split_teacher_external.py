@@ -13,6 +13,23 @@ import shuffle_split_teacher_external as shuffle
 
 
 class ShuffleSplitSafetyTests(unittest.TestCase):
+    def test_later_output_directory_preserves_existing_first_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'source', root / 'output'
+            source.mkdir()
+            output.mkdir()
+            (source / 'input.hcpe').write_bytes(bytes(range(38)) * 2)
+            first = output / 'shuffled-00001.hcpe'
+            first.write_bytes(b'old')
+            (output / 'shuffled-00002.hcpe').mkdir()
+            result = subprocess.run([sys.executable, str(SCRIPT), str(source), str(output),
+                                     '--positions', '1', '--bucket-count', '2', '--force'],
+                                    capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('output path is a directory', result.stderr)
+            self.assertEqual(first.read_bytes(), b'old')
+
     def test_force_rejects_output_linked_to_input(self):
         for index in (1, 2):
             with self.subTest(output_index=index), tempfile.TemporaryDirectory() as directory:

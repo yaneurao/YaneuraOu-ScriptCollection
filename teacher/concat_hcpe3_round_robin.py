@@ -26,10 +26,10 @@ import numpy as np
 
 try:
     from .input_files import discover_files
-    from .output_names import validate_output_prefix
+    from .output_names import reject_directory_targets, validate_output_prefix
 except ImportError:
     from input_files import discover_files
-    from output_names import validate_output_prefix
+    from output_names import reject_directory_targets, validate_output_prefix
 
 
 HCPE3_HEADER_SIZE = 36
@@ -1016,6 +1016,8 @@ def run_shuffle_positions(args, sources: list[SourceSpec], progress: ProgressRep
             raise ValueError("no output files were written from the specified sources")
         staged_outputs = sorted(generated_output_files(staging_dir, args.prefix, args.digits, args.output_format))
         output_names = {path.name for path in staged_outputs}
+        reject_directory_targets([args.output / path.name for path in staged_outputs]
+                                 + ([] if args.no_manifest else [manifest_path]))
         for path in staged_outputs:
             path.replace(args.output / path.name)
         if not args.no_manifest:
@@ -1245,6 +1247,8 @@ def main() -> None:
             manifest = None
         staged_outputs = sorted(generated_output_files(staging_dir, args.prefix, args.digits, args.output_format))
         output_names = {path.name for path in staged_outputs}
+        reject_directory_targets([args.output / path.name for path in staged_outputs]
+                                 + ([] if args.no_manifest else [manifest_path]))
         for path in staged_outputs:
             path.replace(args.output / path.name)
         if not args.no_manifest:

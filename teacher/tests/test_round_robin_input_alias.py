@@ -26,6 +26,25 @@ def game_bytes():
 
 
 class RoundRobinInputAliasTests(unittest.TestCase):
+    def test_later_output_directory_preserves_existing_first_output(self):
+        for shuffled in (False, True):
+            with self.subTest(shuffled=shuffled), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source, output = root / 'source', root / 'output'
+                source.mkdir()
+                output.mkdir()
+                (source / 'input.hcpe3').write_bytes(game_bytes() * 2)
+                first = output / 'mixed-00001.hcpe3'
+                first.write_bytes(b'old')
+                (output / 'mixed-00002.hcpe3').mkdir()
+                args = [sys.executable, str(SCRIPT), '--source', str(source), '--output', str(output),
+                        '--force', '--no-progress']
+                args += ['--shuffle-positions', '--positions', '1', '--bucket-count', '2'] if shuffled else ['--split', '2']
+                result = subprocess.run(args, capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('output path is a directory', result.stderr)
+                self.assertEqual(first.read_bytes(), b'old')
+
     def test_scan_failure_preserves_existing_output(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
