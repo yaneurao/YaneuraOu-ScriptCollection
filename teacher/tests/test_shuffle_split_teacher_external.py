@@ -13,6 +13,49 @@ import shuffle_split_teacher_external as shuffle
 
 
 class ShuffleSplitSafetyTests(unittest.TestCase):
+    def test_force_rejects_output_linked_to_input(self):
+        for index in (1, 2):
+            with self.subTest(output_index=index), tempfile.TemporaryDirectory() as directory:
+                source, output = Path(directory) / 'source', Path(directory) / 'output'
+                source.mkdir()
+                output.mkdir()
+                original = bytes(range(38))
+                input_path = source / 'input.hcpe'
+                input_path.write_bytes(original)
+                alias = output / f'shuffled-{index:05}.hcpe'
+                os.link(input_path, alias)
+                result = subprocess.run(
+                    [sys.executable, str(SCRIPT), str(source), str(output), '--force', '--bucket-count', '2'],
+                    capture_output=True, text=True,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('output aliases an input file', result.stderr)
+                self.assertEqual(input_path.read_bytes(), original)
+                self.assertEqual(alias.read_bytes(), original)
+                self.assertEqual(set(output.iterdir()), {alias})
+
+    def test_force_rejects_input_symlink_to_obsolete_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source, output = Path(directory) / 'source', Path(directory) / 'output'
+            source.mkdir()
+            output.mkdir()
+            original = bytes(range(38))
+            old_output = output / 'shuffled-00002.hcpe'
+            old_output.write_bytes(original)
+            input_path = source / 'input.hcpe'
+            try:
+                input_path.symlink_to(old_output)
+            except OSError as exc:
+                self.skipTest(f'symlinks unavailable: {exc}')
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), str(source), str(output), '--force', '--bucket-count', '2'],
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('output aliases an input file', result.stderr)
+            self.assertEqual(input_path.read_bytes(), original)
+            self.assertEqual(set(output.iterdir()), {old_output})
+
     def test_recursive_scan_error_preserves_previous_output(self):
         with tempfile.TemporaryDirectory() as directory:
             source, output = Path(directory) / 'source', Path(directory) / 'output'

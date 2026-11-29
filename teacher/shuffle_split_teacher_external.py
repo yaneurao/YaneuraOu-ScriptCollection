@@ -181,6 +181,25 @@ def ensure_output_dir(path: Path, *, force: bool, prefix: str, fmt: str, digits:
             raise FileExistsError(f"output files already exist in: {path} (use --force to overwrite)")
 
 
+def reject_input_aliases(input_files: list[Path], output_files: set[Path]) -> None:
+    """Do not replace or remove a file referenced by an input path."""
+    input_paths = {os.path.normcase(str(path.resolve())) for path in input_files}
+    input_ids = set()
+    for path in input_files:
+        info = path.stat()
+        if info.st_ino:
+            input_ids.add((info.st_dev, info.st_ino))
+    for output in output_files:
+        if os.path.normcase(str(output.resolve())) in input_paths:
+            raise ValueError(f"output aliases an input file: {output}")
+        try:
+            info = output.stat()
+        except FileNotFoundError:
+            continue
+        if info.st_ino and (info.st_dev, info.st_ino) in input_ids:
+            raise ValueError(f"output aliases an input file: {output}")
+
+
 def packed_position_xor_keys(records: np.ndarray, position_field: str, seed: int) -> np.ndarray:
     packed_position = np.ascontiguousarray(records[position_field])
     words = packed_position.view("<u8").reshape(len(records), 4)
@@ -383,6 +402,7 @@ def main() -> None:
             )
             outputs = [args.dst_teacher_folder / path.name for path in staged_outputs]
             old_outputs = set(existing_output_files(args.dst_teacher_folder, args.prefix, fmt, args.digits))
+            reject_input_aliases(input_files, old_outputs | set(outputs))
             for staged, output in zip(staged_outputs, outputs):
                 staged.replace(output)
             for obsolete in old_outputs.difference(outputs):
