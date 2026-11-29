@@ -8,10 +8,24 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import tune
 import BloodgateSPSA
-from ParamLib import Entry, read_parameters, round_parameter_int
+from ParamLib import Entry, read_parameters, round_parameter_int, write_parameters
 
 
 class ParameterSafetyTests(unittest.TestCase):
+    def test_parameter_save_failure_preserves_original(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'settings.params'
+            original = 'X_1,int,8,0,20,1,0.002\n'
+            path.write_text(original, encoding='utf-8')
+            parameter = Entry('X_1', 'int', 9, 0, 20, 1, 0.002, '', False)
+            with patch('ParamLib.os.replace', side_effect=OSError('save failed')):
+                with self.assertRaisesRegex(OSError, 'save failed'):
+                    write_parameters(str(path), [parameter])
+            self.assertEqual(path.read_text(encoding='utf-8'), original)
+            self.assertEqual(list(Path(directory).iterdir()), [path])
+            write_parameters(str(path), [parameter])
+            self.assertEqual(read_parameters(str(path))[0].v, 9)
+
     def test_parameter_type_is_validated_before_apply(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'settings.params'

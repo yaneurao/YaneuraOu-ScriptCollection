@@ -2,6 +2,8 @@
 
 import os
 import math
+import stat
+import tempfile
 from dataclasses import dataclass
 
 # ============================================================
@@ -112,9 +114,24 @@ def write_parameters(params_file : str , entries : list[Entry]):
         パラメーターファイルにはEntry構造体の定義順でデータがカンマ区切りで並んでいるものとする。
     """
 
-    with open(params_file, "w", encoding="utf-8") as f:
-        for e in entries:
-            f.write(f"{e.name}, {e.type}, {e.v}, {e.min}, {e.max}, {e.step}, {e.delta}{' //' + e.comment if e.comment else ''}{NOT_USED_STR if e.not_used else ''}\n")
+    # 既存ファイルを途中で切り詰めず、書き込み完了後に同一ディレクトリ内で置換する。
+    # シンボリックリンクの場合は、従来の open() と同じくリンク先を更新する。
+    path = os.path.realpath(params_file)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=os.path.dirname(path),
+                                         prefix="." + os.path.basename(path) + ".",
+                                         suffix=".tmp", delete=False) as f:
+            temporary = f.name
+            if os.path.exists(path):
+                os.chmod(temporary, stat.S_IMODE(os.stat(path).st_mode))
+            for e in entries:
+                f.write(f"{e.name}, {e.type}, {e.v}, {e.min}, {e.max}, {e.step}, {e.delta}{' //' + e.comment if e.comment else ''}{NOT_USED_STR if e.not_used else ''}\n")
+        os.replace(temporary, path)
+        temporary = None
+    finally:
+        if temporary is not None:
+            os.unlink(temporary)
 
     print(f"write parameter file, {len(entries)} parameters.")
 
