@@ -112,8 +112,10 @@ def make_sorted_runs(
         if not chunk:
             return
         run_path = work_dir / f"run-{len(runs):06d}.db"
+        # Keep first-seen move order until the final output; intermediate sorting
+        # would change the stable order of moves that eventually compare equal.
         path, positions, entries = flush_run(chunk, run_path, run_index=len(runs),
-                                             preserve_move_order=preserve_move_order)
+                                             preserve_move_order=True)
         if run_signatures is not None:
             run_signatures[path] = source_signature(path.stat())
         runs.append(path)
@@ -258,7 +260,7 @@ def merge_runs_bounded(runs: list[Path], dst: str, work_dir: Path, max_open_runs
                 next_runs.append(group[0])
                 continue
             path = work_dir / f'merge-{pass_number:04d}-{len(next_runs):06d}.db'
-            merge_runs(group, str(path), preserve_move_order, run_signatures)
+            merge_runs(group, str(path), True, run_signatures)
             if run_signatures is not None:
                 run_signatures[path] = source_signature(path.stat())
             next_runs.append(path)

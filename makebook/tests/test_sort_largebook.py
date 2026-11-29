@@ -19,6 +19,30 @@ import YaneuraOuBookLib as booklib
 
 
 class LargeBookSortTests(unittest.TestCase):
+    def test_equal_moves_keep_first_seen_order_across_merge_passes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'input.db'
+            sfen = cshogi.Board().sfen()
+            source.write_text(f'#YANEURAOU-DB2016 1.00\nsfen {sfen}\n'
+                              '7g7f none 0 10 1\n2g2f none 0 10 2\n'
+                              f'sfen {sfen}\n7g7f none 0 10 1\n2g2f none 0 10 0\n'
+                              f'sfen {sfen}\n7g7f none 0 10 0\n2g2f none 0 10 0\n'
+                              f'sfen {sfen}\n7g7f none 0 10 0\n2g2f none 0 10 0\n')
+            outputs = []
+            for script, chunk in (('sort.py', None), ('sort_largebook.py', 1),
+                                  ('sort_largebook.py', 100)):
+                output = root / f'{script}-{chunk}.db'
+                extra = [] if chunk is None else ['--tmp-dir', str(root), '--chunk-positions', str(chunk),
+                                                   '--max-open-runs', '2']
+                result = subprocess.run([sys.executable, str(ROOT / 'makebook' / script),
+                                         str(source), str(output), *extra], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                outputs.append(output.read_text())
+            self.assertEqual(outputs[0], outputs[1])
+            self.assertEqual(outputs[0], outputs[2])
+            self.assertLess(outputs[0].index('7g7f'), outputs[0].index('2g2f'))
+
     def test_move_count_overflow_matches_uint64_across_merge_passes(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
