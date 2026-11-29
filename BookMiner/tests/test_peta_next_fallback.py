@@ -650,6 +650,56 @@ class PetaNextFallbackTest(unittest.TestCase):
                 miner.merge_position_command_files(str(black), str(white), str(output), cancel)
             self.assertEqual(output.read_text(), 'previous\n')
 
+    def test_cancellation_after_black_result_preserves_merged_output(self):
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(miner, 'peta_book', miner.Book()), patch.object(miner, 'BOOK_DIR', directory):
+            root = Path(directory)
+            roots, output = root / 'roots.txt', root / 'think_sfens.txt'
+            roots.write_text('startpos\n')
+            output.write_text('previous\n')
+            black, white = root / 'think_sfens-black.txt', root / 'think_sfens-white.txt'
+            black.write_text('old black\n')
+            white.write_text('old white\n')
+            cancel = Event()
+            original_write = miner.write_position_command_entries
+
+            def cancel_after_black(path, *args, **kwargs):
+                original_write(path, *args, **kwargs)
+                if Path(path).name == 'think_sfens-black.txt':
+                    cancel.set()
+
+            with patch.object(miner, 'write_position_command_entries', side_effect=cancel_after_black):
+                with self.assertRaises(miner.PetaNextCancelled):
+                    miner.peta_next(0, 10, 200, str(roots), cancel=cancel)
+            self.assertEqual(output.read_text(), 'previous\n')
+            self.assertEqual(black.read_text(), 'old black\n')
+            self.assertEqual(white.read_text(), 'old white\n')
+            self.assertFalse(list(root.glob('.peta-next-*')))
+
+    def test_white_result_write_failure_preserves_all_previous_outputs(self):
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(miner, 'peta_book', miner.Book()), patch.object(miner, 'BOOK_DIR', directory):
+            root = Path(directory)
+            roots = root / 'roots.txt'
+            roots.write_text('startpos\n')
+            outputs = {name: root / name for name in
+                       ('think_sfens-black.txt', 'think_sfens-white.txt', 'think_sfens.txt')}
+            for name, path in outputs.items():
+                path.write_text('old ' + name + '\n')
+            original_write = miner.write_position_command_entries
+
+            def fail_white(path, *args, **kwargs):
+                if Path(path).name == 'think_sfens-white.txt':
+                    raise OSError('write failed')
+                original_write(path, *args, **kwargs)
+
+            with patch.object(miner, 'write_position_command_entries', side_effect=fail_white):
+                with self.assertRaisesRegex(OSError, 'write failed'):
+                    miner.peta_next(0, 10, 200, str(roots))
+            for name, path in outputs.items():
+                self.assertEqual(path.read_text(), 'old ' + name + '\n')
+            self.assertFalse(list(root.glob('.peta-next-*')))
+
     def test_fallback_does_not_hide_unscored_frontier(self):
         peta, normal = miner.Book(), miner.Book()
         board = miner.cshogi.Board()

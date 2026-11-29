@@ -3415,6 +3415,26 @@ def peta_next(
     cancel:Event|None = None,
     before_done:Callable[[], None]|None = None,
 ):
+    with tempfile.TemporaryDirectory(prefix='.peta-next-', dir=BOOK_DIR) as staging_dir:
+        return _peta_next_staged(peta_eval_diff, max_step, max_book_ply, start_sfens_path,
+                                 book_extend_ply, refutation_book, eval_refutation_margin,
+                                 eval_limit, fallback_book, cancel, before_done, staging_dir)
+
+
+def _peta_next_staged(
+    peta_eval_diff:int,
+    max_step:int,
+    max_book_ply:int,
+    start_sfens_path:str,
+    book_extend_ply:int|None,
+    refutation_book:Book|None,
+    eval_refutation_margin:int|None,
+    eval_limit:int|None,
+    fallback_book:Book|None,
+    cancel:Event|None,
+    before_done:Callable[[], None]|None,
+    staging_dir:str,
+):
     """
     r/pコマンドでメモリに読み込まれたpeta_book(peta_shock化された定跡)を
     読み込み、掘れていない局面を`book/think_sfens.txt`に書き出します。
@@ -3611,18 +3631,22 @@ def peta_next(
             step += 1
 
 
-        path = os.path.join(BOOK_DIR, f"think_sfens-{turn_str}.txt")
-        print(f"write book path = {path}, len(think_sfens) = {len(think_sfens)}.")
+        path = os.path.join(staging_dir, f"think_sfens-{turn_str}.txt")
+        print(f"write book path = {os.path.join(BOOK_DIR, f'think_sfens-{turn_str}.txt')}, len(think_sfens) = {len(think_sfens)}.")
         write_position_command_entries(path, think_sfens, cancel)
 
 
     # 先後のthink_sfensを合体させたファイル。
     # 2つのファイルの内容を交互に書き出す。
 
-    bw_path = os.path.join(BOOK_DIR, f"think_sfens.txt")
-    b_path  = os.path.join(BOOK_DIR, f"think_sfens-black.txt")
-    w_path  = os.path.join(BOOK_DIR, f"think_sfens-white.txt")
+    bw_path = os.path.join(staging_dir, "think_sfens.txt")
+    b_path  = os.path.join(staging_dir, "think_sfens-black.txt")
+    w_path  = os.path.join(staging_dir, "think_sfens-white.txt")
     bw_count = merge_position_command_files(b_path, w_path, bw_path, cancel)
+    check_peta_next_cancel(cancel)
+    for staged in (b_path, w_path, bw_path):
+        os.replace(staged, os.path.join(BOOK_DIR, os.path.basename(staged)))
+    bw_path = os.path.join(BOOK_DIR, "think_sfens.txt")
 
     print(f"{next_name} done.")
     done_tag = "PetaRefutationDone" if refutation_book is not None else "PetaNextDone"
