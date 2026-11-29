@@ -67,37 +67,40 @@ def parse_optional_float(value: object) -> float | None:
         return None
 
 
-def read_header_ratings(path: Path) -> list[tuple[float | None, float | None]]:
+def parse_header_ratings(lines) -> list[tuple[float | None, float | None]]:
     """Read each game's rating comments, including multi-game CSA files."""
     results = []
     black_rating: float | None = None
     white_rating: float | None = None
     in_moves = False
 
-    with path.open("rb") as f:
-        for raw_line in iter_csa_statements(f):
-            line = raw_line.decode("utf-8", errors="ignore").strip()
-            if line == "/":
-                results.append((black_rating, white_rating))
-                black_rating, white_rating = None, None
-                in_moves = False
-                continue
-            if CSA_MOVE_RE.match(line):
-                in_moves = True
-            if in_moves:
-                continue
+    for raw_line in iter_csa_statements(lines):
+        line = raw_line.strip()
+        if line == "/":
+            results.append((black_rating, white_rating))
+            black_rating, white_rating = None, None
+            in_moves = False
+            continue
+        if CSA_MOVE_RE.match(line):
+            in_moves = True
+        if in_moves:
+            continue
 
-            match = CSA_BLACK_RATE_RE.match(line)
-            if match:
-                black_rating = parse_optional_float(match.group(1))
-                continue
+        match = CSA_BLACK_RATE_RE.match(line)
+        if match:
+            black_rating = parse_optional_float(match.group(1))
+            continue
 
-            match = CSA_WHITE_RATE_RE.match(line)
-            if match:
-                white_rating = parse_optional_float(match.group(1))
+        match = CSA_WHITE_RATE_RE.match(line)
+        if match:
+            white_rating = parse_optional_float(match.group(1))
 
     results.append((black_rating, white_rating))
     return results
+
+
+def read_header_ratings(path: Path) -> list[tuple[float | None, float | None]]:
+    return parse_header_ratings(read_csa_text(path).splitlines())
 
 
 def get_game_ratings(kif: object, fallback: tuple[float | None, float | None]) -> tuple[float | None, float | None]:
@@ -134,16 +137,19 @@ def collect_csa_files(input_path: Path, recursive: bool) -> list[Path]:
     return files
 
 
-def parse_csa_games(path: Path) -> list[object]:
+def read_csa_text(path: Path) -> str:
+    data = path.read_bytes()
     for encoding in CSA_ENCODINGS:
         try:
-            text = path.read_text(encoding=encoding)
-            break
+            return data.decode(encoding)
         except UnicodeDecodeError:
             continue
-    else:
-        text = path.read_text(encoding="utf-8", errors="replace")
+    return data.decode("utf-8", errors="replace")
 
+
+def parse_csa_games(path: Path, *, text: str | None = None) -> list[object]:
+    if text is None:
+        text = read_csa_text(path)
     normalized = "\n".join(iter_csa_statements(text.splitlines())) + "\n"
     return CSA.Parser.parse_str(remove_pre_move_eval_comments(normalized))
 
@@ -299,13 +305,14 @@ def main() -> None:
                 )
 
             try:
-                games = parse_csa_games(path)
+                text = read_csa_text(path)
+                games = parse_csa_games(path, text=text)
             except Exception as exc:  # noqa: BLE001
                 stats.skipped_error += 1
                 print(f"skip parse error: {path}: {exc}", file=sys.stderr)
                 continue
 
-            header_ratings = read_header_ratings(path) if args.filter_rating > 0 else []
+            header_ratings = parse_header_ratings(text.splitlines()) if args.filter_rating > 0 else []
             for game_index, kif in enumerate(games):
                 stats.games += 1
 

@@ -14,6 +14,29 @@ sys.path.insert(0, str(SCRIPT.parent))
 
 
 class CsaInputAliasTests(unittest.TestCase):
+    def test_rating_filter_uses_same_file_snapshot_as_moves(self):
+        import csa_to_hcpe as module
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'game.csa', root / 'output.hcpe'
+            original = ("V2.2\nN+Black\nN-White\n'black_rate: 4000\n'white_rate: 4100\n"
+                        'PI\n+\n+7776FU\n%TORYO\n')
+            replacement = original.replace('4000', '1000').replace('4100', '1000')
+            source.write_text(original)
+            args = SimpleNamespace(input=source, output=output, no_recursive=False,
+                                   include_draw=True, out_maxmove=False, filter_moves=0,
+                                   filter_rating=3800, uniq=False, progress_interval=0, teacher_eval=0)
+            read = module.read_csa_text
+            def read_then_replace(path):
+                text = read(path)
+                path.write_text(replacement)
+                return text
+            with patch.object(module, 'parse_args', return_value=args), \
+                 patch.object(module, 'read_csa_text', side_effect=read_then_replace) as read_once:
+                module.main()
+            self.assertEqual(read_once.call_count, 1)
+            self.assertEqual(output.stat().st_size, module.HCPE.itemsize)
+
     def test_failed_game_does_not_hide_a_later_duplicate(self):
         import cshogi
         import csa_to_hcpe as module
