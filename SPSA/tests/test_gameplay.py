@@ -12,6 +12,37 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import BloodgateSPSA as spsa
 from ParamLib import Entry
 class SpsaGameTests(unittest.TestCase):
+    def test_second_engine_start_failure_closes_first(self):
+        first = Mock()
+        settings = SimpleNamespace(engine_path='engine', thread_id=0)
+        with patch.object(spsa, 'Engine', side_effect=[first, RuntimeError('failed')]):
+            with self.assertRaisesRegex(RuntimeError, 'failed'):
+                spsa.ShogiMatch(settings, settings, Mock())
+        first.close.assert_called_once_with()
+
+    def test_later_match_start_failure_closes_previous_match(self):
+        matcher = spsa.GameMatcher.__new__(spsa.GameMatcher)
+        settings = SimpleNamespace(engine_path='engine', node_multiplier_offset=0)
+        matcher.threads_all = [[settings, settings], [settings, settings]]
+        matcher.shogi_matches = []
+        matcher.shared = Mock()
+        first = Mock()
+        with patch.object(spsa, 'ShogiMatch', side_effect=[first, RuntimeError('failed')]), \
+             patch.object(spsa.time, 'sleep'):
+            with self.assertRaisesRegex(RuntimeError, 'failed'):
+                matcher.start_games()
+        first.close.assert_called_once_with()
+        first.start.assert_not_called()
+
+    def test_worker_error_closes_engines(self):
+        match = self.match([], [])
+        match.shared.parameters = []
+        with patch.object(match, 'generate_parameter_pair', side_effect=RuntimeError('failed')), \
+             patch.object(spsa, 'print_log'):
+            match.game()
+        for engine in match.engines:
+            engine.close.assert_called_once_with()
+
     def test_invalid_control_values_do_not_change_running_settings(self):
         with tempfile.TemporaryDirectory() as directory:
             config = Path(directory) / 'settings.json5'

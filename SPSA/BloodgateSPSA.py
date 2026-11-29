@@ -271,17 +271,21 @@ class GameMatcher:
         num = len(self.threads_all[0])
 
         shogi_matches = []
-        for i, (t1, t2) in enumerate(zip(self.threads_all[0], self.threads_all[1])):
-            print(
-                f"game match No. {i}, {t1.engine_path} VS {t2.engine_path} is starting.. "
-                f"node_multiplier_offset = {t1.node_multiplier_offset}"
-            )
-            shogi_match = ShogiMatch(t1,t2,self.shared)
-            shogi_matches.append(shogi_match)
+        try:
+            for i, (t1, t2) in enumerate(zip(self.threads_all[0], self.threads_all[1])):
+                print(
+                    f"game match No. {i}, {t1.engine_path} VS {t2.engine_path} is starting.. "
+                    f"node_multiplier_offset = {t1.node_multiplier_offset}"
+                )
+                shogi_match = ShogiMatch(t1,t2,self.shared)
+                shogi_matches.append(shogi_match)
 
-            # ここで小さなsleepがないとネットワーク越しだと、その初期化に時間がかかり、
-            # networkがtime outになる可能性がある。
-            time.sleep(0.3)
+                # ネットワーク越しのエンジンを同時に起動しすぎない。
+                time.sleep(0.3)
+        except Exception:
+            for shogi_match in shogi_matches:
+                shogi_match.close()
+            raise
 
         self.shogi_matches = shogi_matches
 
@@ -523,9 +527,13 @@ class ShogiMatch:
         self.t : list[EngineSettings]= [t1, t2]
         self.shared = shared
 
-        engine1 = Engine(t1.engine_path, t1.thread_id)
-        engine2 = Engine(t2.engine_path, t2.thread_id)
-        self.engines = [engine1, engine2]
+        self.engines = []
+        try:
+            self.engines.append(Engine(t1.engine_path, t1.thread_id))
+            self.engines.append(Engine(t2.engine_path, t2.thread_id))
+        except Exception:
+            self.close()
+            raise
         self.node_multiplier_pair_index = 0
 
         # ゲームが終了したのか？
@@ -537,6 +545,13 @@ class ShogiMatch:
         """
         self.thread = Thread(target=self.game, daemon=True)
         self.thread.start() # 対局開始
+
+    def close(self):
+        for engine in self.engines:
+            try:
+                engine.close()
+            except Exception as e:
+                print_log(f"Engine close failed: {e}")
 
     def game(self):
         """
@@ -593,6 +608,8 @@ class ShogiMatch:
 
         except Exception as e:
             print_log(f"Exception :{type(e).__name__}{e}\n{traceback.format_exc()}")
+        finally:
+            self.close()
 
 
     def next_node_multiplier(self)->float:
