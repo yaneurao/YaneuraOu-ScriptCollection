@@ -9,10 +9,17 @@ coexist and are consumed in sorted filename order.
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 from dataclasses import dataclass
 import os
 from pathlib import Path
 import shutil
+import tempfile
+
+try:
+    from .atomic_output import atomic_text_output
+except ImportError:
+    from atomic_output import atomic_text_output
 
 
 @dataclass(frozen=True)
@@ -111,12 +118,20 @@ def iter_round_robin(sources: list[SourceSpec], output_dir: Path, digits: int) -
 
 def copy_item(item: OutputItem, method: str) -> None:
     item.output_file.parent.mkdir(parents=True, exist_ok=True)
-    if method == "copy":
-        shutil.copy2(item.input_file, item.output_file)
-    elif method == "hardlink":
-        os.link(item.input_file, item.output_file)
-    else:
-        raise ValueError(f"unknown copy method: {method}")
+    fd, name = tempfile.mkstemp(prefix=f'.{item.output_file.name}.', suffix='.tmp', dir=item.output_file.parent)
+    os.close(fd)
+    temporary = Path(name)
+    try:
+        if method == "copy":
+            shutil.copy2(item.input_file, temporary)
+        elif method == "hardlink":
+            temporary.unlink()
+            os.link(item.input_file, temporary)
+        else:
+            raise ValueError(f"unknown copy method: {method}")
+        os.replace(temporary, item.output_file)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def write_manifest_header(manifest) -> None:
@@ -223,25 +238,18 @@ def main() -> None:
 
     args.output.mkdir(parents=True, exist_ok=True)
 
-    manifest = None
-    if not args.no_manifest:
-        manifest = manifest_path.open("w", encoding="utf-8", newline="")
-        write_manifest_header(manifest)
-
-    try:
+    manifest_context = nullcontext(None) if args.no_manifest else atomic_text_output(manifest_path)
+    with manifest_context as manifest:
+        if manifest is not None:
+            write_manifest_header(manifest)
         total_bytes = 0
         for item in items:
-            if item.output_file.exists():
-                item.output_file.unlink()
             copy_item(item, args.method)
             size = item.output_file.stat().st_size
             total_bytes += size
             if manifest is not None:
                 write_manifest_row(manifest, item)
             print(f"{item.output_file} <- {item.input_file} ({size} bytes)")
-    finally:
-        if manifest is not None:
-            manifest.close()
 
     print("sources", len(sources))
     print("output_files", len(items))
