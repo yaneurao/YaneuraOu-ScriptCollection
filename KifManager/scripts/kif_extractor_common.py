@@ -788,11 +788,18 @@ def date_filter_passes(
 
 def infer_year_from_path(path: Path, source_kind: str) -> int | None:
     parts = [part.lower() for part in path.parts]
-    text = "/".join(parts)
     if source_kind == "floodgate":
-        match = re.search(r"wdoor(20\d{2})", text)
-        if match:
-            return int(match.group(1))
+        for part in reversed(parts):
+            timestamp = find_datetime_in_text(part)
+            if timestamp is not None:
+                return timestamp.year
+            day = find_date_in_text(part)
+            if day is not None:
+                return day.year
+            match = re.search(r"wdoor(20\d{2})", part)
+            if match:
+                return int(match.group(1))
+        # Dates may be split across directory components.
         game_date = infer_game_date_from_path(path)
         return game_date.year if game_date is not None else None
 

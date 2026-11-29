@@ -9,6 +9,32 @@ import kif_extractor_common as extractor
 
 
 class FloodgateDateBoundaryTest(unittest.TestCase):
+    def test_archive_year_precedes_dated_ancestor_when_game_has_no_date(self):
+        path = Path('20261129') / 'wdoor2025' / 'game.csa'
+        self.assertEqual(extractor.infer_year_from_path(path, 'floodgate'), 2025)
+
+    def test_game_date_takes_precedence_over_archive_year(self):
+        game = ('V2.2\nN+Alice\nN-Bob\n'
+                "'black_rate: 4000\n'white_rate: 4000\nPI\n+\n+7776FU\n%TORYO\n")
+        for in_archive in (False, True):
+            with self.subTest(in_archive=in_archive), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source = root / 'input'
+                source.mkdir()
+                if in_archive:
+                    with zipfile.ZipFile(source / 'wdoor2025.zip', 'w') as archive:
+                        archive.writestr('floodgate+20260102120000.csa', game)
+                else:
+                    folder = source / 'wdoor2025'
+                    folder.mkdir()
+                    (folder / 'floodgate+20260102120000.csa').write_text(game)
+                output = root / 'output.txt'
+                stats = extractor.run_extractor(source, output, source_kind='floodgate',
+                                                 start_date='2026-01-02', end_date='2026-01-02',
+                                                 min_rating=3800, require_rating=True)
+                self.assertEqual(stats.selected, 1)
+                self.assertEqual(output.read_text().splitlines(), ['startpos moves 7g7f'])
+
     def test_nearest_parent_date_takes_precedence_over_ancestor_timestamp(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
