@@ -1160,6 +1160,7 @@ def floodgate_rating_filter_passes(
 def reversal_passes(game: GameRecord, threshold: int | None) -> bool:
     if threshold is None:
         return True
+    threshold = abs(threshold)
 
     seen_positive = {cshogi.BLACK: False, cshogi.WHITE: False}
     seen_negative = {cshogi.BLACK: False, cshogi.WHITE: False}

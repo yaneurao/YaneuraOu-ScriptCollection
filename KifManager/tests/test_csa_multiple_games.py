@@ -10,6 +10,24 @@ import kif_extractor_common as extractor
 
 
 class MultipleCsaGamesTest(unittest.TestCase):
+    def test_negative_reversal_threshold_uses_absolute_value(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'game.csa'
+            source.write_text('V2.2\nN+Alice\nN-Bob\nPI\n+\n+7776FU\n'
+                              "'** 10\n-3334FU\n+2726FU\n'** -10\n%TORYO\n")
+            game = extractor.parse_csa(source, include_eval_records=True)[0]
+            self.assertFalse(extractor.reversal_passes(game, 300))
+            self.assertFalse(extractor.reversal_passes(game, -300))
+            output = root / 'output.txt'
+            stats = extractor.run_extractor(root, output, reversal_threshold=-300)
+            self.assertEqual(stats.selected, 0)
+            self.assertEqual(output.read_text(), '')
+            source.write_text(source.read_text().replace("'** 10", "'** 500"))
+            game = extractor.parse_csa(source, include_eval_records=True)[0]
+            self.assertTrue(extractor.reversal_passes(game, 300))
+            self.assertTrue(extractor.reversal_passes(game, -300))
+
     def test_evaluation_marker_does_not_extract_unrelated_numbers(self):
         for line in ("'** depth 500", "'評価値不明 深さ 500", "'info score cp 2.5 depth 500"):
             with self.subTest(line=line):
