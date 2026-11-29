@@ -12,6 +12,27 @@ import interleave_teacher_files as interleave
 
 
 class InterleaveInputAliasTests(unittest.TestCase):
+    @unittest.skipIf(os.name == 'nt', 'Windows filenames cannot contain these characters')
+    def test_manifest_round_trip_with_tabs_newlines_and_quotes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'source', root / 'output'
+            source.mkdir()
+            unusual = source / 'a\t"line\nbreak.hcpe3'
+            unusual.write_bytes(b'A')
+            (source / 'z.hcpe3').write_bytes(b'Z')
+            command = [sys.executable, str(SCRIPT), '-s', str(source), '-o', str(output)]
+            first = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(first.returncode, 0, first.stderr)
+            old_output = output / ('0001-' + unusual.name)
+            self.assertEqual(old_output.read_bytes(), b'A')
+            unusual.unlink()
+            second = subprocess.run(command + ['--force'], capture_output=True, text=True)
+            self.assertEqual(second.returncode, 0, second.stderr)
+            self.assertFalse(old_output.exists())
+            self.assertEqual((output / '0001-z.hcpe3').read_bytes(), b'Z')
+            self.assertFalse((output / '0002-z.hcpe3').exists())
+
     def test_force_removes_only_obsolete_outputs_listed_in_manifest(self):
         for method in ('copy', 'hardlink'):
             with self.subTest(method=method), tempfile.TemporaryDirectory() as directory:

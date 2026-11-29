@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import nullcontext
+import csv
 import os
 from pathlib import Path
 import re
@@ -105,14 +106,14 @@ def parse_source_and_group_size(args: argparse.Namespace) -> tuple[Path, int]:
 def write_manifest_header(manifest, group_size: int) -> None:
     columns = ["output", "bytes", "files"]
     columns.extend(f"input{i}" for i in range(1, group_size + 1))
-    manifest.write("\t".join(columns) + "\n")
+    csv.writer(manifest, delimiter='\t', lineterminator='\n').writerow(columns)
 
 
 def write_manifest_row(manifest, output_file: Path, bytes_written: int, input_files: list[Path], group_size: int) -> None:
     columns = [str(output_file), str(bytes_written), str(len(input_files))]
     columns.extend(str(path) for path in input_files)
     columns.extend("" for _ in range(group_size - len(input_files)))
-    manifest.write("\t".join(columns) + "\n")
+    csv.writer(manifest, delimiter='\t', lineterminator='\n').writerow(columns)
 
 
 def parse_args() -> argparse.Namespace:

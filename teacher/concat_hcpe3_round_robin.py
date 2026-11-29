@@ -9,6 +9,7 @@ so concatenating complete HCPE3 game records is valid.
 from __future__ import annotations
 
 import argparse
+import csv
 from dataclasses import dataclass, field
 import heapq
 import os
@@ -632,7 +633,7 @@ def write_manifest_header(manifest, sources: list[SourceSpec]) -> None:
                 f"source{source_index}_ranges",
             ]
         )
-    manifest.write("\t".join(columns) + "\n")
+    csv.writer(manifest, delimiter='\t', lineterminator='\n').writerow(columns)
 
 
 def format_ranges(ranges: list[GameRange]) -> str:
@@ -657,17 +658,16 @@ def write_manifest_row(manifest, stats: OutputStats) -> None:
                 format_ranges(source_stats.ranges),
             ]
         )
-    manifest.write("\t".join(columns) + "\n")
+    csv.writer(manifest, delimiter='\t', lineterminator='\n').writerow(columns)
 
 
 def write_position_manifest_header(manifest) -> None:
-    manifest.write("output\tbytes\tpositions\n")
+    csv.writer(manifest, delimiter='\t', lineterminator='\n').writerow(['output', 'bytes', 'positions'])
 
 
 def write_position_manifest_row(manifest, stats: PositionOutputStats) -> None:
-    manifest.write(
-        "\t".join([str(stats.output_file), str(stats.bytes), str(stats.positions)])
-        + "\n"
+    csv.writer(manifest, delimiter='\t', lineterminator='\n').writerow(
+        [stats.output_file, stats.bytes, stats.positions]
     )
 
 

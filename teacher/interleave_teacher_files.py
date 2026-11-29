@@ -140,21 +140,14 @@ def copy_item(item: OutputItem, method: str) -> None:
 
 
 def write_manifest_header(manifest) -> None:
-    manifest.write("index\toutput\tsource_index\tinput\tbytes\n")
+    csv.writer(manifest, delimiter='\t', lineterminator='\n').writerow(
+        ['index', 'output', 'source_index', 'input', 'bytes']
+    )
 
 
 def write_manifest_row(manifest, item: OutputItem) -> None:
-    manifest.write(
-        "\t".join(
-            [
-                str(item.index),
-                str(item.output_file),
-                str(item.source_index),
-                str(item.input_file),
-                str(item.input_file.stat().st_size),
-            ]
-        )
-        + "\n"
+    csv.writer(manifest, delimiter='\t', lineterminator='\n').writerow(
+        [item.index, item.output_file, item.source_index, item.input_file, item.input_file.stat().st_size]
     )
 
 
