@@ -1064,11 +1064,27 @@ def main() -> None:
     ]
     open_readers = OpenReaderCache(args.max_open_files)
 
+    total_games = sum(source.games for source in sources)
+    if args.split is not None and args.split > total_games:
+        raise ValueError(
+            f"--split cannot be greater than total games: "
+            f"split={args.split}, total_games={total_games}"
+        )
+
     manifest_path = args.output / f"{args.prefix}-manifest.tsv"
     if not args.no_manifest and manifest_path.exists() and not args.force:
         raise FileExistsError(
             "manifest already exists; use --force to overwrite: " + str(manifest_path)
         )
+    if not args.force:
+        # With --split the output count is known; otherwise at least the first
+        # output is required. Check before creating or replacing the manifest.
+        for index in range(1, (args.split or 1) + 1):
+            output_file = make_output_path(args.output, args.prefix, index, args.digits)
+            if output_file.exists():
+                raise FileExistsError(
+                    "output already exists; use --force to overwrite: " + str(output_file)
+                )
 
     args.output.mkdir(parents=True, exist_ok=True)
 
@@ -1085,12 +1101,6 @@ def main() -> None:
     output_stats = None
     output_index = 0
     outputs = 0
-    total_games = sum(source.games for source in sources)
-    if args.split is not None and args.split > total_games:
-        raise ValueError(
-            f"--split cannot be greater than total games: "
-            f"split={args.split}, total_games={total_games}"
-        )
     split_targets = None
     if args.split is not None:
         base_games, extra_outputs = divmod(total_games, args.split)
