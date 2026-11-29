@@ -324,6 +324,9 @@ def main() -> None:
             try:
                 text = read_csa_text(path)
                 games = parse_csa_games(path, text=text)
+            except OSError:
+                # A missing or unreadable input would make the published output incomplete.
+                raise
             except Exception as exc:  # noqa: BLE001
                 stats.skipped_error += 1
                 print(f"skip parse error: {path}: {exc}", file=sys.stderr)

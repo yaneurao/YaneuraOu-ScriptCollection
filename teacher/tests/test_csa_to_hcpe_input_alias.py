@@ -15,6 +15,47 @@ sys.path.insert(0, str(SCRIPT.parent))
 
 
 class CsaInputAliasTests(unittest.TestCase):
+    def test_unreadable_input_does_not_replace_existing_output(self):
+        import csa_to_hcpe as module
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'games'
+            source.mkdir()
+            content = 'V2.2\nN+Black\nN-White\nPI\n+\n+7776FU\n%TORYO\n'
+            (source / 'a.csa').write_text(content)
+            blocked = source / 'b.csa'
+            blocked.write_text(content)
+            output = root / 'out.hcpe'
+            output.write_bytes(b'previous')
+            args = SimpleNamespace(input=source, output=output, no_recursive=False,
+                                   include_draw=True, out_maxmove=False, filter_moves=0,
+                                   filter_rating=0, uniq=False, progress_interval=0, teacher_eval=0)
+            read = module.read_csa_text
+            def read_or_fail(path):
+                if path == blocked:
+                    raise PermissionError('cannot read input')
+                return read(path)
+            with patch.object(module, 'parse_args', return_value=args), \
+                 patch.object(module, 'read_csa_text', side_effect=read_or_fail):
+                with self.assertRaisesRegex(PermissionError, 'cannot read input'):
+                    module.main()
+            self.assertEqual(output.read_bytes(), b'previous')
+            self.assertFalse(list(root.glob('.out.hcpe.*.tmp')))
+
+    def test_malformed_game_is_skipped_without_hiding_valid_game(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'games'
+            source.mkdir()
+            (source / 'a.csa').write_text('invalid CSA statement\n')
+            (source / 'b.csa').write_text('V2.2\nN+Black\nN-White\nPI\n+\n+7776FU\n%TORYO\n')
+            output = root / 'out.hcpe'
+            result = subprocess.run([sys.executable, str(SCRIPT), str(source), str(output),
+                                     '--filter-moves', '0'], capture_output=True, text=True, timeout=20)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('skipped_error 1', result.stdout)
+            self.assertEqual(output.stat().st_size, 38)
+
     def test_recursive_scan_error_does_not_replace_existing_output(self):
         import csa_to_hcpe as module
         with tempfile.TemporaryDirectory() as directory:
