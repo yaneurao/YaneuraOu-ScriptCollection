@@ -409,12 +409,14 @@ def archive_parent_context(input_dir: Path) -> list[str]:
     """Keep ancestor names used to infer tournament, stage, or game date."""
     context: list[str] = []
     for part in input_dir.absolute().parts[:-1]:
+        if not Path(part).name:
+            continue
         lower = part.lower()
         if (infer_year_from_path(Path(part), "wcsc") is not None
+                or infer_wcsc_stage(Path(part)) is not None
                 or re.search(r"wdoor20\d{2}", lower)
-                or re.fullmatch(r"dr\d+_production", lower)
-                or lower in {"final", "finals", "upper", "upper_division", "upper-division",
-                             "lower", "lower_division", "lower-division"}
+                or infer_denryu_event_key(Path(part)) is not None
+                or infer_denryu_stage_from_path(Path(part)) is not None
                 or find_datetime_in_text(part) is not None or find_date_in_text(part) is not None):
             context.append(part)
     return context
@@ -913,7 +915,7 @@ def infer_denryu_event_key(path: Path) -> str | None:
     return None
 
 
-def infer_denryu_stage(path: Path) -> str | None:
+def infer_denryu_stage_from_path(path: Path) -> str | None:
     text = "/".join(path.with_suffix("").parts).lower()
 
     if re.search(r"(?:^|[+_/\-])sr2pa(?:$|[+_/\-.])", text):
@@ -926,6 +928,13 @@ def infer_denryu_stage(path: Path) -> str | None:
         return "F"
     if re.search(r"(?:^|[+_/\-])dr\d+prdf\d*(?:$|[+_/\-.\d])", text):
         return "F"
+    return None
+
+
+def infer_denryu_stage(path: Path) -> str | None:
+    stage = infer_denryu_stage_from_path(path)
+    if stage is not None:
+        return stage
     if denryu_header_contains_final(path):
         return "F"
     return None

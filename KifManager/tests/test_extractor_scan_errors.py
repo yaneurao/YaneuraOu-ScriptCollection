@@ -12,6 +12,22 @@ import kif_extractor_common as extractor
 
 
 class ExtractorScanErrorsTest(unittest.TestCase):
+    def test_archive_preserves_final_stage_in_parent_folder(self):
+        cases = [('wcsc', 'wcsc36', 'F1'), ('denryu', 'dr3_production', 'dr3prda')]
+        for source_kind, tournament, final_folder in cases:
+            with self.subTest(source_kind=source_kind), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source = root / tournament / final_folder / 'records'
+                source.mkdir(parents=True)
+                with zipfile.ZipFile(source / 'games.zip', 'w') as archive:
+                    archive.writestr('game.csa', 'V2.2\nN+Alice\nN-Bob\nPI\n+\n+7776FU\n%TORYO\n')
+                output = root / 'output.txt'
+                with patch.object(Path, 'cwd', return_value=root):
+                    stats = extractor.run_extractor(source, output, source_kind=source_kind,
+                                                    wcsc_finalists_only=True)
+                self.assertEqual(stats.selected, 1)
+                self.assertEqual(output.read_text().splitlines(), ['startpos moves 7g7f'])
+
     def test_archive_in_tournament_folder_keeps_year_for_filtering(self):
         for tournament, year in [('wcsc36', 2026), ('wcso1', 2020)]:
             for selection in ('parent', 'tournament', 'nested'):
