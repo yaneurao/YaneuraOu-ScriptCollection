@@ -22,6 +22,34 @@ from YaneuraOuBookLib import read_yaneuraou_book
 
 
 class PureYbbTests(unittest.TestCase):
+    def test_unsorted_temporary_run_preserves_existing_output(self):
+        cases = (
+            ('ybb', native_to_ybb.YbbRunWriter, native_to_ybb.write_final_ybb),
+            ('ybb', pure.YbbRunWriter, pure.write_final_ybb),
+            ('db', native_to_db.DbRunWriter, native_to_db.write_final_db),
+            ('db', pure.DbRunWriter, pure.write_final_db),
+        )
+        for kind, writer, write_final in cases:
+            with self.subTest(kind=kind, writer=writer), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                run, output = root / 'input.run', root / f'output.{kind}'
+                output.write_bytes(b'previous')
+                if kind == 'ybb':
+                    with writer(run, 2, 4) as stream:
+                        stream.write((b'\x02' * 32, 1, bytes(4)))
+                        stream.write((b'\x01' * 32, 1, bytes(4)))
+                else:
+                    with writer(run, 2) as stream:
+                        stream.write((b'z', b'last\n'))
+                        stream.write((b'a', b'first\n'))
+                with self.assertRaisesRegex(ValueError, 'not sorted'):
+                    if kind == 'ybb':
+                        write_final([run], output, 0, 4, 0)
+                    else:
+                        write_final([run], output, 0)
+                self.assertEqual(output.read_bytes(), b'previous')
+                self.assertEqual(set(root.iterdir()), {run, output})
+
     def test_duplicate_move_and_unsorted_values_round_trip_in_eval_order(self):
         for to_ybb in (pure.convert_db_to_ybb, native_to_ybb.convert_db_to_ybb):
             for to_db in (pure.convert_ybb_to_db, native_to_db.convert_ybb_to_db):

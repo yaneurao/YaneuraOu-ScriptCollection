@@ -847,6 +847,8 @@ def iter_merged_ybb_records(readers: list[YbbRunReader]):
         packed_sfen, reader_index, record = heapq.heappop(heap)
         if previous_key == packed_sfen:
             raise ValueError(f"duplicated packed sfen: {packed_sfen.hex()}")
+        if previous_key is not None and packed_sfen < previous_key:
+            raise ValueError("temporary ybb run is not sorted")
         previous_key = packed_sfen
         yield record
         next_record = readers[reader_index].read_next()
@@ -865,6 +867,8 @@ def iter_merged_db_records(readers: list[DbRunReader]):
         key, reader_index, record = heapq.heappop(heap)
         if previous_key == key:
             raise ValueError(f"duplicated sfen: {key.decode('utf-8', errors='replace')}")
+        if previous_key is not None and key < previous_key:
+            raise ValueError("temporary db run is not sorted")
         previous_key = key
         yield record
         next_record = readers[reader_index].read_next()

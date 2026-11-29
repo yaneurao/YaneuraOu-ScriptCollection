@@ -157,6 +157,8 @@ def iter_merged_db_records(readers: list[DbRunReader]):
         key, reader_index, record = heapq.heappop(heap)
         if previous_key == key:
             raise ValueError(f"duplicated sfen: {key.decode('utf-8', errors='replace')}")
+        if previous_key is not None and key < previous_key:
+            raise ValueError("temporary db run is not sorted")
         previous_key = key
         yield record
 

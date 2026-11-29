@@ -194,6 +194,8 @@ def iter_merged_ybb_records(readers: list[YbbRunReader]):
         packed_sfen, reader_index, record = heapq.heappop(heap)
         if previous_key == packed_sfen:
             raise ValueError(f"duplicated packed sfen: {packed_sfen.hex()}")
+        if previous_key is not None and packed_sfen < previous_key:
+            raise ValueError("temporary ybb run is not sorted")
         previous_key = packed_sfen
         yield record
 
