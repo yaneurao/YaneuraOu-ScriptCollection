@@ -313,8 +313,8 @@ def iter_kifu_files(
 
     for path in children:
         if path.is_dir():
-            if should_prune_kifu_directory(path, source_kind=source_kind, date_filter=date_filter):
-                continue
+            # A dated folder can also contain a multi-game CSA with games
+            # from other dates, so filtering must be done at file level.
             yield from iter_kifu_files(path, source_kind=source_kind, date_filter=date_filter)
             continue
 
@@ -333,32 +333,6 @@ def iter_archive_files(root: Path) -> Iterable[Path]:
 
 def is_floodgate_daily_folder_name(name: str) -> bool:
     return bool(re.fullmatch(r"\d{8}", name))
-
-
-def parse_floodgate_daily_folder_date(name: str) -> date | None:
-    if not is_floodgate_daily_folder_name(name):
-        return None
-    return make_date_from_parts(name[:4], name[4:6], name[6:8])
-
-
-def should_prune_kifu_directory(
-    path: Path,
-    *,
-    source_kind: str | None,
-    date_filter: DateFilter | None,
-) -> bool:
-    if source_kind != "floodgate" or date_filter is None:
-        return False
-
-    folder_date = parse_floodgate_daily_folder_date(path.name)
-    if folder_date is None:
-        return False
-    # The interval ends at midnight *inclusive* on the following day.  A
-    # daily folder can therefore contain that one boundary game even though
-    # its date is later than end_date; inspect its filenames before excluding it.
-    first = date_filter.start_datetime.date() if date_filter.start_datetime is not None else date_filter.start_date
-    last = date_filter.end_datetime.date() if date_filter.end_datetime is not None else date_filter.end_date
-    return (first is not None and folder_date < first) or (last is not None and folder_date > last)
 
 
 def path_may_pass_date_filter(path: Path, date_filter: DateFilter | None) -> bool:
