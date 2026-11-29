@@ -8,6 +8,43 @@ import kif_extractor_common as extractor
 
 
 class FloodgateDateBoundaryTest(unittest.TestCase):
+    def test_header_date_is_used_when_path_has_no_year(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'games.csa'
+            def game(day, move):
+                return ('V2.2\nN+Alice\nN-Bob\n' + f'$START_TIME:2025/01/{day} 10:00:00\n'
+                        + f'PI\n+\n{move}\n-3334FU\n%TORYO\n')
+            source.write_text(game('01', '+7776FU') + '/\n' + game('02', '+2726FU'))
+            output = root / 'output.txt'
+            stats = extractor.run_extractor(root, output, source_kind='floodgate',
+                                             start_date='2025-01-02', end_date='2025-01-02')
+            self.assertEqual(stats.selected, 1)
+            self.assertEqual(output.read_text().splitlines(), ['startpos moves 2g2f 3c3d'])
+
+    def test_missing_path_and_header_year_does_not_pass_year_filter(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'game.csa').write_text('V2.2\nN+Alice\nN-Bob\nPI\n+\n+7776FU\n%TORYO\n')
+            output = root / 'output.txt'
+            stats = extractor.run_extractor(root, output, source_kind='floodgate', start_year=2025)
+            self.assertEqual(stats.selected, 0)
+            self.assertEqual(stats.skipped_year, 1)
+
+    def test_rating_collection_checks_header_year_per_game(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'games.csa'
+            def game(year, black, white):
+                return (f'V2.2\nN+{black}\nN-{white}\n$START_TIME:{year}/01/01 10:00:00\n'
+                        "'black_rate: 4000\n'white_rate: 4000\nPI\n+\n+7776FU\n%TORYO\n")
+            source.write_text(game(2024, 'Old', 'Player') + '/\n' + game(2025, 'Alice', 'Bob'))
+            date_filter = extractor.make_date_filter('floodgate', '2025', '2025')
+            year_filter = extractor.make_effective_year_filter('floodgate', None, None, date_filter)
+            result = extractor.collect_high_rating_players_from_headers(
+                [source], thresholds=[3800], year_filter=year_filter, date_filter=date_filter, verbose=False)
+            self.assertEqual(result[3800], {'alice', 'bob'})
+
     def test_daily_folder_includes_only_the_exact_end_boundary(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

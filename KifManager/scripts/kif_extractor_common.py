@@ -680,12 +680,25 @@ def make_effective_year_filter(
 def year_filter_passes(path: Path, year_filter: YearFilter) -> bool:
     year = infer_year_from_path(path, year_filter.source_kind)
     if year is None:
-        return False
+        # Floodgate CSA headers may contain the date even if the path does not.
+        # Defer the decision until the individual game's date is available.
+        return year_filter.source_kind == "floodgate"
     if year_filter.start_year is not None and year < year_filter.start_year:
         return False
     if year_filter.end_year is not None and year > year_filter.end_year:
         return False
     return True
+
+
+def game_year_filter_passes(path: Path, game_date: date | None, year_filter: YearFilter | None) -> bool:
+    if year_filter is None or year_filter.source_kind != "floodgate":
+        return True
+    if infer_year_from_path(path, year_filter.source_kind) is not None:
+        return True
+    if game_date is None:
+        return False
+    return ((year_filter.start_year is None or game_date.year >= year_filter.start_year)
+            and (year_filter.end_year is None or game_date.year <= year_filter.end_year))
 
 
 def date_filter_passes(
@@ -1253,6 +1266,8 @@ def collect_high_rating_players_from_headers(
             for header in headers:
                 game_datetime = infer_game_datetime_from_path(path)
                 game_date = header.game_date or (game_datetime.date() if game_datetime is not None else infer_game_date_from_path(path))
+                if not game_year_filter_passes(path, game_date, year_filter):
+                    continue
                 if not date_filter_passes(game_date, date_filter, game_datetime):
                     continue
 
@@ -1765,6 +1780,9 @@ def collect_games_from_roots(
             continue
 
         for game in parsed_games:
+            if not game_year_filter_passes(game.path, game.game_date, year_filter):
+                stats.skipped_year += 1
+                continue
             if (
                 wcsc_finalists_only
                 and source_kind == "wcsc"
