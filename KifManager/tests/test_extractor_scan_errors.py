@@ -12,6 +12,25 @@ import kif_extractor_common as extractor
 
 
 class ExtractorScanErrorsTest(unittest.TestCase):
+    def test_archive_in_tournament_folder_keeps_year_for_filtering(self):
+        for tournament, year in [('wcsc36', 2026), ('wcso1', 2020)]:
+            for selection in ('parent', 'tournament', 'nested'):
+                with self.subTest(tournament=tournament, selection=selection), tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    source = root / tournament
+                    source.mkdir()
+                    nested = source / 'records'
+                    nested.mkdir()
+                    with zipfile.ZipFile(nested / 'results.zip', 'w') as archive:
+                        archive.writestr('game.csa', 'V2.2\nN+Alice\nN-Bob\nPI\n+\n+7776FU\n%TORYO\n')
+                    output = root / 'output.txt'
+                    with patch.object(Path, 'cwd', return_value=root):
+                        input_dir = {'parent': root, 'tournament': source, 'nested': nested}[selection]
+                        stats = extractor.run_extractor(input_dir, output,
+                                                        source_kind='wcsc', start_year=year, end_year=year)
+                    self.assertEqual(stats.selected, 1)
+                    self.assertEqual(output.read_text().splitlines(), ['startpos moves 7g7f'])
+
     def test_year_filter_checks_tournament_directories_inside_unknown_zip(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

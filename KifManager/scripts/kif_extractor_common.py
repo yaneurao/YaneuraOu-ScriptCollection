@@ -405,6 +405,21 @@ def log_kifu_scan_sources(
             log_progress(f"棋譜走査対象日別フォルダ: {root / daily_folder} files={count}")
 
 
+def archive_parent_context(input_dir: Path) -> list[str]:
+    """Keep ancestor names used to infer tournament, stage, or game date."""
+    context: list[str] = []
+    for part in input_dir.absolute().parts[:-1]:
+        lower = part.lower()
+        if (infer_year_from_path(Path(part), "wcsc") is not None
+                or re.search(r"wdoor20\d{2}", lower)
+                or re.fullmatch(r"dr\d+_production", lower)
+                or lower in {"final", "finals", "upper", "upper_division", "upper-division",
+                             "lower", "lower_division", "lower-division"}
+                or find_datetime_in_text(part) is not None or find_date_in_text(part) is not None):
+            context.append(part)
+    return context
+
+
 @contextlib.contextmanager
 def extracted_archive_roots(
     input_dir: Path,
@@ -435,7 +450,12 @@ def extracted_archive_roots(
     roots: list[Path] = []
     try:
         for index, archive in enumerate(archives):
-            destination = work_dir / f"{index:04d}_{archive.stem}"
+            # Keep source directory names: tournament and date filters use them.
+            relative = archive.relative_to(input_dir)
+            destination = work_dir / f"{index:04d}"
+            for part in archive_parent_context(input_dir):
+                destination /= part
+            destination = destination / input_dir.absolute().name / relative.parent / archive.stem
             destination.mkdir(parents=True, exist_ok=True)
             log_progress(f"解凍開始 {index + 1}/{len(archives)}: {archive}")
             extract_archive(archive, destination)

@@ -9,6 +9,23 @@ import kif_extractor_common as extractor
 
 
 class FloodgateDateBoundaryTest(unittest.TestCase):
+    def test_archive_keeps_parent_folder_date_when_game_has_no_date(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            daily = root / '20260102'
+            daily.mkdir()
+            nested = daily / 'records'
+            nested.mkdir()
+            with zipfile.ZipFile(nested / 'games.zip', 'w') as archive:
+                archive.writestr('game.csa', 'V2.2\nN+Alice\nN-Bob\nPI\n+\n+7776FU\n%TORYO\n')
+            output = root / 'output.txt'
+            for input_dir in (root, daily, nested):
+                with self.subTest(input_dir=input_dir):
+                    stats = extractor.run_extractor(input_dir, output, source_kind='floodgate',
+                                                    start_date='2026-01-02', end_date='2026-01-02')
+                    self.assertEqual(stats.selected, 1)
+                    self.assertEqual(output.read_text().splitlines(), ['startpos moves 7g7f'])
+
     def test_empty_game_does_not_shift_later_dates_and_ratings(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
