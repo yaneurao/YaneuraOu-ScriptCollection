@@ -515,8 +515,8 @@ using Eval::PieceValue;
 // NMPの下限は非詰み範囲に制限する。旧Stockfishの保存方針との切り替えは設けない。
 #context Search_NMP_beta_limit
 
+    #else
         && beta >= -2000@minimum{-31753,0}
-    )
 
 #context QSearch_stand_pat_blend
 
