@@ -12,6 +12,35 @@ import interleave_teacher_files as interleave
 
 
 class InterleaveInputAliasTests(unittest.TestCase):
+    def test_missing_manifest_subdirectory_is_created(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'source', root / 'output'
+            source.mkdir()
+            (source / 'x.hcpe3').write_bytes(b'input')
+            command = [sys.executable, str(SCRIPT), '-s', str(source), '-o', str(output),
+                       '--manifest', 'meta/list.tsv']
+            result = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((output / '0001-x.hcpe3').read_bytes(), b'input')
+            self.assertTrue((output / 'meta' / 'list.tsv').is_file())
+
+    def test_manifest_directory_cannot_be_an_output_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'source', root / 'output'
+            source.mkdir()
+            output.mkdir()
+            (source / 'x.hcpe3').write_bytes(b'input')
+            previous = output / '0001-x.hcpe3'
+            previous.write_bytes(b'previous')
+            command = [sys.executable, str(SCRIPT), '-s', str(source), '-o', str(output),
+                       '--manifest', '0001-x.hcpe3/list.tsv', '--force']
+            result = subprocess.run(command, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('manifest directory must not be inside an output file', result.stderr)
+            self.assertEqual(previous.read_bytes(), b'previous')
+
     def test_manifest_in_subdirectory_may_share_output_basename(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

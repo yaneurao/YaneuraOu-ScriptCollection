@@ -241,6 +241,8 @@ def main() -> None:
                 and os.path.samefile(manifest_path, item.output_file)
             ):
                 raise ValueError(f"manifest must not be the same file as an output: {item.output_file}")
+            if is_relative_to(manifest_path.parent.resolve(), item.output_file.resolve()):
+                raise ValueError(f"manifest directory must not be inside an output file: {item.output_file}")
     if not args.no_manifest and manifest_path.exists():
         manifest_stat = manifest_path.stat()
         for item in items:
@@ -256,6 +258,8 @@ def main() -> None:
         )
 
     args.output.mkdir(parents=True, exist_ok=True)
+    if not args.no_manifest:
+        manifest_path.parent.mkdir(parents=True, exist_ok=True)
     old_outputs = (prior_manifest_outputs(manifest_path, args.output)
                    if args.force and not args.no_manifest and manifest_path.exists() else [])
 
