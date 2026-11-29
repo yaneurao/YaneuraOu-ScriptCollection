@@ -2782,6 +2782,11 @@ def unique_loaded_moveinfos(moveinfos:list[MoveInfo], ply:int)->list[MoveInfo]:
     return position.moveinfos
 
 
+def flip_book_move(move:MoveStr)->MoveStr:
+    # 特殊手は盤面上の移動ではないため、先後を反転しても変わらない。
+    return move if move in OPPONENT_NON_BOARD_MOVES else flipped_move(move)
+
+
 def read_yaneuraou_book(book:Book, path:str):
     """
     やねうら王 定跡形式を読み込む。
@@ -2797,7 +2802,7 @@ def read_yaneuraou_book(book:Book, path:str):
             # flipped sfenのほうも調べる。
             sfen_f = flipped_sfen(sfen)
             if sfen_f in book.body:
-                moveinfos_f = [MoveInfo(flipped_move(moveinfo.move), moveinfo.eval, moveinfo.depth) for moveinfo in moveinfos]
+                moveinfos_f = [MoveInfo(flip_book_move(moveinfo.move), moveinfo.eval, moveinfo.depth) for moveinfo in moveinfos]
                 merge_moveinfos(book.body[sfen_f], moveinfos_f)
                 book.body[sfen_f].ply = min(book.body[sfen_f].ply, ply)
             else:
@@ -4710,13 +4715,14 @@ def merge_flipped_positions(book:Book):
 
                     print(f"merge : {sfen} {position.ply}")
 
-                    # このタイミングでpop()することでflipさせたsfenのほうは定跡から削除しておく。
-                    position_f = book.body.pop(sfen_f)
+                    # 反転できない指し手があっても、元の局面を失わないよう先に変換する。
+                    position_f = book.body[sfen_f]
+                    flipped_moves = [(flip_book_move(info.move), info) for info in position_f.moveinfos]
+                    book.body.pop(sfen_f)
                     book.mark_modified()
                     position.ply = min(position.ply, position_f.ply)
 
-                    for moveinfo_f in position_f.moveinfos:
-                        move = flipped_move(moveinfo_f.move)
+                    for move, moveinfo_f in flipped_moves:
                         eval = moveinfo_f.eval
                         # これをmergeする。
                         for moveinfo in position.moveinfos:

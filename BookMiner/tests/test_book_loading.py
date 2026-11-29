@@ -310,6 +310,40 @@ class BookLoadingTests(unittest.TestCase):
             self.assertEqual(position.ply, 5)
             self.assertEqual({m.move for m in position.moveinfos}, {'7g7f', '2g2f'})
 
+    def test_flipped_duplicate_preserves_special_moves(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'flipped.db'
+            flipped = bookminer.flipped_sfen(bookminer.SFEN_START)
+            path.write_text('#YANEURAOU-DB2016 1.00\n'
+                            f'sfen {bookminer.SFEN_START} 20\n7g7f none 10 0\n'
+                            f'sfen {flipped} 5\nnone none 100 0\n'
+                            'null none 90 0\nresign none 80 0\nwin none 70 0\n'
+                            f'{bookminer.flipped_move("2g2f")} none 5 0\n')
+            book = bookminer.Book()
+            bookminer.read_yaneuraou_book(book, str(path))
+            self.assertEqual(book.body[bookminer.SFEN_START].ply, 5)
+            self.assertEqual({m.move for m in book.body[bookminer.SFEN_START].moveinfos},
+                             {'7g7f', '2g2f', 'none', 'null', 'resign', 'win'})
+
+    def test_flipped_merge_preserves_special_moves_and_invalid_input(self):
+        direct = bookminer.SFEN_START
+        flipped = bookminer.flipped_sfen(direct)
+        book = bookminer.Book()
+        book.body[direct] = bookminer.PositionInfo([bookminer.MoveInfo('7g7f', 10)], 20)
+        book.body[flipped] = bookminer.PositionInfo([
+            bookminer.MoveInfo(special, 50) for special in ('none', 'null', 'resign', 'win')], 5)
+        bookminer.merge_flipped_positions(book)
+        self.assertNotIn(flipped, book.body)
+        self.assertEqual({m.move for m in book.body[direct].moveinfos},
+                         {'7g7f', 'none', 'null', 'resign', 'win'})
+
+        book.body[flipped] = bookminer.PositionInfo([bookminer.MoveInfo('invalid', 1)], 3)
+        old_ply = book.body[direct].ply
+        bookminer.merge_flipped_positions(book)
+        self.assertIn(flipped, book.body)
+        self.assertEqual(book.body[direct].ply, old_ply)
+        self.assertEqual(book.body[flipped].moveinfos[0].move, 'invalid')
+
     def test_duplicate_position_blocks_merge_moves_and_shortest_ply(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'duplicate.db'
