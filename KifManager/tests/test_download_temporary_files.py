@@ -16,6 +16,52 @@ import shogidb2_kif_downloader as shogidb2
 
 
 class DownloadTemporaryTests(unittest.TestCase):
+    def test_external_lha_valid_members_are_published(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output, work = root / 'output', root / 'work'
+            output.mkdir()
+            work.mkdir()
+            members = [wcsc.LhaMember('a', 'a.csa', 4), wcsc.LhaMember('b', 'b.csa', 4)]
+            def extract(*args, **kwargs):
+                staging = work / 'external-extract'
+                (staging / 'a.csa').write_bytes(b'aaaa')
+                (staging / 'b.csa').write_bytes(b'bbbb')
+                return Mock(returncode=0)
+            with patch.object(wcsc, 'find_external_lha_extract_command', return_value=['fake']), \
+                 patch.object(wcsc.subprocess, 'run', side_effect=extract):
+                counts = wcsc.extract_lha_archive_with_external(root / 'input.lzh', output, work, True, None,
+                                                               expected_members=members)
+            self.assertEqual(counts, (2, 2, 0))
+            self.assertEqual((output / 'a.csa').read_bytes(), b'aaaa')
+            self.assertEqual((output / 'b.csa').read_bytes(), b'bbbb')
+
+    def test_external_lha_validates_expected_members_before_publishing(self):
+        for scenario in ('missing', 'short', 'duplicate'):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                output, work = root / 'output', root / 'work'
+                output.mkdir()
+                work.mkdir()
+                existing = output / 'a.csa'
+                existing.write_bytes(b'old')
+                members = [wcsc.LhaMember('a', 'a.csa', 4), wcsc.LhaMember('b', 'b.csa', 4)]
+                if scenario == 'duplicate':
+                    members[1] = wcsc.LhaMember('b', 'a.csa', 4)
+                def extract(*args, **kwargs):
+                    staging = work / 'external-extract'
+                    (staging / 'a.csa').write_bytes(b'full')
+                    if scenario == 'short':
+                        (staging / 'b.csa').write_bytes(b'bad')
+                    return Mock(returncode=0)
+                with patch.object(wcsc, 'find_external_lha_extract_command', return_value=['fake']), \
+                     patch.object(wcsc.subprocess, 'run', side_effect=extract):
+                    with self.assertRaises(wcsc.DownloadError):
+                        wcsc.extract_lha_archive_with_external(root / 'input.lzh', output, work, True, None,
+                                                               expected_members=members)
+                self.assertEqual(existing.read_bytes(), b'old')
+                self.assertEqual(list(output.iterdir()), [existing])
+
     def test_external_lha_scan_failure_preserves_output(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -71,6 +71,10 @@ class LhaMember:
     size: int | None = None
 
 
+class UnsupportedLhaCompressionError(DownloadError):
+    pass
+
+
 def stop_requested(should_stop: Callable[[], bool] | None) -> bool:
     return should_stop is not None and should_stop()
 
@@ -670,7 +674,10 @@ def extract_lha_archive(
         if log is not None:
             log(f"lhafile     : {exc}\n")
             log("fallback    : external extractor\n")
-        return extract_lha_archive_with_external(archive_path, output_dir, work_dir, overwrite, log, should_stop)
+        expected = (list_lha_members(archive_path, allow_unsupported=True)
+                    if isinstance(exc, UnsupportedLhaCompressionError) else None)
+        return extract_lha_archive_with_external(archive_path, output_dir, work_dir, overwrite, log, should_stop,
+                                                 expected_members=expected)
 
 
 def extract_lha_archive_with_lhafile(
@@ -735,9 +742,23 @@ def extract_lha_archive_with_external(
     overwrite: bool,
     log: Callable[[str], None] | None,
     should_stop: Callable[[], bool] | None = None,
+    *,
+    expected_members: list[LhaMember] | None = None,
 ) -> tuple[int, int, int]:
     staging_dir = work_dir / "external-extract"
     staging_dir.mkdir(parents=True, exist_ok=True)
+    expected = []
+    seen = set()
+    for member in expected_members or ():
+        if should_skip_archive_member(member.output_name):
+            continue
+        source = safe_archive_member_path(staging_dir, member.output_name)
+        destination = safe_archive_member_path(output_dir, member.output_name)
+        key = os.path.normcase(str(destination.resolve()))
+        if key in seen:
+            raise DownloadError(f"アーカイブ内の出力先が重複しています: {member.output_name}")
+        seen.add(key)
+        expected.append((member, source))
     command = find_external_lha_extract_command(archive_path, staging_dir)
     if command is None:
         raise DownloadError(
@@ -751,6 +772,13 @@ def extract_lha_archive_with_external(
     if completed.returncode != 0:
         detail = (completed.stderr or completed.stdout).strip()
         raise DownloadError(f"外部展開コマンドが失敗しました: {detail}")
+
+    for member, source in expected:
+        safe_archive_member_path(staging_dir, member.output_name)
+        if not source.is_file():
+            raise DownloadError(f"アーカイブの項目を展開できませんでした: {member.output_name}")
+        if member.size is not None and source.stat().st_size != member.size:
+            raise DownloadError(f"アーカイブの展開サイズが一致しません: {member.output_name}")
 
     def on_scan_error(error: OSError) -> None:
         raise error
@@ -866,15 +894,15 @@ def import_lhafile_module():
     return lhafile
 
 
-def list_lha_members(archive_path: Path) -> list[LhaMember]:
+def list_lha_members(archive_path: Path, *, allow_unsupported: bool = False) -> list[LhaMember]:
     lhafile = import_lhafile_module()
     archive = lhafile.LhaFile(io.BytesIO(archive_path.read_bytes()))
     supported = set(lhafile.Lhafile.SUPPORTED_COMPRESS_TYPE)
     entries = [info for info in archive.infolist()
                if not info.filename.endswith(("/", "\\")) and info.compress_type != b"-lhd-"]
     for info in entries:
-        if info.compress_type not in supported:
-            raise DownloadError(f"unsupported LZH compression {info.compress_type!r}: {info.filename}")
+        if not allow_unsupported and info.compress_type not in supported:
+            raise UnsupportedLhaCompressionError(f"unsupported LZH compression {info.compress_type!r}: {info.filename}")
     return [
         LhaMember(archive_name=info.filename, output_name=decode_lha_member_name(info.filename),
                   size=info.file_size)
