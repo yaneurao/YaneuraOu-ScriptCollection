@@ -788,14 +788,14 @@ def parse_position_string(s:PositionStr)->tuple[Sfen, list[MoveStr]]:
     """
     positionコマンドで指定する文字列を、開始sfen(手数つき)とmovesに分解する。
     """
-    s = s.strip()
-    if s.startswith('position '):
-        s = s[len('position '):].strip()
-
-    sfen, sep, moves_str = s.partition(' moves ')
-    moves = moves_str.split() if sep else []
-
-    sfen = sfen.strip()
+    tokens = s.split()
+    if tokens and tokens[0] == 'position':
+        tokens = tokens[1:]
+    if 'moves' in tokens:
+        move_index = tokens.index('moves')
+        sfen, moves = ' '.join(tokens[:move_index]), tokens[move_index + 1:]
+    else:
+        sfen, moves = ' '.join(tokens), []
     if sfen == 'startpos':
         sfen = SFEN_START_PLY1
     elif sfen.startswith('sfen '):
@@ -830,7 +830,9 @@ def checked_push_usi(board:cshogi.Board, move:MoveStr, *, context:str = ""):
 
 def append_position_move(position_cmd:PositionStr, move:MoveStr)->PositionStr:
     position_cmd = position_cmd.strip()
-    if ' moves ' in position_cmd:
+    if any(ch in position_cmd for ch in '\t\n\r\f\v'):
+        position_cmd = ' '.join(position_cmd.split())
+    if ' moves ' in position_cmd or position_cmd.endswith(' moves'):
         return f"{position_cmd} {move}"
     return f"{position_cmd} moves {move}"
 
@@ -840,11 +842,12 @@ def base_position_command(position_cmd:PositionStr)->PositionStr:
     position commandのうち、movesより前だけをBookMiner内部の形式で返す。
     `position startpos moves ...` は `startpos` に正規化する。
     """
-    text = position_cmd.strip()
-    if text.startswith('position '):
-        text = text[len('position '):].strip()
-    base, _, _ = text.partition(' moves ')
-    return base.strip()
+    tokens = position_cmd.split()
+    if tokens and tokens[0] == 'position':
+        tokens = tokens[1:]
+    if 'moves' in tokens:
+        tokens = tokens[:tokens.index('moves')]
+    return ' '.join(tokens)
 
 
 def iter_position_prefixes(position_cmd:PositionStr):

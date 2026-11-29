@@ -21,6 +21,15 @@ spec.loader.exec_module(miner)
 
 
 class EngineProtocolTests(unittest.TestCase):
+    def test_position_commands_accept_usi_whitespace_and_empty_moves(self):
+        sfen, moves = miner.parse_position_string('position\tstartpos\tmoves\t7g7f')
+        self.assertEqual(sfen, miner.SFEN_START_PLY1)
+        self.assertEqual(moves, ['7g7f'])
+        self.assertEqual(miner.parse_position_string('startpos moves'), (miner.SFEN_START_PLY1, []))
+        self.assertEqual(miner.append_position_move('position\tstartpos\tmoves', '7g7f'),
+                         'position startpos moves 7g7f')
+        self.assertEqual(miner.base_position_command('position\tstartpos\tmoves\t7g7f'), 'startpos')
+
     def test_auto_backup_waiting_on_manual_save_is_superseded(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
