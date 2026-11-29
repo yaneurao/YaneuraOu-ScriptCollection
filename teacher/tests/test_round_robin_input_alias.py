@@ -26,6 +26,25 @@ def game_bytes():
 
 
 class RoundRobinInputAliasTests(unittest.TestCase):
+    def test_scan_failure_preserves_existing_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'source', root / 'output'
+            source.mkdir()
+            output.mkdir()
+            (source / 'input.hcpe3').write_bytes(game_bytes())
+            existing = output / 'mixed-00001.hcpe3'
+            existing.write_bytes(b'previous')
+            def failed_walk(path, onerror):
+                yield str(source), ['unreadable'], ['input.hcpe3']
+                onerror(PermissionError('unreadable directory'))
+            argv = [str(SCRIPT), '--source', str(source), '--output', str(output),
+                    '--recursive', '--force', '--no-progress']
+            with patch.object(sys, 'argv', argv), patch.object(os, 'walk', failed_walk):
+                with self.assertRaises(PermissionError):
+                    merger.main()
+            self.assertEqual(existing.read_bytes(), b'previous')
+
     def test_prefix_with_glob_metacharacters_is_literal(self):
         for shuffle in (False, True):
             with self.subTest(shuffle=shuffle), tempfile.TemporaryDirectory() as directory:

@@ -13,6 +13,24 @@ import interleave_teacher_files as interleave
 
 
 class InterleaveInputAliasTests(unittest.TestCase):
+    def test_scan_failure_preserves_existing_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'source', root / 'output'
+            source.mkdir()
+            output.mkdir()
+            (source / 'a.hcpe3').write_bytes(b'new')
+            existing = output / '0001-a.hcpe3'
+            existing.write_bytes(b'previous')
+            def failed_walk(path, onerror):
+                yield str(source), ['unreadable'], ['a.hcpe3']
+                onerror(PermissionError('unreadable directory'))
+            argv = [str(SCRIPT), '-s', str(source), '-o', str(output), '--recursive', '--force']
+            with patch.object(sys, 'argv', argv), patch.object(os, 'walk', failed_walk):
+                with self.assertRaises(PermissionError):
+                    interleave.main()
+            self.assertEqual(existing.read_bytes(), b'previous')
+
     def test_failed_cleanup_keeps_manifest_for_retry(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

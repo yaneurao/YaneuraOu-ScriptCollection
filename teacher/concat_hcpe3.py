@@ -15,13 +15,14 @@ import os
 from pathlib import Path
 import re
 import shutil
-import stat
 import tempfile
 
 try:
     from .atomic_output import atomic_binary_output, atomic_text_output
+    from .input_files import discover_files
 except ImportError:
     from atomic_output import atomic_binary_output, atomic_text_output
+    from input_files import discover_files
 
 
 COPY_BUFFER_SIZE = 16 * 1024 * 1024
@@ -36,33 +37,7 @@ def is_relative_to(path: Path, base: Path) -> bool:
 
 
 def collect_files(source_dir: Path, output_dir: Path, pattern: str, recursive: bool) -> list[Path]:
-    # Path.glob/rglob suppress directory scan errors on recent Python versions.
-    # Use an error-reporting walk for the documented filename patterns, so a
-    # failed scan cannot silently replace output with an incomplete dataset.
-    separators = tuple(sep for sep in (os.sep, os.altsep) if sep)
-    if (len(Path(pattern).parts) == 1 and pattern not in ('.', '..', '**')
-            and not pattern.endswith(separators)):
-        def onerror(error):
-            raise error
-
-        def candidates():
-            for directory, dirs, names in os.walk(source_dir, onerror=onerror):
-                for name in names:
-                    path = Path(directory) / name
-                    if path.match(pattern):
-                        try:
-                            if stat.S_ISREG(path.stat().st_mode):
-                                yield path
-                        except FileNotFoundError:
-                            # Broken symlinks are not input files.
-                            if not path.is_symlink():
-                                raise
-                if not recursive:
-                    dirs.clear()
-
-        files = candidates()
-    else:
-        files = source_dir.rglob(pattern) if recursive else source_dir.glob(pattern)
+    files = discover_files(source_dir, pattern, recursive)
     resolved_output_dir = output_dir.resolve()
     resolved_source_dir = source_dir.resolve()
     output_contains_source = is_relative_to(resolved_source_dir, resolved_output_dir)

@@ -19,8 +19,10 @@ import tempfile
 
 try:
     from .atomic_output import atomic_text_output
+    from .input_files import discover_files
 except ImportError:
     from atomic_output import atomic_text_output
+    from input_files import discover_files
 
 
 @dataclass(frozen=True)
@@ -69,7 +71,7 @@ def collect_files(source_dir: Path, output_dir: Path, patterns: list[str], recur
     output_contains_source = is_relative_to(resolved_source_dir, resolved_output_dir)
     files: dict[Path, None] = {}
     for pattern in patterns:
-        candidates = source_dir.rglob(pattern) if recursive else source_dir.glob(pattern)
+        candidates = discover_files(source_dir, pattern, recursive)
         for path in candidates:
             if not path.is_file():
                 continue

@@ -24,6 +24,11 @@ import tempfile
 import cshogi
 import numpy as np
 
+try:
+    from .input_files import discover_files
+except ImportError:
+    from input_files import discover_files
+
 
 HCPE3_HEADER_SIZE = 36
 HCPE_SIZE = cshogi.HuffmanCodedPosAndEval.itemsize
@@ -291,7 +296,7 @@ def is_relative_to(path: Path, base: Path) -> bool:
 
 
 def collect_files(src_dir: Path, output_dir: Path, pattern: str, recursive: bool) -> list[Path]:
-    files = src_dir.rglob(pattern) if recursive else src_dir.glob(pattern)
+    files = discover_files(src_dir, pattern, recursive)
     resolved_output_dir = output_dir.resolve()
     return sorted(
         path
