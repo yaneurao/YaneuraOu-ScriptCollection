@@ -302,10 +302,9 @@ def iter_kifu_files(
     source_kind: str | None = None,
     date_filter: DateFilter | None = None,
 ) -> Iterable[Path]:
-    try:
-        children = list(root.iterdir())
-    except OSError:
-        return
+    # A failed scan must not be mistaken for an empty directory: callers
+    # replace their output after scanning, so silently skipping loses data.
+    children = list(root.iterdir())
 
     for path in children:
         if path.is_dir():
