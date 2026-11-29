@@ -395,11 +395,9 @@ def extracted_archive_roots(
         return
 
     tmp_root = Path.cwd() / "tmp"
-    work_dir = tmp_root / f"kif-extractor-archives-{os.getpid()}"
-
-    if work_dir.exists():
-        remove_tree_with_retries(work_dir)
-    work_dir.mkdir(parents=True, exist_ok=True)
+    tmp_root_exists = tmp_root.exists()
+    tmp_root.mkdir(parents=True, exist_ok=True)
+    work_dir = Path(tempfile.mkdtemp(prefix="kif-extractor-archives-", dir=tmp_root))
 
     roots: list[Path] = []
     try:
@@ -416,7 +414,8 @@ def extracted_archive_roots(
         yield roots
     finally:
         remove_tree_with_retries(work_dir)
-        remove_empty_directory(tmp_root)
+        if not tmp_root_exists:
+            remove_empty_directory(tmp_root)
 
 
 def remove_tree_with_retries(path: Path, *, attempts: int = 5, delay_seconds: float = 0.2) -> bool:

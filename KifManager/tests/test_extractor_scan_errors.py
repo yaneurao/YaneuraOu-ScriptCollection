@@ -1,7 +1,9 @@
 from pathlib import Path
+import os
 import sys
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
@@ -9,6 +11,30 @@ import kif_extractor_common as extractor
 
 
 class ExtractorScanErrorsTest(unittest.TestCase):
+    def test_concurrent_archive_extractions_do_not_touch_existing_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'input'
+            source.mkdir()
+            with zipfile.ZipFile(source / 'games.zip', 'w') as archive:
+                archive.writestr('game.csa', 'game data')
+            tmp = root / 'tmp'
+            existing = tmp / f'kif-extractor-archives-{os.getpid()}'
+            existing.mkdir(parents=True)
+            sentinel = existing / 'keep.txt'
+            sentinel.write_text('preserve')
+            with patch.object(Path, 'cwd', return_value=root):
+                with extractor.extracted_archive_roots(source, year_filter=None, verbose=False) as first:
+                    self.assertEqual((first[0] / 'game.csa').read_text(), 'game data')
+                    with extractor.extracted_archive_roots(source, year_filter=None, verbose=False) as second:
+                        self.assertNotEqual(first[0], second[0])
+                        self.assertEqual((first[0] / 'game.csa').read_text(), 'game data')
+                        self.assertEqual((second[0] / 'game.csa').read_text(), 'game data')
+                    self.assertTrue((first[0] / 'game.csa').exists())
+                self.assertEqual(sentinel.read_text(), 'preserve')
+                self.assertTrue(tmp.is_dir())
+                self.assertEqual(list(tmp.iterdir()), [existing])
+
     def test_missing_input_does_not_replace_output(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
