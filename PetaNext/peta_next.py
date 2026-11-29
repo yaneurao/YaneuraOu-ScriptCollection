@@ -116,18 +116,21 @@ def read_peta_book(path: str, show_progress: bool = True) -> dict[Sfen, Position
         total=total_bytes, unit='B', unit_scale=True, desc='read peta_book', disable=not show_progress,
     ) as pbar:
         first = True
-        for raw_line in fb:
+        for line_no, raw_line in enumerate(fb, start=1):
             pbar.update(len(raw_line))
             try:
                 line = raw_line.decode('utf-8')
-            except UnicodeDecodeError:
-                continue
+            except UnicodeDecodeError as exc:
+                raise ValueError(f"invalid UTF-8 in peta book: {path}:{line_no}") from exc
             if first:
-                # BOM 付きの場合があるので in で判定
-                if YANEURAOU_BOOK_HEADER_V1 not in line:
-                    print(f"warning: illegal YaneuraOu Book Header: {line.rstrip()}", file=sys.stderr)
                 first = False
-                continue
+                # BOM 付きの場合があるので in で判定
+                if YANEURAOU_BOOK_HEADER_V1 in line:
+                    continue
+                if not line.lstrip('\ufeff \t').startswith('sfen '):
+                    raise ValueError(f"invalid peta book header: {path}:{line_no}")
+                print(f"warning: missing YaneuraOu Book Header: {path}", file=sys.stderr)
+                line = line.lstrip('\ufeff \t')
             line = line.rstrip()
             if not line or line.startswith('#'):
                 continue

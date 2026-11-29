@@ -1,11 +1,12 @@
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 import cshogi
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from peta_next import (MoveInfo, PositionInfo, RootPosition, peta_next_one_turn)
+from peta_next import (MoveInfo, PositionInfo, RootPosition, peta_next_one_turn, read_peta_book)
 
 
 def sfen_after(moves):
@@ -20,6 +21,22 @@ def key(sfen):
 
 
 class PetaNextSearchTests(unittest.TestCase):
+    def test_headerless_book_keeps_first_position(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'book.db'
+            start = sfen_after([])
+            path.write_text(f'sfen {start}\n7g7f none 42 1 1\n', encoding='utf-8')
+            book = read_peta_book(str(path), show_progress=False)
+            self.assertEqual(book[key(start)].moveinfos, [MoveInfo('7g7f', 42)])
+
+    def test_invalid_utf8_does_not_silently_drop_book_lines(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'book.db'
+            path.write_bytes(b'#YANEURAOU-DB2016 1.00\nsfen ' + sfen_after([]).encode()
+                             + b'\n7g7f none 42 1 1\xff\n')
+            with self.assertRaisesRegex(ValueError, 'invalid UTF-8'):
+                read_peta_book(str(path), show_progress=False)
+
     def test_position_with_no_moves_is_a_leaf(self):
         start, child = sfen_after([]), sfen_after(['7g7f'])
         book = {key(start): PositionInfo([MoveInfo('7g7f', 0)]),
