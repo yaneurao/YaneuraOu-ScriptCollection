@@ -41,6 +41,32 @@ class DownloadTemporaryTests(unittest.TestCase):
             self.assertEqual(result, (1, 1, 0))
             self.assertEqual((output / '棋譜.csa').read_bytes(), data)
 
+    @unittest.skipUnless(shutil.which('7z'), '7z unavailable')
+    def test_real_external_lha_extraction_with_japanese_directories(self):
+        try:
+            import lhafile
+        except ImportError:
+            self.skipTest('lhafile unavailable')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive, output, work = root / 'games.lzh', root / 'output', root / 'work'
+            output.mkdir()
+            work.mkdir()
+            def entry(filename, data):
+                name = filename.encode('cp932')
+                header = struct.pack('<BB5sII4sBBB', 22 + len(name), 0, b'-lh0-',
+                                     len(data), len(data), bytes(4), 0, 0, len(name))
+                header += name + struct.pack('<H', lhafile.crc16(data))
+                return header[:1] + bytes([sum(header[2:]) % 256]) + header[2:] + data
+            archive.write_bytes(entry('大会\\棋譜.csa', b'game one')
+                                + entry('大会\\決勝.csa', b'game two') + b'\0')
+            members = wcsc.list_lha_members(archive)
+            result = wcsc.extract_lha_archive_with_external(
+                archive, output, work, False, None, expected_members=members)
+            self.assertEqual(result, (2, 2, 0))
+            self.assertEqual((output / '大会' / '棋譜.csa').read_bytes(), b'game one')
+            self.assertEqual((output / '大会' / '決勝.csa').read_bytes(), b'game two')
+
     def test_real_lhafile_lists_unsupported_compression_for_external_validation(self):
         try:
             import lhafile  # noqa: F401
