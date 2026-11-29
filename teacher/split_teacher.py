@@ -14,6 +14,11 @@ import sys
 
 import numpy as np
 
+try:
+    from .atomic_output import atomic_binary_output
+except ImportError:
+    from atomic_output import atomic_binary_output
+
 COMMON_LIB_DIR = Path(__file__).resolve().parents[1] / "CommonLib"
 sys.path.insert(0, str(COMMON_LIB_DIR))
 
@@ -70,7 +75,8 @@ def make_output_path(output: Path, index: int | None) -> Path:
 
 def write_part(records: np.ndarray, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    records.tofile(path)
+    with atomic_binary_output(path) as out:
+        records.tofile(out)
     print(path, len(records))
 
 
