@@ -125,8 +125,9 @@ class BookWithMasterTest(unittest.TestCase):
         # Node 0 is a leaf, nodes 1 and 2 form a cycle, and 2 reaches 0.
         # All nodes have incoming edges, so the graph has no ordinary root.
         edges = np.array([2, 1, 0], dtype=np.uint32)
-        roots, leaves, parents, _, _ = compact.input_search(Book(), edges, 0)
+        roots, leaves, parents, _, _, ordinary_roots = compact.input_search(Book(), edges, 0)
         self.assertEqual(list(roots), [1])
+        self.assertEqual(ordinary_roots, 0)
         self.assertEqual(list(leaves), [0])
         self.assertEqual(parents.tolist(), [2, 1, 1])
 
@@ -269,6 +270,7 @@ class BookWithMasterTest(unittest.TestCase):
             result = run(master, source, output)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('cycle seeds=1', result.stdout)
+            self.assertIn('cyclic input roots were not matched', result.stderr)
             self.assertEqual(len(output.read_text().splitlines()), 1)
             output.write_text('preserve me', encoding='utf8')
             write_db(source, [(position([]), ['not-a-move'])])

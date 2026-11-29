@@ -6,6 +6,7 @@ import argparse
 from array import array
 import os
 from pathlib import Path
+import sys
 import tempfile
 import time
 
@@ -227,6 +228,7 @@ def input_search(book, edges, progress):
         qwrite += 1
         roots.append(i)
     del incoming
+    ordinary_roots = len(roots)
     leaves = array('I')
     cycles = 0
     finish_order = None
@@ -268,7 +270,7 @@ def input_search(book, edges, progress):
         if progress and qread % progress == 0:
             print(f'  input traversed={qread:,}/{n:,}', flush=True)
     print(f'  input roots={len(roots):,}, cycle seeds={cycles:,}, leaves={len(leaves):,}', flush=True)
-    return roots, leaves, parents, parent_move, orientation
+    return roots, leaves, parents, parent_move, orientation, ordinary_roots
 
 
 def unvisited_finish_order(book, edges, parents):
@@ -531,7 +533,7 @@ def main():
     if not len(source):
         raise ValueError('input book has no positions')
     source_edges = build_edges(source, progress=args.progress_interval)
-    roots, leaves, source_parents, source_moves, source_orientation = input_search(source, source_edges, args.progress_interval)
+    roots, leaves, source_parents, source_moves, source_orientation, ordinary_roots = input_search(source, source_edges, args.progress_interval)
     del source_edges
     del source.moves, source.offsets
     root_mask = np.zeros(len(source), dtype=np.bool_)
@@ -543,6 +545,11 @@ def main():
     del root_mask
     search_start = time.monotonic()
     master_search = connect_master(master, master_edges, source, roots, args.search_mode == 'bidirectional', args.progress_interval)
+    targets, master_parents, _, _ = master_search
+    unmatched_cycles = int(np.count_nonzero(master_parents[targets[ordinary_roots:]] == EMPTY))
+    if unmatched_cycles:
+        print(f'warning: {unmatched_cycles:,} cyclic input roots were not matched; '
+              'the master may reach another position in those cycles', file=sys.stderr, flush=True)
     print(f'master search time: {time.monotonic() - search_start:.1f}s', flush=True)
     del master_edges
     write_results(args.output, source, roots, leaves,
