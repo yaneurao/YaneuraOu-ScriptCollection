@@ -1424,7 +1424,8 @@ def collect_high_rating_players_from_headers(
 
 
 def parse_eval_from_comment(line: str) -> int | None:
-    if "**" not in line and "評価値" not in line and "score cp" not in line:
+    if ("**" not in line and "評価値" not in line
+            and not re.search(r"score\s+cp\b", line, re.IGNORECASE)):
         return None
 
     for pattern in (

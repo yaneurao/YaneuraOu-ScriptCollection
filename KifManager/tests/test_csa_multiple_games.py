@@ -10,6 +10,22 @@ import kif_extractor_common as extractor
 
 
 class MultipleCsaGamesTest(unittest.TestCase):
+    def test_score_cp_comments_accept_case_and_whitespace(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'game.csa'
+            source.write_text('V2.2\nN+Alice\nN-Bob\nPI\n+\n+7776FU\n'
+                              "'SCORE   CP 500\n-3334FU\n+2726FU\n"
+                              "'Score\tCP -500\n%TORYO\n")
+            game = extractor.parse_csa(source, include_eval_records=True)[0]
+            self.assertEqual([(record.side, record.value) for record in game.eval_records],
+                             [(extractor.cshogi.BLACK, 500), (extractor.cshogi.BLACK, -500)])
+            self.assertTrue(extractor.reversal_passes(game, 300))
+            output = root / 'output.txt'
+            stats = extractor.run_extractor(root, output, reversal_threshold=300)
+            self.assertEqual(stats.selected, 1)
+            self.assertEqual(output.read_text().splitlines(), ['startpos moves 7g7f 3c3d 2g2f'])
+
     def test_comma_separated_statements_preserve_moves_and_game_boundaries(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
