@@ -12,6 +12,20 @@ import interleave_teacher_files as interleave
 
 
 class InterleaveInputAliasTests(unittest.TestCase):
+    def test_manifest_in_subdirectory_may_share_output_basename(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'source', root / 'output'
+            source.mkdir()
+            (output / 'meta').mkdir(parents=True)
+            (source / 'x.hcpe3').write_bytes(b'input')
+            command = [sys.executable, str(SCRIPT), '-s', str(source), '-o', str(output),
+                       '--manifest', 'meta/0001-x.hcpe3']
+            result = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((output / '0001-x.hcpe3').read_bytes(), b'input')
+            self.assertIn('source_index', (output / 'meta' / '0001-x.hcpe3').read_text())
+
     @unittest.skipIf(os.name == 'nt', 'Windows filenames cannot contain these characters')
     def test_manifest_round_trip_with_tabs_newlines_and_quotes(self):
         with tempfile.TemporaryDirectory() as directory:

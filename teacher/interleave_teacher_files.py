@@ -261,14 +261,19 @@ def main() -> None:
 
     with tempfile.TemporaryDirectory(prefix='.interleave-teacher-', dir=args.output) as temporary:
         staging = Path(temporary)
-        manifest_context = nullcontext(None) if args.no_manifest else atomic_text_output(staging / manifest_path.name)
+        staged_outputs = staging / 'outputs'
+        staged_outputs.mkdir()
+        staged_manifest = staging / 'manifest' / manifest_path.name
+        if not args.no_manifest:
+            staged_manifest.parent.mkdir()
+        manifest_context = nullcontext(None) if args.no_manifest else atomic_text_output(staged_manifest)
         with manifest_context as manifest:
             if manifest is not None:
                 write_manifest_header(manifest)
             total_bytes = 0
             sizes = []
             for item in items:
-                staged_item = OutputItem(item.index, item.source_index, item.input_file, staging / item.output_file.name)
+                staged_item = OutputItem(item.index, item.source_index, item.input_file, staged_outputs / item.output_file.name)
                 copy_item(staged_item, args.method)
                 size = staged_item.output_file.stat().st_size
                 sizes.append(size)
@@ -276,10 +281,10 @@ def main() -> None:
                 if manifest is not None:
                     write_manifest_row(manifest, item)
         for item, size in zip(items, sizes):
-            (staging / item.output_file.name).replace(item.output_file)
+            (staged_outputs / item.output_file.name).replace(item.output_file)
             print(f"{item.output_file} <- {item.input_file} ({size} bytes)")
         if not args.no_manifest:
-            (staging / manifest_path.name).replace(manifest_path)
+            staged_manifest.replace(manifest_path)
         current_names = {item.output_file.name for item in items}
         for old_output in old_outputs:
             if old_output.name not in current_names:
