@@ -159,6 +159,43 @@ int main(int argc, char** argv)
             throw std::runtime_error("missing move changed peta next best move selection");
     }
     {
+        const std::vector<PetaRootPosition> roots{{"startpos", bookminer::StartSfenPly1, std::nullopt}};
+        auto board = bookminer::SfenPosition::from_sfen(bookminer::StartSfenPly1);
+        board.push_usi("7g7f");
+        const auto child = board.sfen_with_ply();
+        board.push_usi("3c3d");
+        const auto grandchild = board.sfen_with_ply();
+        const auto none = bookminer::move16_from_usi("none");
+        bookminer::BookStore no_rejoin;
+        no_rejoin.merge_position(child, 2, {{none, 0, 0}});
+        if (peta_leaf_rejoins_peta_book(no_rejoin, bookminer::StartSfenPly1))
+            throw std::runtime_error("missing move was mistaken for a rejoin");
+        bookminer::BookStore book;
+        book.merge_position(bookminer::StartSfenPly1, 1, {{none, 100, 0}});
+        book.merge_position(child, 2, {{bookminer::move16_from_usi("3c3d"), 0, 0}});
+        PetaRejoinStats stats;
+        auto leaves = peta_rejoin_for_turn(book, 1, 0, 10, 200, {}, std::nullopt, stats, &roots);
+        if (leaves != std::vector<std::string>{"startpos"})
+            throw std::runtime_error("rejoin did not treat a missing move as a leaf");
+        bookminer::BookStore second_book;
+        second_book.merge_position(bookminer::StartSfenPly1, 1,
+                            {{none, 100, 0}, {bookminer::move16_from_usi("7g7f"), 0, 0}});
+        second_book.merge_position(child, 2, {{none, 0, 0}});
+        second_book.merge_position(grandchild, 3, {{bookminer::move16_from_usi("2g2f"), 0, 0}});
+        stats = {};
+        leaves = peta_rejoin_for_turn(second_book, 1, 0, 10, 200, {}, std::nullopt, stats, &roots);
+        if (leaves != std::vector<std::string>{"startpos moves 7g7f"})
+            throw std::runtime_error("rejoin did not traverse the playable move to a missing-move leaf");
+        const auto start = bookminer::trim_sfen_ply(bookminer::StartSfenPly1).first;
+        bookminer::BookStore oriented;
+        oriented.merge_position(start, 1, {{none, 0, 0}});
+        oriented.merge_position(bookminer::flipped_sfen(start), 1,
+            {{bookminer::flipped_move16(bookminer::move16_from_usi("7g7f")), 0, 0}});
+        const auto hit = find_peta_position_with_flip(oriented, start);
+        if (!hit.position || !hit.flipped || !has_playable_peta_move(hit.position))
+            throw std::runtime_error("missing direct move hid a playable flipped entry");
+    }
+    {
         bookminer::PositionInfo position;
         position.moves = {{bookminer::move16_from_usi("7g7f"), -100, 10},
                           {bookminer::move16_from_usi("2g2f"), -200, 10}};

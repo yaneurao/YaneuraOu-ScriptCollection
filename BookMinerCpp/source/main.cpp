@@ -360,7 +360,7 @@ BestMoveInfo best_moveinfo_in_sfen_orientation(const bookminer::PositionInfo& po
 {
     const bookminer::MoveInfo* best = nullptr;
     for (const auto& move : position.moves)
-        if (best == nullptr || move.eval > best->eval)
+        if (move.move16 != 0 && (best == nullptr || move.eval > best->eval))
             best = &move;
 
     if (best == nullptr)
@@ -1900,15 +1900,21 @@ struct PetaPositionHit {
     bool flipped = false;
 };
 
+bool has_playable_peta_move(const bookminer::PositionInfo* position)
+{
+    return position && std::any_of(position->moves.begin(), position->moves.end(),
+        [](const auto& move) { return move.move16 != 0; });
+}
+
 PetaPositionHit find_peta_position_with_flip(const bookminer::BookStore& peta_book, const std::string& sfen)
 {
     const auto key = bookminer::PackedSfen::from_sfen(sfen);
     const auto* position = peta_book.find_position(key);
-    if (position && !position->moves.empty())
+    if (has_playable_peta_move(position))
         return {position, false};
 
     const auto* flipped = peta_book.find_position(key.flipped());
-    if (flipped && !flipped->moves.empty())
+    if (has_playable_peta_move(flipped))
         return {flipped, true};
 
     if (position) return {position, false};
@@ -2173,8 +2179,7 @@ PetaNextLookup find_peta_next_position(const bookminer::BookStore& peta_book,
                                        const std::string& sfen, const std::atomic<bool>* cancelled = nullptr)
 {
     const auto hit = find_peta_position_with_flip(peta_book, sfen);
-    if (hit.position != nullptr && std::any_of(hit.position->moves.begin(), hit.position->moves.end(),
-            [](const auto& move) { return move.move16 != 0; }))
+    if (has_playable_peta_move(hit.position))
         return {hit.position, std::nullopt, hit.flipped};
     if (fallback_book != nullptr)
     {
@@ -2617,7 +2622,7 @@ bool peta_leaf_rejoins_peta_book(
         next_board.push_usi(move);
         const auto [next_sfen, _next_ply] = bookminer::trim_sfen_ply(next_board.sfen_with_ply());
         const auto hit = find_peta_position_with_flip(peta_book, next_sfen);
-        if (hit.position == nullptr || hit.position->moves.empty())
+        if (!has_playable_peta_move(hit.position))
             continue;
 
         if (!filter_by_eval_drop)
@@ -2672,7 +2677,7 @@ std::vector<std::string> peta_rejoin_for_turn(
             continue;
 
         const auto hit = find_peta_position_with_flip(peta_book, sfen);
-        if (hit.position == nullptr || hit.position->moves.empty())
+        if (!has_playable_peta_move(hit.position))
         {
             ++stats.leaf_nodes;
             if (peta_leaf_rejoins_peta_book(peta_book, sfen_with_ply, std::nullopt, eval_drop))
@@ -2683,7 +2688,7 @@ std::vector<std::string> peta_rejoin_for_turn(
             continue;
         }
 
-        const auto root_best = get_best(*hit.position);
+        const auto root_best = peta_next_best_eval(*hit.position);
         if (!root_best.has_value())
         {
             ++stats.leaf_nodes;
@@ -2696,8 +2701,8 @@ std::vector<std::string> peta_rejoin_for_turn(
         }
 
         const int effective_diff = root_eval_diff.value_or(peta_eval_diff);
-        current_positions.set_root(position_command, PetaNextNode{sfen_with_ply, root_best->first, effective_diff, std::nullopt, peta_root_ancestors(position_command), {}});
-        log_line("root sfen : " + sfen_with_ply + " , root_best = " + std::to_string(root_best->first)
+        current_positions.set_root(position_command, PetaNextNode{sfen_with_ply, *root_best, effective_diff, std::nullopt, peta_root_ancestors(position_command), {}});
+        log_line("root sfen : " + sfen_with_ply + " , root_best = " + std::to_string(*root_best)
                  + " , eval_diff = " + std::to_string(effective_diff));
     }
 
@@ -2720,7 +2725,7 @@ std::vector<std::string> peta_rejoin_for_turn(
                 continue;
 
             const auto hit = find_peta_position_with_flip(peta_book, sfen);
-            const bool leaf = hit.position == nullptr || hit.position->moves.empty();
+            const bool leaf = !has_playable_peta_move(hit.position);
             const bool needs_leaf_eval = leaf && eval_drop.has_value()
                 && *eval_drop > PetaRejoinEvalDropDisabled;
             if (!mark_peta_state(visited, sfen, ply, node, needs_leaf_eval))
@@ -2740,12 +2745,14 @@ std::vector<std::string> peta_rejoin_for_turn(
             const auto& moveinfos = hit.position->moves;
             if (peta_cut_by_eval_limit(*hit.position, hit.flipped, node.sfen_with_ply, eval_limit))
                 continue;
-            const int best_eval = static_cast<int>(moveinfos.front().eval);
+            const int best_eval = *peta_next_best_eval(*hit.position);
             const std::int64_t eval_low = peta_is_own_turn(sfen, turn)
                 ? best_eval : static_cast<std::int64_t>(node.root_best_eval) - node.eval_diff;
 
             for (const auto& moveinfo : moveinfos)
             {
+                if (moveinfo.move16 == 0)
+                    continue;
                 if (static_cast<int>(moveinfo.eval) < eval_low)
                     continue;
 
