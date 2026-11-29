@@ -229,7 +229,7 @@ def shard_inputs(
     for file_index, path in enumerate(input_files, start=1):
         file_records = validate_fixed_record_file(path, record_size, fmt.upper())
         print(f"[shard] {file_index}/{len(input_files)} {path} ({file_records} positions)")
-        total_records += file_records
+        records_read = 0
 
         with path.open("rb") as f:
             while True:
@@ -240,6 +240,7 @@ def shard_inputs(
                     raise ValueError(f"truncated {fmt.upper()} chunk: {path}")
 
                 records = np.frombuffer(data, dtype=dtype)
+                records_read += len(records)
                 keys = packed_position_xor_keys(records, position_field, seed)
                 buckets = keys % np.uint64(bucket_count)
 
@@ -254,6 +255,13 @@ def shard_inputs(
                     with bucket_path(work_dir, bucket, fmt).open("ab") as out:
                         sorted_records[start:end].tofile(out)
                     start = end
+
+        if records_read != file_records:
+            raise ValueError(
+                f"input record count changed while reading {path}: "
+                f"expected {file_records}, read {records_read}"
+            )
+        total_records += records_read
 
     return total_records
 
@@ -400,6 +408,14 @@ def main() -> None:
                 positions=args.positions,
                 seed=args.seed,
             )
+            output_sizes = [path.stat().st_size for path in staged_outputs]
+            output_bytes = sum(output_sizes)
+            if (any(size % record_size for size in output_sizes)
+                    or output_bytes != total_records * record_size):
+                raise ValueError(
+                    f"shuffled output size mismatch: expected {total_records * record_size} "
+                    f"bytes, wrote {output_bytes}"
+                )
             outputs = [args.dst_teacher_folder / path.name for path in staged_outputs]
             reject_directory_targets(outputs)
             old_outputs = set(existing_output_files(args.dst_teacher_folder, args.prefix, fmt, args.digits))

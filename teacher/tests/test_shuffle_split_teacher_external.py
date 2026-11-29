@@ -13,6 +13,40 @@ import shuffle_split_teacher_external as shuffle
 
 
 class ShuffleSplitSafetyTests(unittest.TestCase):
+    def test_changed_input_record_count_preserves_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source, output = Path(directory) / 'source', Path(directory) / 'output'
+            source.mkdir()
+            output.mkdir()
+            (source / 'input.hcpe').write_bytes(bytes(range(38)))
+            existing = output / 'shuffled-00001.hcpe'
+            existing.write_bytes(b'previous')
+            argv = [str(SCRIPT), str(source), str(output), '--force', '--bucket-count', '2']
+            with patch.object(sys, 'argv', argv), \
+                 patch.object(shuffle, 'validate_fixed_record_file', return_value=2):
+                with self.assertRaisesRegex(ValueError, 'input record count changed'):
+                    shuffle.main()
+            self.assertEqual(existing.read_bytes(), b'previous')
+
+    def test_missing_shuffled_records_preserve_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source, output = Path(directory) / 'source', Path(directory) / 'output'
+            source.mkdir()
+            output.mkdir()
+            (source / 'input.hcpe').write_bytes(bytes(range(38)))
+            existing = output / 'shuffled-00001.hcpe'
+            existing.write_bytes(b'previous')
+            def incomplete(work_dir, staging, **kwargs):
+                path = staging / 'shuffled-00001.hcpe'
+                path.write_bytes(b'')
+                return [path]
+            argv = [str(SCRIPT), str(source), str(output), '--force', '--bucket-count', '2']
+            with patch.object(sys, 'argv', argv), \
+                 patch.object(shuffle, 'write_shuffled_outputs', side_effect=incomplete):
+                with self.assertRaisesRegex(ValueError, 'shuffled output size mismatch'):
+                    shuffle.main()
+            self.assertEqual(existing.read_bytes(), b'previous')
+
     def test_later_output_directory_preserves_existing_first_output(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
