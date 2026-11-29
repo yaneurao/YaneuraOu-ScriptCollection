@@ -276,7 +276,7 @@ def read_archive_size_marker(output_dir: Path, archive_filename: str) -> int | N
     marker = archive_size_marker_path(output_dir, archive_filename)
     try:
         text = marker.read_text(encoding="ascii").strip()
-    except OSError:
+    except (OSError, UnicodeError):
         return None
     try:
         return int(text)
@@ -288,7 +288,7 @@ def write_archive_size_marker_if_needed(output_dir: Path, archive_filename: str,
     if Path(archive_filename).suffix.lower() not in SIZE_CHECK_ARCHIVE_SUFFIXES:
         return
     marker = archive_size_marker_path(output_dir, archive_filename)
-    marker.write_text(str(size), encoding="ascii")
+    write_bytes_atomically(marker, str(size).encode("ascii"))
 
 
 def should_skip_archive_download(output_dir: Path, archive_filename: str, remote_bytes: int, overwrite: bool) -> bool:

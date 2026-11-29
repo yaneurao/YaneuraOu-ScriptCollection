@@ -15,6 +15,27 @@ import shogidb2_kif_downloader as shogidb2
 
 
 class DownloadTemporaryTests(unittest.TestCase):
+    def test_invalid_archive_size_marker_does_not_prevent_download(self):
+        for module in (denryu, wcsc):
+            with self.subTest(module=module.__name__), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                marker = module.archive_size_marker_path(root, 'games.zip')
+                marker.write_bytes(b'\xff')
+                self.assertIsNone(module.read_archive_size_marker(root, 'games.zip'))
+                self.assertFalse(module.should_skip_archive_download(root, 'games.zip', 100, False))
+
+    def test_archive_size_marker_write_failure_preserves_previous_marker(self):
+        for module in (denryu, wcsc):
+            with self.subTest(module=module.__name__), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                marker = module.archive_size_marker_path(root, 'games.zip')
+                marker.write_text('100')
+                with patch.object(Path, 'replace', side_effect=PermissionError('locked')):
+                    with self.assertRaises(PermissionError):
+                        module.write_archive_size_marker_if_needed(root, 'games.zip', 200)
+                self.assertEqual(marker.read_text(), '100')
+                self.assertEqual(list(root.iterdir()), [marker])
+
     def test_7z_truncated_member_preserves_existing_output(self):
         for module in (denryu, wcsc):
             with self.subTest(module=module.__name__), tempfile.TemporaryDirectory() as directory:
