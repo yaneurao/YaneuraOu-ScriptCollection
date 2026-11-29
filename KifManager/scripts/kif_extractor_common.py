@@ -306,6 +306,7 @@ def iter_kifu_files(
     *,
     source_kind: str | None = None,
     date_filter: DateFilter | None = None,
+    exclude_dirs: frozenset[Path] = frozenset(),
 ) -> Iterable[Path]:
     # A failed scan must not be mistaken for an empty directory: callers
     # replace their output after scanning, so silently skipping loses data.
@@ -313,9 +314,11 @@ def iter_kifu_files(
 
     for path in children:
         if path.is_dir():
+            if exclude_dirs and path.resolve() in exclude_dirs:
+                continue
             # A dated folder can also contain a multi-game CSA with games
             # from other dates, so filtering must be done at file level.
-            yield from iter_kifu_files(path, source_kind=source_kind, date_filter=date_filter)
+            yield from iter_kifu_files(path, source_kind=source_kind, date_filter=date_filter, exclude_dirs=exclude_dirs)
             continue
 
         if not path.is_file() or path.suffix.lower() not in SUPPORTED_SUFFIXES:
@@ -884,10 +887,11 @@ def collect_wcsc_finalist_names(
     year_filter: YearFilter | None,
     *,
     verbose: bool,
+    exclude_dirs: frozenset[Path] = frozenset(),
 ) -> dict[str, set[str]]:
     finalists_by_event: dict[str, set[str]] = {}
     for input_root in input_roots:
-        for path in iter_kifu_files(input_root):
+        for path in iter_kifu_files(input_root, exclude_dirs=exclude_dirs):
             if year_filter is not None and not year_filter_passes(path, year_filter):
                 continue
             if infer_wcsc_stage(path) != "F":
@@ -918,10 +922,11 @@ def collect_denryu_finalist_names(
     year_filter: YearFilter | None,
     *,
     verbose: bool,
+    exclude_dirs: frozenset[Path] = frozenset(),
 ) -> dict[str, set[str]]:
     finalists_by_event: dict[str, set[str]] = {}
     for input_root in input_roots:
-        for path in iter_kifu_files(input_root):
+        for path in iter_kifu_files(input_root, exclude_dirs=exclude_dirs):
             if year_filter is not None and not year_filter_passes(path, year_filter):
                 continue
             if infer_denryu_stage(path) != "F":
@@ -1681,20 +1686,21 @@ def collect_games_from_roots(
     use_floodgate14_rating: bool,
     log_target_files: bool,
     verbose: bool,
+    exclude_dirs: frozenset[Path] = frozenset(),
 ) -> tuple[list[GameRecord], Stats]:
     stats = Stats()
     games: list[GameRecord] = []
     logged_target_files: set[Path] = set()
     finalists_by_event: dict[str, set[str]] = {}
     if wcsc_finalists_only and source_kind == "wcsc":
-        finalists_by_event = collect_wcsc_finalist_names(input_roots, year_filter, verbose=verbose)
+        finalists_by_event = collect_wcsc_finalist_names(input_roots, year_filter, verbose=verbose, exclude_dirs=exclude_dirs)
     elif wcsc_finalists_only and source_kind == "denryu":
-        finalists_by_event = collect_denryu_finalist_names(input_roots, year_filter, verbose=verbose)
+        finalists_by_event = collect_denryu_finalist_names(input_roots, year_filter, verbose=verbose, exclude_dirs=exclude_dirs)
 
     paths_by_root = [
         (
             input_root,
-            list(iter_kifu_files(input_root, source_kind=source_kind, date_filter=date_filter)),
+            list(iter_kifu_files(input_root, source_kind=source_kind, date_filter=date_filter, exclude_dirs=exclude_dirs)),
         )
         for input_root in input_roots
     ]
@@ -1845,6 +1851,7 @@ def collect_games(
             [input_dir, *archive_roots],
             player_filters,
             min_rating,
+            exclude_dirs=frozenset(root.parent.resolve() for root in archive_roots),
             source_kind=source_kind,
             year_filter=year_filter,
             date_filter=date_filter,

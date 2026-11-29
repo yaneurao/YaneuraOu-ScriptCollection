@@ -11,6 +11,24 @@ import kif_extractor_common as extractor
 
 
 class ExtractorScanErrorsTest(unittest.TestCase):
+    def test_archive_extraction_inside_input_is_not_scanned_twice(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive_game = 'V2.2\nN+Alice\nN-Bob\nPI\n+\n+7776FU\n%TORYO\n'
+            other_game = archive_game.replace('+7776FU', '+2726FU')
+            with zipfile.ZipFile(root / 'games.zip', 'w') as archive:
+                archive.writestr('game.csa', archive_game)
+            (root / 'tmp').mkdir()
+            (root / 'tmp' / 'ordinary.csa').write_text(other_game)
+            with patch.object(Path, 'cwd', return_value=root):
+                stats = extractor.run_extractor(root, root / 'output.txt')
+            self.assertEqual(stats.scanned, 2)
+            self.assertEqual(stats.selected, 2)
+            self.assertEqual(stats.skipped_duplicate, 0)
+            self.assertEqual(set((root / 'output.txt').read_text().splitlines()),
+                             {'startpos moves 7g7f', 'startpos moves 2g2f'})
+            self.assertTrue((root / 'tmp' / 'ordinary.csa').exists())
+
     def test_concurrent_archive_extractions_do_not_touch_existing_directory(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
