@@ -112,40 +112,40 @@
 
 #context Search_futility_1
 
-        Value futilityMult = std::min(45@base + depth * 4@slope, 85@cap);
+        Value futilityMult = std::min(45@base + depth * 4@slope, 87@cap);
         futilityMult -= 20@2 * !ss->ttHit;
 
         Value futilityMargin = futilityMult * depth
-                             - (2789@3 * improving + 335@4 * opponentWorsening) * futilityMult / 1024
-                             + std::abs(correctionValue) / 198435@5{1,361200};
+                             - (2790@3 * improving + 316@4 * opponentWorsening) * futilityMult / 1024
+                             + std::abs(correctionValue) / 187260@5{1,361200};
 
 #context Search_nullmove_1
 
     if (cutNode
-        && ss->staticEval + 50@failHigh * ss->priorNMPFailHigh >= beta - 13@1 * depth - 47@2 * improving + 365@3
+        && ss->staticEval + 50@failHigh * ss->priorNMPFailHigh >= beta - 13@1 * depth - 46@2 * improving + 390@3
         && !excludedMove
 
 #context Search_Probcut // Search step 11.
 
-    probCutBeta = beta + 241@{123,247} - 64@{0,122} * improving;
+    probCutBeta = beta + 242@{123,247} - 66@{0,122} * improving;
 
 #context Search_small_Probcut // search() Step 12.
 
-    probCutBeta = beta + 428@;
+    probCutBeta = beta + 404@;
 
 #context Search_decrease_reduction_for_tt_pv // search() Step 13.
 
         if (ss->ttPv)
-            r += 929@{0,2026};
+            r += 958@{0,2026};
 
 #context Search_futility_value // search() Step 14.
 
-        Value futilityValue = ss->staticEval + 234@ + 247@ * lmrDepth
-                            + PieceValue[capturedPiece] + 134@ * captHist / 1024;
+        Value futilityValue = ss->staticEval + 234@ + 238@ * lmrDepth
+                            + PieceValue[capturedPiece] + 117@ * captHist / 1024;
 
 #context Search_Continuation_history_based_pruning1
 
-                if (history < -4136@1 * depth)
+                if (history < -4346@1 * depth)
                     continue;
 
                 history += 69@2{0,142} * mainHistory[us][move.raw()] / 32;
@@ -153,11 +153,11 @@
 #context Search_Continuation_history_based_pruning2
 
                 Value futilityValue =
-                  ss->staticEval + 119@1 * lmrDepth + 90@2 * (ss->staticEval > alpha) + 164@base;
+                  ss->staticEval + 112@1 * lmrDepth + 86@2 * (ss->staticEval > alpha) + 152@base;
 
 #context Search_Continuation_history_based_pruning3
 
-                if (!pos.see_ge(move, -23@{-50,0} * lmrDepth * lmrDepth))
+                if (!pos.see_ge(move, -25@{-50,0} * lmrDepth * lmrDepth))
                     continue;
 
 #context Search_Extensions1 // Step 15.
@@ -381,13 +381,13 @@ int Search::YaneuraOuWorker::reduction(bool i, Depth d, int mn) const {
 
 #context Search_futility_blend
 
-            const int betaWeight = 661@{0,1024};
+            const int betaWeight = 702@{0,1024};
             return (betaWeight * beta + (1024 - betaWeight) * eval) / 1024;
 
 #context Search_PV_reduction
 
         if (PvNode)
-            r -= 512@{0,1024};
+            r -= 532@{0,1024};
 
 #context Search_lmr_divisor
 
@@ -422,7 +422,7 @@ int Search::YaneuraOuWorker::reduction(bool i, Depth d, int mn) const {
 
 #context Search_razoring_linear
 
-    if (allNode && eval < alpha - 342@ * depth && !seekMate)
+    if (allNode && eval < alpha - 339@ * depth && !seekMate)
         return qsearch<NonPV>(pos, ss, alpha, beta);
 
 
