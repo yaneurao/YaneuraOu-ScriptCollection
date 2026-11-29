@@ -8,10 +8,29 @@ import cshogi
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'CommonLib'))
-from YaneuraOuBookLib import read_yaneuraou_book, write_ybb_book
+from YaneuraOuBookLib import BookMove, read_yaneuraou_book, write_ybb_book
 
 
 class LargeBookMergeTests(unittest.TestCase):
+    def test_ybb_best_move_depth_controls_book_selection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            left, right = root / 'left.ybb', root / 'right.db'
+            sfen = cshogi.Board().sfen()
+            write_ybb_book({sfen: [BookMove('7g7f', 'none', 0, 40, 10),
+                                   BookMove('2g2f', 'none', 100, 5, 1)]}, left)
+            right.write_text(f'#YANEURAOU-DB2016 1.00\nsfen {sfen}\n'
+                             '1g1f none 20 20 1\n')
+            for script in ('merge.py', 'merge_largebook.py'):
+                with self.subTest(script=script):
+                    output = root / f'{script}.db'
+                    extra = ['--tmp-dir', str(root)] if script == 'merge_largebook.py' else []
+                    result = subprocess.run([sys.executable, str(ROOT / 'makebook' / script),
+                                             str(left), str(right), str(output), *extra],
+                                            capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual([move.move for move in read_yaneuraou_book(str(output))[sfen]], ['1g1f'])
+
     def test_equivalent_sfen_spellings_select_deeper_book(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

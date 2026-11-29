@@ -36,14 +36,14 @@ class PureYbbTests(unittest.TestCase):
             self.assertEqual(len(direct), 12)
             self.assertTrue(all(move.move_count == 0 for move in direct))
             self.assertEqual(direct, probed)
+            self.assertEqual([move.value for move in direct], sorted((move.value for move in direct), reverse=True))
             for converter in (pure.convert_ybb_to_db, native_to_db.convert_ybb_to_db):
                 with self.subTest(converter=converter.__module__):
                     output, work = root / f'{converter.__module__}.db', root / converter.__module__
                     work.mkdir()
                     converter(binary, output, work, 10, 1024, 2)
                     converted = read_yaneuraou_book(str(output))[board.sfen()]
-                    self.assertEqual({move.move: move for move in converted},
-                                     {move.move: move for move in direct})
+                    self.assertEqual(converted, direct)
                     self.assertTrue(all(move.move_count == 0 for move in converted))
 
     def test_unsorted_temporary_run_preserves_existing_output(self):

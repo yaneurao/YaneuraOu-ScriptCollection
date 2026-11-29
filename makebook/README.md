@@ -104,7 +104,7 @@ run が多すぎる場合は `--max-open-runs` 個ずつ段階的に merge す�
 
 注意: `.db` / `.ybb` の相互変換スクリプトは、`--tmp-dir` を指定しない場合、実行時のカレントディレクトリに `tmp/` を作り、そこに外部sort用の一時runを書き出します。入力が巨大な場合、この `tmp/` も巨大になります。空き容量の大きいSSDなどを使いたい場合は、必ず `--tmp-dir /path/to/tmp` を指定してください。
 
-`from_sfen.py`、`merge.py`、`merge_largebook.py`、`sort.py`、`sort_largebook.py` は、入出力ファイル名の拡張子で `.db` / `.ybb` を判定します。`.ybb` は ponder と各手の採択回数を持たない形式なので、`.ybb` を読み込んだ場合は `ponder=none`、`move_count=0`（頻度情報なし）として扱います。`.ybb` を `.db` に変換するときも `move_count=0` を書き出します。
+`from_sfen.py`、`merge.py`、`merge_largebook.py`、`sort.py`、`sort_largebook.py` は、入出力ファイル名の拡張子で `.db` / `.ybb` を判定します。`.ybb` は ponder と各手の採択回数を持たない形式なので、`.ybb` を読み込んだ場合は `ponder=none`、`move_count=0`（頻度情報なし）として扱い、候補手を評価値の高い順に並べます。`.ybb` を `.db` に変換するときも `move_count=0` を書き出します。
 
 DB→YBB変換で同一の局面ブロックに同じ指し手が複数ある場合、その指し手は一つにまとめ、最後に現れた評価値と深さを採用します。異なる局面ブロックに同じ盤面が重複する入力は、変換時にエラーになります。必要に応じて先に `sort_largebook.py` で正規化してください。
 

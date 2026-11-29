@@ -405,7 +405,7 @@ class YbbBookProbe(BookProbe):
                 )
                 depth = 0
             moves.append(BookMove(move16_to_usi(board, move16), "none", value, depth, 0))
-        return moves
+        return sorted_book_moves(moves)
 
 
 def sfen_key_from_db_line(raw_line: bytes) -> str | None:
@@ -557,7 +557,7 @@ def read_ybb_book_blocks(
                     BookMove(move16_to_usi(board, move16), "none", value, depth, 0)
                 )
 
-            yield sfen, moves
+            yield sfen, sorted_book_moves(moves)
 
 
 def write_yaneuraou_header(out: TextIO) -> None:
