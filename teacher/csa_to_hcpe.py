@@ -11,8 +11,10 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass
 import math
+import os
 from pathlib import Path
 import re
+import stat
 import sys
 from typing import BinaryIO
 
@@ -127,11 +129,26 @@ def collect_csa_files(input_path: Path, recursive: bool) -> list[Path]:
     if not input_path.is_dir():
         raise FileNotFoundError(f"input folder not found: {input_path}")
 
-    pattern = "**/*" if recursive else "*"
-    files = sorted(
-        path for path in input_path.glob(pattern)
-        if path.is_file() and path.suffix.lower() == ".csa"
-    )
+    def raise_scan_error(error: OSError) -> None:
+        raise error
+
+    def is_csa_file(path: Path) -> bool:
+        if path.suffix.lower() != ".csa":
+            return False
+        try:
+            return stat.S_ISREG(path.stat().st_mode)
+        except FileNotFoundError:
+            if path.is_symlink():
+                return False  # A broken symbolic link is not an input file.
+            raise
+
+    if recursive:
+        files = sorted(
+            path for directory, _subdirs, names in os.walk(input_path, onerror=raise_scan_error)
+            for name in names if is_csa_file(path := Path(directory) / name)
+        )
+    else:
+        files = sorted(path for path in input_path.iterdir() if is_csa_file(path))
     if not files:
         raise FileNotFoundError(f"no .csa files found in: {input_path}")
     return files

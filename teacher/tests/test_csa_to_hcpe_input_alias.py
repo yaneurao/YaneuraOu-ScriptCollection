@@ -1,5 +1,6 @@
 import os
 import importlib.util
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -14,6 +15,31 @@ sys.path.insert(0, str(SCRIPT.parent))
 
 
 class CsaInputAliasTests(unittest.TestCase):
+    def test_recursive_scan_error_does_not_replace_existing_output(self):
+        import csa_to_hcpe as module
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'games'
+            source.mkdir()
+            (source / 'ok.csa').write_text('V2.2\nN+A\nN-B\nPI\n+\n+7776FU\n%TORYO\n')
+            blocked = source / 'blocked'
+            blocked.mkdir()
+            output = root / 'out.hcpe'
+            output.write_bytes(b'previous')
+            args = SimpleNamespace(input=source, output=output, no_recursive=False,
+                                   include_draw=True, out_maxmove=False, filter_moves=0,
+                                   filter_rating=0, uniq=False, progress_interval=0, teacher_eval=0)
+            original_scandir = os.scandir
+            def scandir(path):
+                if Path(path) == blocked:
+                    raise PermissionError('cannot scan blocked directory')
+                return original_scandir(path)
+            with patch.object(module, 'parse_args', return_value=args), \
+                 patch.object(module.os, 'scandir', side_effect=scandir):
+                with self.assertRaisesRegex(PermissionError, 'cannot scan'):
+                    module.main()
+            self.assertEqual(output.read_bytes(), b'previous')
+
     def test_rating_filter_uses_same_file_snapshot_as_moves(self):
         import csa_to_hcpe as module
         with tempfile.TemporaryDirectory() as directory:
