@@ -12,6 +12,7 @@ from pathlib import Path
 
 import cshogi  # type: ignore
 import numpy as np
+from conversion_paths import require_unchanged_source, source_signature
 
 COMMON_LIB_DIR = Path(__file__).resolve().parents[1] / "CommonLib"
 if str(COMMON_LIB_DIR) not in sys.path:
@@ -78,11 +79,17 @@ def insert_book_move(book: dict[str, list[BookMove]], sfen: str, new_move: BookM
 
 
 def read_apery_entries(path: str) -> dict[int, list[BookMove]]:
-    size = Path(path).stat().st_size
+    source = Path(path)
+    info = source.stat()
+    signature = source_signature(info)
+    size = info.st_size
     record_size = np.dtype(cshogi.BookEntry).itemsize
     if size % record_size:
         raise ValueError(f"truncated Apery book: {path} ({size} bytes, record size {record_size})")
-    entries = np.fromfile(path, dtype=cshogi.BookEntry)
+    with source.open('rb') as stream:
+        require_unchanged_source(source, signature, stream)
+        entries = np.fromfile(stream, dtype=cshogi.BookEntry)
+        require_unchanged_source(source, signature, stream)
     by_key: dict[int, list[BookMove]] = defaultdict(list)
     for entry in entries:
         by_key[int(entry["key"])].append(

@@ -13,6 +13,34 @@ from convert_to_apery import convert_to_apery, usi_to_apery_move16
 
 
 class AperyBookTests(unittest.TestCase):
+    def test_changed_apery_input_preserves_existing_output(self):
+        for change in ('append', 'truncate', 'replace'):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source, output = root / 'input.bin', root / 'output.db'
+                original_data = bytes(np.dtype(cshogi.BookEntry).itemsize)
+                source.write_bytes(original_data)
+                output.write_bytes(b'previous')
+                read = np.fromfile
+
+                def change_during_read(*args, **kwargs):
+                    entries = read(*args, **kwargs)
+                    if change == 'append':
+                        with source.open('ab') as stream:
+                            stream.write(original_data)
+                    elif change == 'truncate':
+                        source.write_bytes(b'')
+                    else:
+                        replacement = root / 'replacement.bin'
+                        replacement.write_bytes(original_data)
+                        os.replace(replacement, source)
+                    return entries
+
+                with patch('convert_from_apery.np.fromfile', side_effect=change_during_read):
+                    with self.assertRaisesRegex(ValueError, 'input file changed'):
+                        convert_from_apery(str(source), str(output), 1)
+                self.assertEqual(output.read_bytes(), b'previous')
+
     def test_input_output_alias_is_rejected_before_conversion(self):
         for converter in (convert_to_apery, lambda source, dest: convert_from_apery(source, dest, 1)):
             for kind in ('same', 'hardlink', 'symlink'):
