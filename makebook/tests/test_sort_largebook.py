@@ -19,6 +19,54 @@ import YaneuraOuBookLib as booklib
 
 
 class LargeBookSortTests(unittest.TestCase):
+    def test_changed_sorted_input_preserves_existing_merge_output(self):
+        for extension in ('db', 'ybb'):
+            with self.subTest(extension=extension), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source, output = root / 'input.db', root / f'output.{extension}'
+                source.write_text(f'#YANEURAOU-DB2016 1.00\nsfen {cshogi.Board().sfen()}\n'
+                                  '7g7f none 0 10 1\n')
+                output.write_bytes(b'previous')
+                calls = []
+                def fake_sort(src, dst, **kwargs):
+                    dst.write_text(source.read_text())
+                    calls.append(dst)
+                    if len(calls) == 2:
+                        calls[0].write_text('# truncated\n')
+                with patch.object(merge_largebook, 'run_sort_largebook', side_effect=fake_sort):
+                    with self.assertRaisesRegex(ValueError, 'input file changed'):
+                        merge_largebook.merge_largebook(str(source), str(source), str(output),
+                                                       tmp_dir=str(root), chunk_positions=10, chunk_bytes=1024,
+                                                       max_open_runs=2, ignore_book_ply=False, keep_temp=False,
+                                                       mode='')
+                self.assertEqual(output.read_bytes(), b'previous')
+
+    def test_sorted_input_changed_during_merge_preserves_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'input.db', root / 'output.db'
+            source.write_text(f'#YANEURAOU-DB2016 1.00\nsfen {cshogi.Board().sfen()}\n'
+                              '7g7f none 0 10 1\n')
+            output.write_bytes(b'previous')
+            original_merge = merge_largebook.merge_open_readers
+
+            def fake_sort(src, dst, **kwargs):
+                dst.write_text(source.read_text())
+
+            def change_during_merge(reader1, reader2, dst):
+                with reader1.path.open('a') as stream:
+                    stream.write('# changed\n')
+                return original_merge(reader1, reader2, dst)
+
+            with patch.object(merge_largebook, 'run_sort_largebook', side_effect=fake_sort), \
+                 patch.object(merge_largebook, 'merge_open_readers', side_effect=change_during_merge):
+                with self.assertRaisesRegex(ValueError, 'input file changed'):
+                    merge_largebook.merge_largebook(str(source), str(source), str(output),
+                                                   tmp_dir=str(root), chunk_positions=10, chunk_bytes=1024,
+                                                   max_open_runs=2, ignore_book_ply=False, keep_temp=False,
+                                                   mode='')
+            self.assertEqual(output.read_bytes(), b'previous')
+
     def test_input_change_during_sort_preserves_existing_output(self):
         for extension in ('db', 'ybb'):
             with self.subTest(extension=extension), tempfile.TemporaryDirectory() as directory:
@@ -227,7 +275,7 @@ class LargeBookSortTests(unittest.TestCase):
             def fail_sort(runs, destination, *args):
                 Path(destination).write_bytes(b'partial')
                 raise OSError('disk full')
-            def fail_merge(first, second, destination, mode):
+            def fail_merge(first, second, destination, mode, *args):
                 Path(destination).write_bytes(b'partial')
                 raise OSError('disk full')
             for action in ('sort', 'merge'):
@@ -238,7 +286,9 @@ class LargeBookSortTests(unittest.TestCase):
                             with self.assertRaisesRegex(OSError, 'disk full'):
                                 sort_largebook.sort_largebook(str(source), str(output), **options)
                     else:
-                        with patch.object(merge_largebook, 'run_sort_largebook'), \
+                        def fake_sort(src, dst, **kwargs):
+                            dst.write_text(source.read_text())
+                        with patch.object(merge_largebook, 'run_sort_largebook', side_effect=fake_sort), \
                              patch.object(merge_largebook, 'merge_sorted_books', side_effect=fail_merge):
                             with self.assertRaisesRegex(OSError, 'disk full'):
                                 merge_largebook.merge_largebook(str(source), str(source), str(output), mode='', **options)

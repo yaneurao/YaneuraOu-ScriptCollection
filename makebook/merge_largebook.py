@@ -15,6 +15,7 @@ from convert_db_to_ybb import (
     DEFAULT_MAX_OPEN_RUNS,
     convert_db_to_ybb,
 )
+from conversion_paths import require_unchanged_source, source_signature
 
 COMMON_LIB_DIR = Path(__file__).resolve().parents[1] / "CommonLib"
 if str(COMMON_LIB_DIR) not in sys.path:
@@ -58,8 +59,11 @@ def side_to_move(sfen: str) -> str:
 
 
 class BlockReader:
-    def __init__(self, path: Path, side: str | None):
+    def __init__(self, path: Path, side: str | None, signature: tuple[int, int, int, int] | None = None):
         self.path = path
+        self._signature = signature
+        if signature is not None:
+            require_unchanged_source(path, signature)
         self._blocks = read_yaneuraou_book_blocks(str(path))
         self._side = side
         self._previous_sfen: str | None = None
@@ -78,6 +82,8 @@ class BlockReader:
             try:
                 self.current = next(self._blocks)
             except StopIteration:
+                if self._signature is not None:
+                    require_unchanged_source(self.path, self._signature)
                 self.current = None
                 return
             sfen = self.current[0]
@@ -116,13 +122,15 @@ def run_sort_largebook(
     subprocess.run(cmd, check=True)
 
 
-def merge_sorted_books(src1: Path, src2: Path, dst: str, mode: str) -> tuple[int, int, int, int, int]:
+def merge_sorted_books(src1: Path, src2: Path, dst: str, mode: str,
+                       signatures: tuple[tuple[int, int, int, int], tuple[int, int, int, int]] | None = None
+                       ) -> tuple[int, int, int, int, int]:
     side1 = mode[0] if mode else None
     side2 = mode[1] if mode else None
     with ExitStack() as stack:
-        reader1 = BlockReader(src1, side1)
+        reader1 = BlockReader(src1, side1, signatures[0] if signatures else None)
         stack.callback(reader1.close)
-        reader2 = BlockReader(src2, side2)
+        reader2 = BlockReader(src2, side2, signatures[1] if signatures else None)
         stack.callback(reader2.close)
         return merge_open_readers(reader1, reader2, dst)
 
@@ -214,6 +222,7 @@ def merge_largebook(
             max_open_runs=max_open_runs,
             ignore_book_ply=ignore_book_ply,
         )
+        signature1 = source_signature(sorted1.stat())
         run_sort_largebook(
             src2,
             sorted2,
@@ -222,10 +231,11 @@ def merge_largebook(
             max_open_runs=max_open_runs,
             ignore_book_ply=ignore_book_ply,
         )
+        signatures = (signature1, source_signature(sorted2.stat()))
         if is_ybb_path(dst):
             output_db = str(work_dir / "merged.db")
             same_nodes, different_nodes1, different_nodes2, positions, entries = merge_sorted_books(
-                sorted1, sorted2, output_db, mode
+                sorted1, sorted2, output_db, mode, signatures
             )
             convert_db_to_ybb(
                 Path(output_db),
@@ -239,7 +249,7 @@ def merge_largebook(
         else:
             with atomic_db_output(dst) as output_db:
                 same_nodes, different_nodes1, different_nodes2, positions, entries = merge_sorted_books(
-                    sorted1, sorted2, output_db, mode
+                    sorted1, sorted2, output_db, mode, signatures
                 )
         if mode:
             print(f"mode      = {mode}")
