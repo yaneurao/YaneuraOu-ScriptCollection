@@ -12,6 +12,27 @@ import kif_extractor_common as extractor
 
 
 class ExtractorScanErrorsTest(unittest.TestCase):
+    def test_finalists_can_be_identified_from_non_startpos_games(self):
+        for source_kind, tournament, final_folder, preliminary in [
+            ('wcsc', 'wcsc36', 'F1', 'U1'),
+            ('denryu', 'dr3_production', 'dr3prda', 'preliminary'),
+        ]:
+            with self.subTest(source_kind=source_kind), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory) / tournament
+                final = root / final_folder
+                prelim = root / preliminary
+                final.mkdir(parents=True)
+                prelim.mkdir()
+                (final / 'final.csa').write_text(
+                    'V2.2\nN+Alice\nN-Bob\nPI82HI\n-\n-3334FU\n%TORYO\n')
+                (prelim / 'game.csa').write_text(
+                    'V2.2\nN+Alice\nN-Carol\nPI\n+\n+7776FU\n%TORYO\n')
+                output = Path(directory) / 'output.txt'
+                stats = extractor.run_extractor(root, output, source_kind=source_kind,
+                    wcsc_finalists_only=True, allow_non_startpos=True, exclude_handicap=True)
+                self.assertEqual(stats.selected, 1)
+                self.assertEqual(output.read_text().splitlines(), ['startpos moves 7g7f'])
+
     def test_archive_preserves_final_stage_in_parent_folder(self):
         cases = [('wcsc', 'wcsc36', 'F1'), ('denryu', 'dr3_production', 'dr3prda')]
         for source_kind, tournament, final_folder in cases:

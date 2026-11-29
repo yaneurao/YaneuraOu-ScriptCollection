@@ -971,7 +971,7 @@ def collect_wcsc_finalist_names(
                 continue
 
             try:
-                parsed_games = parse_games(path)
+                parsed_games = parse_games(path, allow_non_startpos=True)
             except OSError:
                 raise
             except Exception as exc:
@@ -1006,7 +1006,7 @@ def collect_denryu_finalist_names(
                 continue
 
             try:
-                parsed_games = parse_games(path)
+                parsed_games = parse_games(path, allow_non_startpos=True)
             except OSError:
                 raise
             except Exception as exc:
