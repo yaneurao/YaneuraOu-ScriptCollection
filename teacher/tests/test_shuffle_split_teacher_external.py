@@ -1,4 +1,5 @@
 import subprocess
+import os
 import sys
 import tempfile
 import unittest
@@ -12,6 +13,29 @@ import shuffle_split_teacher_external as shuffle
 
 
 class ShuffleSplitSafetyTests(unittest.TestCase):
+    def test_recursive_scan_error_preserves_previous_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source, output = Path(directory) / 'source', Path(directory) / 'output'
+            source.mkdir()
+            output.mkdir()
+            (source / 'input.hcpe').write_bytes(bytes(range(38)))
+            blocked = source / 'blocked'
+            blocked.mkdir()
+            existing = output / 'shuffled-00001.hcpe'
+            existing.write_bytes(b'previous')
+            original_scandir = os.scandir
+            def scandir(path):
+                if Path(path) == blocked:
+                    raise PermissionError('cannot scan blocked directory')
+                return original_scandir(path)
+            with patch.object(sys, 'argv', [str(SCRIPT), str(source), str(output),
+                                           '--force', '--recursive', '--format', 'hcpe']), \
+                 patch.object(shuffle.os, 'scandir', side_effect=scandir):
+                with self.assertRaisesRegex(PermissionError, 'cannot scan'):
+                    shuffle.main()
+            self.assertEqual(existing.read_bytes(), b'previous')
+            self.assertEqual(list(output.iterdir()), [existing])
+
     def test_output_write_failure_does_not_delete_previous_output(self):
         with tempfile.TemporaryDirectory() as directory:
             source, output = Path(directory) / 'source', Path(directory) / 'output'

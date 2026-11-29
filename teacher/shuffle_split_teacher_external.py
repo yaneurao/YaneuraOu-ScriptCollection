@@ -11,8 +11,10 @@ split outputs.
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 import shutil
+import stat
 import sys
 import tempfile
 
@@ -126,8 +128,24 @@ def infer_format(src_dir: Path, recursive: bool, requested_format: str | None) -
 def collect_teacher_files(src_dir: Path, recursive: bool, fmt: str) -> list[Path]:
     if not src_dir.is_dir():
         raise FileNotFoundError(f"source folder not found: {src_dir}")
-    pattern = f"**/*.{fmt}" if recursive else f"*.{fmt}"
-    files = sorted(p for p in src_dir.glob(pattern) if p.is_file())
+    def raise_scan_error(error: OSError) -> None:
+        raise error
+
+    def matches_file(path: Path) -> bool:
+        if not path.match(f"*.{fmt}"):
+            return False
+        try:
+            return stat.S_ISREG(path.stat().st_mode)
+        except FileNotFoundError:
+            if path.is_symlink():
+                return False
+            raise
+
+    if recursive:
+        files = sorted(path for directory, _subdirs, names in os.walk(src_dir, onerror=raise_scan_error)
+                       for name in names if matches_file(path := Path(directory) / name))
+    else:
+        files = sorted(path for path in src_dir.iterdir() if matches_file(path))
     if not files:
         raise FileNotFoundError(f"no .{fmt} files found in: {src_dir}")
     return files
