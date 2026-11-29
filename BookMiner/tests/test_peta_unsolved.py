@@ -752,6 +752,17 @@ class PetaUnsolvedTests(unittest.TestCase):
             (root / 'think_unsolved_sfens.txt').write_text('startpos\nstartpos moves 7g7f 7g7f\n')
             output = root / 'think_sfens.txt'
             output.write_text('previous\n')
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(ValueError, r'think_unsolved_sfens\.txt:2'):
+                miner.peta_unsolved((10,), eval_limit=400)
+            self.assertEqual(output.read_text(), 'previous\n')
+
+    def test_invalid_start_sfen_reports_input_line(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(miner, 'peta_book', miner.Book()), \
+             patch.object(miner, 'BOOK_DIR', directory):
+            root = Path(directory)
+            (root / 'think_unsolved_sfens.txt').write_text('# comment\ninvalid-sfen\n')
+            output = root / 'think_sfens.txt'
+            output.write_text('previous\n')
+            with self.assertRaisesRegex(ValueError, r'think_unsolved_sfens\.txt:2'):
                 miner.peta_unsolved((10,), eval_limit=400)
             self.assertEqual(output.read_text(), 'previous\n')

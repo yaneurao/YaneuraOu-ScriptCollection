@@ -1209,7 +1209,9 @@ int main(int argc, char** argv)
         { std::ofstream out("book/think_sfens.txt"); out << "previous\n"; }
         bool invalid_game_rejected = false;
         try { (void)peta_unsolved(empty, {10}, 200, 9999, 1, 400); }
-        catch (const std::exception&) { invalid_game_rejected = true; }
+        catch (const std::exception& ex) {
+            invalid_game_rejected = std::string(ex.what()).find("think_unsolved_sfens.txt:2") != std::string::npos;
+        }
         std::ifstream invalid_game_result("book/think_sfens.txt");
         const std::string invalid_game_text((std::istreambuf_iterator<char>(invalid_game_result)), {});
         if (!invalid_game_rejected || invalid_game_text != "previous\n")

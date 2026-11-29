@@ -3076,16 +3076,32 @@ std::string peta_unsolved(
             continue;
 
         ++input_games;
-        const auto game = bookminer::parse_position_command(position_line);
+        const auto game = [&] {
+            try { return bookminer::parse_position_command(position_line); }
+            catch (const std::exception& ex) {
+                throw std::runtime_error("invalid game at " + path_to_utf8(input_path) + ":"
+                                         + std::to_string(input_lines) + ": " + ex.what());
+            }
+        }();
         const auto& game_moves = game.moves;
-        auto board = bookminer::SfenPosition::from_sfen(game.start_sfen_with_ply);
+        auto board = [&] {
+            try { return bookminer::SfenPosition::from_sfen(game.start_sfen_with_ply); }
+            catch (const std::exception& ex) {
+                throw std::runtime_error("invalid game at " + path_to_utf8(input_path) + ":"
+                                         + std::to_string(input_lines) + ": " + ex.what());
+            }
+        }();
         std::string prefix_command = base_position_command(position_line);
         for (std::size_t prefix_index = 0; prefix_index <= game_moves.size(); ++prefix_index)
         {
             if (prefix_index > 0)
             {
                 const auto& previous_move = game_moves[prefix_index - 1];
-                board.push_usi(previous_move);
+                try { board.push_usi(previous_move); }
+                catch (const std::exception& ex) {
+                    throw std::runtime_error("invalid game at " + path_to_utf8(input_path) + ":"
+                                             + std::to_string(input_lines) + ": " + ex.what());
+                }
                 prefix_command = append_position_move(std::move(prefix_command), previous_move);
             }
             const auto prefix_sfen_with_ply = board.sfen_with_ply();

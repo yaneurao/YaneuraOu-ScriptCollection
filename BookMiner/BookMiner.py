@@ -867,6 +867,13 @@ def iter_position_prefixes(position_cmd:PositionStr):
         yield current_cmd, board.sfen()
 
 
+def iter_unsolved_position_prefixes(position_cmd:PositionStr, path:str, line_no:int):
+    try:
+        yield from iter_position_prefixes(position_cmd)
+    except (ValueError, TypeError, RuntimeError) as exc:
+        raise ValueError(f"invalid game at {path}:{line_no}: {exc}") from exc
+
+
 def decode_position_string(s : PositionStr)->Sfen:
     """
     positionコマンドで指定する文字列
@@ -4132,7 +4139,8 @@ def peta_unsolved(
                 continue
 
             input_games += 1
-            for prefix_index, (prefix_position_cmd, prefix_sfen_with_ply) in enumerate(iter_position_prefixes(position_line)):
+            for prefix_index, (prefix_position_cmd, prefix_sfen_with_ply) in enumerate(
+                    iter_unsolved_position_prefixes(position_line, unsolved_sfens_path, line_no)):
                 processed_prefixes += 1
                 if prefix_index > 0:
                     game_positions += 1
