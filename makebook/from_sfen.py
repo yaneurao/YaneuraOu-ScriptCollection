@@ -13,7 +13,7 @@ from conversion_paths import require_distinct_files
 COMMON_LIB_DIR = Path(__file__).resolve().parents[1] / "CommonLib"
 if str(COMMON_LIB_DIR) not in sys.path:
     sys.path.insert(0, str(COMMON_LIB_DIR))
-from YaneuraOuBookLib import BookMove, insert_book_move, read_text_lines, write_yaneuraou_book
+from YaneuraOuBookLib import BookMove, insert_book_move, write_yaneuraou_book
 
 
 COLOR_ANY = -1
@@ -39,7 +39,13 @@ def parse_position(tokens: list[str]) -> tuple[cshogi.Board, list[str]]:
 
 
 def load_sfens(path: str, color: int) -> list[tuple[str, int, int]]:
-    return [(line, color, line_no) for line_no, line in enumerate(read_text_lines(path), start=1)]
+    with open(path, "r", encoding="utf-8-sig", newline=None) as source:
+        records = []
+        for line_no, line in enumerate(source, start=1):
+            line = line.rstrip("\n").rstrip("\r").strip(" \t")
+            if line:
+                records.append((line, color, line_no))
+        return records
 
 
 def move_to_usi(board: cshogi.Board, move_usi: str, line_no: int, source: str) -> str | None:
@@ -54,6 +60,8 @@ def move_to_usi(board: cshogi.Board, move_usi: str, line_no: int, source: str) -
 
 
 def from_sfen_records(records: list[tuple[str, int, int]], moves_limit: int) -> dict[str, list[BookMove]]:
+    if moves_limit < 0:
+        raise ValueError("moves_limit must be nonnegative")
     book: dict[str, list[BookMove]] = {}
 
     for source, color, line_no in records:
@@ -88,12 +96,22 @@ def from_sfen_records(records: list[tuple[str, int, int]], moves_limit: int) -> 
     return book
 
 
+def nonnegative_int(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("must be a nonnegative integer") from exc
+    if number < 0:
+        raise argparse.ArgumentTypeError("must be a nonnegative integer")
+    return number
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Create a YaneuraOu book DB from SFEN game records."
     )
     parser.add_argument("args", nargs="+")
-    parser.add_argument("--moves", type=int, default=16, help="number of moves to read")
+    parser.add_argument("--moves", type=nonnegative_int, default=16, help="number of moves to read")
     return parser.parse_args()
 
 
