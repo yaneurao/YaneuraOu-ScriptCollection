@@ -20,9 +20,11 @@ import tempfile
 try:
     from .atomic_output import atomic_text_output
     from .input_files import discover_files
+    from .output_names import reject_directory_targets
 except ImportError:
     from atomic_output import atomic_text_output
     from input_files import discover_files
+    from output_names import reject_directory_targets
 
 
 @dataclass(frozen=True)
@@ -242,6 +244,8 @@ def main() -> None:
         )
 
     manifest_path = args.output / args.manifest
+    reject_directory_targets([item.output_file for item in items]
+                             + ([] if args.no_manifest else [manifest_path]))
     if not args.no_manifest:
         for item in items:
             if manifest_path.resolve() == item.output_file.resolve() or (

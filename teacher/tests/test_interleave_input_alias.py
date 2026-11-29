@@ -13,6 +13,26 @@ import interleave_teacher_files as interleave
 
 
 class InterleaveInputAliasTests(unittest.TestCase):
+    def test_output_directory_collision_preserves_existing_first_output(self):
+        for collision in ('second', 'manifest'):
+            with self.subTest(collision=collision), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source, output = root / 'source', root / 'output'
+                source.mkdir()
+                output.mkdir()
+                (source / 'a.hcpe3').write_bytes(b'a')
+                (source / 'b.hcpe3').write_bytes(b'b')
+                first = output / '0001-a.hcpe3'
+                first.write_bytes(b'old')
+                target = output / ('0002-b.hcpe3' if collision == 'second' else 'interleaved-manifest.tsv')
+                target.mkdir()
+                result = subprocess.run([sys.executable, str(SCRIPT), '-s', str(source),
+                                         '-o', str(output), '--force'], capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('output path is a directory', result.stderr)
+                self.assertEqual(first.read_bytes(), b'old')
+                self.assertTrue(target.is_dir())
+
     def test_scan_failure_preserves_existing_output(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
