@@ -1547,7 +1547,7 @@ def parse_csa(
                 optional_float(ratings[1] if len(ratings) >= 2 else None) or header.white_rating,
                 eval_records=eval_records,
                 game_date=game_date,
-                winner=csa_winner_side(getattr(parsed, "win", None)),
+                winner=csa_winner_from_game(parsed),
                 draw=csa_is_draw(getattr(parsed, "endgame", None), getattr(parsed, "win", None)),
                 date_from_csa_game=date_from_csa_game,
                 csa_game_datetime=header.game_datetime if date_from_csa_game else None,
@@ -1761,6 +1761,18 @@ def csa_winner_side(value: object) -> int | None:
         return cshogi.BLACK
     if value == cshogi.WHITE_WIN:
         return cshogi.WHITE
+    return None
+
+
+def csa_winner_from_game(parsed: object) -> int | None:
+    winner = csa_winner_side(getattr(parsed, "win", None))
+    if winner is not None or getattr(parsed, "endgame", None) != "%TSUMI":
+        return winner
+    board = cshogi.Board(parsed.sfen)
+    for move in parsed.moves:
+        board.push(move)
+    if board.is_check() and not any(board.legal_moves):
+        return cshogi.WHITE if board.turn == cshogi.BLACK else cshogi.BLACK
     return None
 
 

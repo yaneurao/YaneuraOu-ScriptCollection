@@ -10,6 +10,21 @@ import kif_extractor_common as extractor
 
 
 class MultipleCsaGamesTest(unittest.TestCase):
+    def test_tsumi_winner_is_detected_only_for_a_checkmated_position(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'mate.csa'
+            board = extractor.cshogi.Board('4k4/9/4G4/9/9/9/9/9/4K4 b R 1')
+            exporter = extractor.CSA.Exporter(str(source))
+            exporter.info(board, names=['Alice', 'Bob'])
+            exporter.move(board.move_from_usi('R*1a'))
+            exporter.endgame('%TSUMI')
+            exporter.close()
+            game = extractor.parse_csa(source, allow_non_startpos=True)[0]
+            self.assertEqual(game.winner, extractor.cshogi.BLACK)
+            self.assertTrue(extractor.losing_player_in_rating_set(game, {'bob'}))
+            source.write_text('V2.2\nN+Alice\nN-Bob\nPI\n+\n+7776FU\n%TSUMI\n')
+            self.assertIsNone(extractor.parse_csa(source)[0].winner)
+
     def test_hikiwake_is_included_by_drawing_player_filter(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
