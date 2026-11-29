@@ -486,6 +486,12 @@ def extract_archive(archive: Path, destination: Path) -> None:
 def safe_extract_zip(archive: zipfile.ZipFile, destination: Path) -> None:
     members = [member for member in archive.infolist() if not member.is_dir()]
     validate_archive_member_paths((member.filename for member in members), destination, "zip")
+    targets: set[str] = set()
+    for member in members:
+        target = os.path.normcase(str((destination / member.filename).resolve()))
+        if target in targets:
+            raise RuntimeError(f"duplicate zip member path: {member.filename}")
+        targets.add(target)
     progress = CountProgress("解凍中", len(members))
     for index, member in enumerate(members, 1):
         target = destination / member.filename

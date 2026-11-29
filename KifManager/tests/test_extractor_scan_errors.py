@@ -3,6 +3,7 @@ import os
 import sys
 import tempfile
 import unittest
+import warnings
 import zipfile
 from unittest.mock import patch
 
@@ -11,6 +12,22 @@ import kif_extractor_common as extractor
 
 
 class ExtractorScanErrorsTest(unittest.TestCase):
+    def test_duplicate_zip_paths_do_not_silently_drop_a_game(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / 'output.txt'
+            output.write_text('previous result\n')
+            first = 'V2.2\nN+Alice\nN-Bob\nPI\n+\n+7776FU\n%TORYO\n'
+            with warnings.catch_warnings():
+                warnings.simplefilter('ignore', UserWarning)
+                with zipfile.ZipFile(root / 'games.zip', 'w') as archive:
+                    archive.writestr('game.csa', first)
+                    archive.writestr('game.csa', first.replace('+7776FU', '+2726FU'))
+            with patch.object(Path, 'cwd', return_value=root):
+                with self.assertRaisesRegex(RuntimeError, 'duplicate zip member path'):
+                    extractor.run_extractor(root, output)
+            self.assertEqual(output.read_text(), 'previous result\n')
+
     def test_text_output_cannot_replace_link_target_of_kifu_or_archive(self):
         for suffix, content in (('.csa', b'V2.2\nN+Alice\nN-Bob\nPI\n+\n+7776FU\n%TORYO\n'),
                                 ('.zip', b'archive data')):
