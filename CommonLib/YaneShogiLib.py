@@ -74,8 +74,13 @@ def enable_print_log():
     global log_file , write_log
     filename = f'log/log_{make_time_stamp()}.log'
     mkdir(filename)
-    log_file = open(filename,'w',encoding='utf-8')
-    write_log = True
+    new_log_file = open(filename, 'a', encoding='utf-8')
+    with _print_log_lock:
+        old_log_file = log_file
+        log_file = new_log_file
+        write_log = True
+        if old_log_file is not None:
+            old_log_file.close()
     print_log(f"log file : {filename}")
 
 
