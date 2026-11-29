@@ -12,6 +12,26 @@ import concat_hcpe3 as concat
 
 
 class ConcatInputAliasTests(unittest.TestCase):
+    def test_recursive_scan_error_preserves_existing_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'source', root / 'output'
+            source.mkdir()
+            output.mkdir()
+            (source / 'a.hcpe3').write_bytes(b'new')
+            existing = output / 'merged-00001.hcpe3'
+            existing.write_bytes(b'old')
+
+            def failed_walk(path, onerror):
+                yield str(source), ['unreadable'], ['a.hcpe3']
+                onerror(PermissionError('unreadable directory'))
+
+            argv = [str(SCRIPT), '-s', str(source), '1', '-o', str(output), '--recursive', '--force']
+            with patch.object(sys, 'argv', argv), patch.object(concat.os, 'walk', failed_walk):
+                with self.assertRaises(PermissionError):
+                    concat.main()
+            self.assertEqual(existing.read_bytes(), b'old')
+
     def test_force_removes_obsolete_numbered_outputs_after_success(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
