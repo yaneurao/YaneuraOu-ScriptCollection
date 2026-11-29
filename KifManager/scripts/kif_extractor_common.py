@@ -286,16 +286,23 @@ def load_floodgate14_ratings(
     cacheable = rating_date < today
     cache_path = floodgate14_rating_cache_path(cache_dir, rating_date)
 
+    def parse_required(text: str, source: str) -> dict[str, float]:
+        ratings = parse_floodgate14_rating_text(text)
+        if not ratings:
+            raise RuntimeError(f"floodgate14 ratingを読み取れません: {source}")
+        return ratings
+
     if cacheable and cache_path.is_file():
         if verbose:
             log_progress(f"floodgate14 rating cache: {cache_path}")
-        return parse_floodgate14_rating_text(read_text(cache_path))
+        return parse_required(read_text(cache_path), str(cache_path))
 
     try:
         text = fetch_floodgate14_rating_page(rating_date)
     except (OSError, urllib.error.URLError) as exc:
         raise RuntimeError(f"floodgate14 rating取得失敗: {rating_date.isoformat()} {exc}") from exc
 
+    ratings = parse_required(text, floodgate14_rating_url(rating_date))
     if cacheable:
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         cache_path.write_text(text, encoding="utf-8", newline="\n")
@@ -304,7 +311,7 @@ def load_floodgate14_ratings(
     elif verbose:
         log_progress(f"floodgate14 rating no-cache: {rating_date.isoformat()}")
 
-    return parse_floodgate14_rating_text(text)
+    return ratings
 
 
 def is_archive_workdir(path: Path) -> bool:

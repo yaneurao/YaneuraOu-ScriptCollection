@@ -5,6 +5,7 @@ import tempfile
 import unittest
 import warnings
 import zipfile
+from datetime import date
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
@@ -12,6 +13,37 @@ import kif_extractor_common as extractor
 
 
 class ExtractorScanErrorsTest(unittest.TestCase):
+    def test_unreadable_floodgate14_response_preserves_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'source', root / 'output.txt'
+            source.mkdir()
+            (source / 'game.csa').write_text(
+                "V2.2\nN+Alice\nN-Bob\n'black_rate: 1000\n'white_rate: 1000\n"
+                'PI\n+\n+7776FU\n%TORYO\n')
+            output.write_text('previous\n')
+            with patch.object(extractor, 'fetch_floodgate14_rating_page', return_value='<html>error</html>'):
+                with self.assertRaisesRegex(RuntimeError, 'ratingを読み取れません'):
+                    extractor.run_extractor(source, output, source_kind='floodgate',
+                                            min_rating=3800, require_rating=True,
+                                            use_floodgate14_rating=True)
+            self.assertEqual(output.read_text(), 'previous\n')
+
+    def test_invalid_floodgate14_response_is_not_cached_and_invalid_cache_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cache_dir = Path(directory)
+            rating_date, today = date(2025, 1, 1), date(2025, 1, 2)
+            cache = extractor.floodgate14_rating_cache_path(cache_dir, rating_date)
+            with patch.object(extractor, 'fetch_floodgate14_rating_page', return_value='<html>error</html>'):
+                with self.assertRaisesRegex(RuntimeError, 'ratingを読み取れません'):
+                    extractor.load_floodgate14_ratings(rating_date, cache_dir=cache_dir, today=today)
+            self.assertFalse(cache.exists())
+            cache.write_text('<html>error</html>')
+            with patch.object(extractor, 'fetch_floodgate14_rating_page') as fetch:
+                with self.assertRaisesRegex(RuntimeError, 'ratingを読み取れません'):
+                    extractor.load_floodgate14_ratings(rating_date, cache_dir=cache_dir, today=today)
+                fetch.assert_not_called()
+
     def test_floodgate14_fetch_failure_preserves_output(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
