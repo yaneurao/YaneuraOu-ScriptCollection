@@ -50,6 +50,39 @@ def run(master, source, output, mode='bidirectional'):
 
 
 class BookWithMasterTest(unittest.TestCase):
+    def test_leafless_book_skips_loading_master_and_writes_empty_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            master, source, output = root / 'master.db', root / 'source.db', root / 'out.txt'
+            write_db(master, [(position([]), ['7g7f'])])
+            prefix = ['7g7f', '3c3d']
+            cycle = ['5i6h', '5a6b', '6h5i', '6b5a']
+            write_db(source, [(position(prefix + cycle[:i]), [move]) for i, move in enumerate(cycle)])
+            for mode in ('forward', 'bidirectional'):
+                with self.subTest(mode=mode):
+                    output.write_text('previous output')
+                    result = run(master, source, output, mode)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn('no input leaves; master contents and search skipped', result.stdout)
+                    self.assertNotIn(f'loading book: {master}', result.stdout)
+                    self.assertEqual(output.read_text(), '')
+            master.unlink()
+            output.write_text('previous output')
+            result = run(master, source, output)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(output.read_text(), 'previous output')
+
+    def test_empty_output_replace_failure_preserves_previous_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / 'out.txt'
+            output.write_text('previous output')
+            with patch.object(compact.os, 'replace', side_effect=OSError('disk full')):
+                with self.assertRaisesRegex(OSError, 'disk full'):
+                    compact.write_empty_results(output)
+            self.assertEqual(output.read_text(), 'previous output')
+            self.assertEqual(list(root.iterdir()), [output])
+
     def test_cycles_without_owned_leaves_do_not_build_reverse_index(self):
         from array import array
         class Book:

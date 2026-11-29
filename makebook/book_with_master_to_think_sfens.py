@@ -597,6 +597,21 @@ def write_results(output, source, roots, leaves, source_search, master, master_s
     print(f'wrote {output}: startpos={matched:,}, sfen={unmatched:,}', flush=True)
 
 
+def write_empty_results(output):
+    output.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile('w', encoding='utf-8', newline='\n', dir=output.parent,
+                                         prefix='.think-sfens-', delete=False) as stream:
+            temporary = stream.name
+        os.replace(temporary, output)
+        temporary = None
+    finally:
+        if temporary is not None:
+            os.unlink(temporary)
+    print(f'wrote {output}: startpos=0, sfen=0', flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description='Find input-book leaves and connect roots to a master book in memory.')
     parser.add_argument('master', type=Path, help='master book (.db or .ybb)')
@@ -618,6 +633,15 @@ def main():
         raise ValueError('input book has no positions')
     source_edges = build_edges(source, progress=args.progress_interval)
     roots, leaves, source_parents, source_moves, source_orientation, ordinary_roots = input_search(source, source_edges, args.progress_interval)
+    if not leaves:
+        # No output can depend on the master. Check that it can be opened,
+        # but avoid loading and indexing what may be a very large book.
+        with args.master.open('rb'):
+            pass
+        print('no input leaves; master contents and search skipped', flush=True)
+        write_empty_results(args.output)
+        print(f'elapsed: {time.monotonic() - start:.1f}s', flush=True)
+        return
     candidates, cycle_owner, cycle_next, cycle_moves = cycle_root_candidates(
         source, source_edges, roots, ordinary_roots, source_parents, args.progress_interval, leaves=leaves)
     del source_edges
