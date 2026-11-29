@@ -420,6 +420,7 @@ def extracted_archive_roots(
                 raise ValueError(f"output must not be a kifu or archive input: {protected_output}")
     archives = [archive for archive in all_archives
                 if (year_filter is None or year_filter.source_kind == "floodgate"
+                    or infer_year_from_path(archive, year_filter.source_kind) is None
                     or year_filter_passes(archive, year_filter))]
     if not archives:
         yield []

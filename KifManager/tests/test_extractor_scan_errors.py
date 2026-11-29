@@ -12,6 +12,20 @@ import kif_extractor_common as extractor
 
 
 class ExtractorScanErrorsTest(unittest.TestCase):
+    def test_year_filter_checks_tournament_directories_inside_unknown_zip(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            game = 'V2.2\nN+Alice\nN-Bob\nPI\n+\n+7776FU\n%TORYO\n'
+            with zipfile.ZipFile(root / 'games.zip', 'w') as archive:
+                archive.writestr('wcsc35/old.csa', game)
+                archive.writestr('wcsc36/current.csa', game.replace('+7776FU', '+2726FU'))
+            output = root / 'output.txt'
+            with patch.object(Path, 'cwd', return_value=root):
+                stats = extractor.run_extractor(root, output, source_kind='wcsc',
+                                                start_year=2026, end_year=2026)
+            self.assertEqual(stats.selected, 1)
+            self.assertEqual(output.read_text().splitlines(), ['startpos moves 2g2f'])
+
     def test_duplicate_7z_paths_do_not_silently_drop_a_game(self):
         try:
             import py7zr
