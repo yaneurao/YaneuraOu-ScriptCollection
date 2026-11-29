@@ -175,6 +175,10 @@ def merge_largebook(
     keep_temp: bool,
     mode: str,
 ) -> None:
+    if chunk_positions <= 0 or chunk_bytes <= 0:
+        raise ValueError("chunk_positions and chunk_bytes must be positive")
+    if max_open_runs < 2:
+        raise ValueError("max_open_runs must be at least 2")
     tmp_root = tmp_root_from_arg(tmp_dir)
     work_dir = Path(tempfile.mkdtemp(prefix="merge_largebook-", dir=tmp_root))
 

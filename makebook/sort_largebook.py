@@ -214,6 +214,8 @@ def merge_runs(runs: list[Path], dst: str, preserve_move_order: bool = False) ->
 def merge_runs_bounded(runs: list[Path], dst: str, work_dir: Path, max_open_runs: int,
                        preserve_move_order: bool = False) -> tuple[int, int]:
     """Merge in passes so the number of simultaneously open runs is bounded."""
+    if max_open_runs < 2:
+        raise ValueError("max_open_runs must be at least 2")
     pass_number = 0
     while len(runs) > max_open_runs:
         next_runs = []
@@ -242,6 +244,10 @@ def sort_largebook(
     keep_temp: bool,
     preserve_move_order: bool = False,
 ) -> None:
+    if chunk_positions <= 0 or chunk_bytes <= 0:
+        raise ValueError("chunk_positions and chunk_bytes must be positive")
+    if max_open_runs < 2:
+        raise ValueError("max_open_runs must be at least 2")
     tmp_root = tmp_root_from_arg(tmp_dir)
     work_dir = Path(tempfile.mkdtemp(prefix="sort_largebook-", dir=tmp_root))
 

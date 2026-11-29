@@ -19,6 +19,26 @@ import YaneuraOuBookLib as booklib
 
 
 class LargeBookSortTests(unittest.TestCase):
+    def test_invalid_limits_are_rejected_before_creating_work(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            work = root / 'temporary'
+            for chunk_positions, chunk_bytes, max_open_runs in ((0, 1024, 2), (1, 0, 2), (1, 1024, 1)):
+                options = dict(tmp_dir=str(work), chunk_positions=chunk_positions, chunk_bytes=chunk_bytes,
+                               max_open_runs=max_open_runs, ignore_book_ply=False, keep_temp=False)
+                with self.subTest(options=options):
+                    with self.assertRaises(ValueError):
+                        sort_largebook.sort_largebook('missing.db', str(root / 'out.db'), **options)
+                    with self.assertRaises(ValueError):
+                        merge_largebook.merge_largebook('missing1.db', 'missing2.db', str(root / 'out.db'),
+                                                       mode='', **options)
+                    self.assertFalse(work.exists())
+            for fan_in in (0, 1, -1):
+                with self.subTest(fan_in=fan_in):
+                    with self.assertRaisesRegex(ValueError, 'max_open_runs'):
+                        sort_largebook.merge_runs_bounded([root / 'a', root / 'b'], str(root / 'out.db'),
+                                                         root, fan_in)
+
     def test_multiple_merge_passes_match_in_memory_sort_with_repeated_positions(self):
         rng = random.Random(942)
         board = cshogi.Board()
