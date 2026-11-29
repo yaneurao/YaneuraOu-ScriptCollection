@@ -2,6 +2,7 @@
 
 import sys
 import argparse
+import itertools
 from pathlib import Path
 import cshogi
 
@@ -64,14 +65,18 @@ def retrieve_yanebook(yanebook_path: str, startsfens_path: str):
         sfen = None
         moves = []
 
-    first = True
     with open(yanebook_path, 'r', encoding='utf-8-sig') as source:
-        for line in source:
-            if first:
-                if YANEURAOU_BOOK_HEADER_V1 not in line:
-                    print("warning : illegal YaneuraOu Book Header")
-                first = False
-                continue
+        first_line = source.readline()
+        if not first_line:
+            raise ValueError(f"empty YaneuraOu book: {yanebook_path}")
+        if YANEURAOU_BOOK_HEADER_V1 in first_line:
+            lines = source
+        elif first_line.lstrip().startswith('sfen '):
+            print("warning : missing YaneuraOu Book Header")
+            lines = itertools.chain((first_line,), source)
+        else:
+            raise ValueError(f"invalid YaneuraOu book header: {yanebook_path}")
+        for line in lines:
             line = line.strip()
             if not line or line.startswith(('#', '//')):
                 continue

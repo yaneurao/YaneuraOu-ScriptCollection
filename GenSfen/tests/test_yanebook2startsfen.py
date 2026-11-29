@@ -12,6 +12,25 @@ from YaneShogiLib import flipped_sfen, trim_sfen_ply
 
 
 class StartSfenExtractionTests(unittest.TestCase):
+    def test_headerless_book_keeps_first_position(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source, output = Path(directory) / 'input.db', Path(directory) / 'out.txt'
+            board = cshogi.Board()
+            source.write_text(f'sfen {board.sfen()}\n7g7f none 0 1 1\n', encoding='utf-8')
+            retrieve_yanebook(str(source), str(output))
+            board.push_usi('7g7f')
+            self.assertEqual(output.read_text().strip(), board.sfen())
+
+    def test_invalid_or_empty_book_preserves_output(self):
+        for contents in ('', 'not a book\n'):
+            with self.subTest(contents=contents), tempfile.TemporaryDirectory() as directory:
+                source, output = Path(directory) / 'input.db', Path(directory) / 'out.txt'
+                source.write_text(contents, encoding='utf-8')
+                output.write_text('previous result')
+                with self.assertRaises(ValueError):
+                    retrieve_yanebook(str(source), str(output))
+                self.assertEqual(output.read_text(), 'previous result')
+
     def test_duplicate_book_blocks_contribute_all_moves(self):
         with tempfile.TemporaryDirectory() as directory:
             source, output = Path(directory) / 'input.db', Path(directory) / 'out.txt'
