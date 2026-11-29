@@ -270,7 +270,24 @@ def read_yaneuraou_db_book_blocks(
         if current_sfen == "":
             raise ValueError(f"book move before first sfen: {path}: {line}")
 
-        insert_book_move(current_moves, parse_book_move(line))
+        if "," in line:
+            parts = [part.strip() for part in line.split(",")]
+            if len(parts) < 2 or not parts[0]:
+                raise ValueError(f"invalid comma move line: {path}: {line}")
+            if parts[1].lower() == "none":
+                continue
+            try:
+                value = int(parts[1])
+                depth = int(parts[2]) if len(parts) > 2 else 0
+            except ValueError as exc:
+                raise ValueError(f"invalid comma move line: {path}: {line}") from exc
+            move = BookMove(normalize_move(parts[0]), "none", value, depth, 1)
+        else:
+            fields = line.split()
+            if len(fields) > 2 and fields[2].lower() == "none":
+                continue
+            move = parse_book_move(line)
+        insert_book_move(current_moves, move)
 
     if current_sfen != "":
         yield current_sfen, current_moves
@@ -478,14 +495,16 @@ class DbBookProbe(BookProbe):
                 if len(fields) < 2:
                     raise ValueError(f"invalid comma move line: {line}")
                 move, eval_text = fields[0].strip(), fields[1].strip()
-                if eval_text == "None":
+                if eval_text.lower() == "none":
                     continue
-                insert_book_move(moves, BookMove(normalize_move(move), "none", int(eval_text), 0, 1))
+                value = int(eval_text)
+                depth = int(fields[2].strip()) if len(fields) > 2 else 0
+                insert_book_move(moves, BookMove(normalize_move(move), "none", value, depth, 1))
             else:
                 fields = line.split()
                 if len(fields) < 3:
                     raise ValueError(f"invalid move line: {line}")
-                if fields[2] == "None":
+                if fields[2].lower() == "none":
                     continue
                 try:
                     value = int(fields[2])

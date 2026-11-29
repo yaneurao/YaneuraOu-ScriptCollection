@@ -39,6 +39,36 @@ class LargeBookSortTests(unittest.TestCase):
                     self.assertIn('book move before first sfen', result.stderr)
                     self.assertEqual(output.read_text(), 'previous\n')
 
+    def test_unscored_and_comma_moves_match_ybb_conversion(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'input.db'
+            sfen = cshogi.Board().sfen()
+            source.write_text(f'#YANEURAOU-DB2016 1.00\nsfen {sfen}\n'
+                              '7g7f none None 5 1\n2g2f,150,7\n1g1f,None\n')
+            expected = [('2g2f', 150, 7)]
+            def moves(path):
+                book = booklib.read_yaneuraou_book(str(path))
+                return [(m.move, m.value, m.depth) for m in book[sfen]]
+            self.assertEqual(moves(source), expected)
+            import convert_db_to_ybb
+            work = root / 'convert-work'
+            work.mkdir()
+            ybb = root / 'converted.ybb'
+            convert_db_to_ybb.convert_db_to_ybb(source, ybb, work, 10, 1024, 2, True)
+            self.assertEqual(moves(ybb), expected)
+            with booklib.open_book_probe(source) as probe:
+                self.assertEqual([(m.move, m.value, m.depth) for m in probe.probe(sfen)], expected)
+            for script in ('sort.py', 'sort_largebook.py'):
+                with self.subTest(script=script):
+                    output = root / f'{script}.db'
+                    extra = ['--tmp-dir', str(root)] if script == 'sort_largebook.py' else []
+                    result = subprocess.run([sys.executable, str(ROOT / 'makebook' / script),
+                                             str(source), str(output), *extra],
+                                            capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(moves(output), expected)
+
     def test_equal_moves_keep_first_seen_order_across_merge_passes(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
