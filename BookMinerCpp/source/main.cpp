@@ -2555,6 +2555,21 @@ std::size_t merge_black_white_think_sfens(const std::filesystem::path& black_pat
     return count;
 }
 
+struct PetaStagedFiles {
+    std::vector<fs::path> paths;
+    fs::path reserve(const fs::path& destination) {
+        auto path = bookminer::temp_book_path(destination);
+        paths.push_back(path);
+        return path;
+    }
+    ~PetaStagedFiles() {
+        for (const auto& path : paths) {
+            std::error_code ec;
+            fs::remove(path, ec);
+        }
+    }
+};
+
 std::string peta_next(
     const bookminer::BookStore* source_book,
     const bookminer::BookStore& peta_book,
@@ -2583,20 +2598,7 @@ std::string peta_next(
 
     const auto roots = load_peta_next_root_positions(start_sfens_path, cancelled);
     check_peta_next_cancel(cancelled);
-    struct StagedFiles {
-        std::vector<fs::path> paths;
-        fs::path reserve(const fs::path& destination) {
-            auto path = bookminer::temp_book_path(destination);
-            paths.push_back(path);
-            return path;
-        }
-        ~StagedFiles() {
-            for (const auto& path : paths) {
-                std::error_code ec;
-                fs::remove(path, ec);
-            }
-        }
-    } staged;
+    PetaStagedFiles staged;
     const fs::path black_path = fs::path(BookDir) / "think_sfens-black.txt";
     const fs::path white_path = fs::path(BookDir) / "think_sfens-white.txt";
     const fs::path output_path = fs::path(BookDir) / ThinkSfensName;
@@ -2839,22 +2841,30 @@ std::string peta_rejoin(
 
     PetaRejoinStats stats;
     const auto roots = load_peta_next_root_positions(start_sfens_path);
-    const auto black = peta_rejoin_for_turn(peta_book, 1, peta_eval_diff, max_step, max_book_ply, start_sfens_path, eval_drop, stats, &roots, eval_limit);
     const fs::path black_path = fs::path(BookDir) / "think_sfens-black.txt";
+    const fs::path white_path = fs::path(BookDir) / "think_sfens-white.txt";
+    const fs::path output_path = fs::path(BookDir) / ThinkSfensName;
+    fs::create_directories(output_path.parent_path());
+    PetaStagedFiles staged;
+    const auto staged_black = staged.reserve(black_path);
+    const auto staged_white = staged.reserve(white_path);
+    const auto staged_output = staged.reserve(output_path);
+    const auto black = peta_rejoin_for_turn(peta_book, 1, peta_eval_diff, max_step, max_book_ply, start_sfens_path, eval_drop, stats, &roots, eval_limit);
     log_line("write book path = " + black_path.string() + ", len(think_sfens) = " + std::to_string(black.size()) + ".");
     write_position_command_entries_file(
-        black_path,
+        staged_black,
         make_position_command_entries(black, book_extend_ply, eval_limit, max_book_ply));
 
     const auto white = peta_rejoin_for_turn(peta_book, 0, peta_eval_diff, max_step, max_book_ply, start_sfens_path, eval_drop, stats, &roots, eval_limit);
-    const fs::path white_path = fs::path(BookDir) / "think_sfens-white.txt";
     log_line("write book path = " + white_path.string() + ", len(think_sfens) = " + std::to_string(white.size()) + ".");
     write_position_command_entries_file(
-        white_path,
+        staged_white,
         make_position_command_entries(white, book_extend_ply, eval_limit, max_book_ply));
 
-    const fs::path output_path = fs::path(BookDir) / ThinkSfensName;
-    const std::size_t count = merge_black_white_think_sfens(black_path, white_path, output_path);
+    const std::size_t count = merge_black_white_think_sfens(staged_black, staged_white, staged_output);
+    bookminer::replace_book_file(staged_black, black_path);
+    bookminer::replace_book_file(staged_white, white_path);
+    bookminer::replace_book_file(staged_output, output_path);
 
     log_line("peta_rejoin done.");
     return "[PetaRejoinDone] path=" + output_path.string()

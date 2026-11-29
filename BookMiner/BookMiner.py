@@ -3805,6 +3805,15 @@ def peta_rejoin(
     eval_limit:int|None = None,
     eval_drop:int|None = None,
 ):
+    with tempfile.TemporaryDirectory(prefix='.peta-rejoin-', dir=BOOK_DIR) as staging_dir:
+        return _peta_rejoin_staged(peta_eval_diff, max_step, max_book_ply, start_sfens_path,
+                                   book_extend_ply, eval_limit, eval_drop, staging_dir)
+
+
+def _peta_rejoin_staged(
+    peta_eval_diff:int, max_step:int, max_book_ply:int, start_sfens_path:str,
+    book_extend_ply:int|None, eval_limit:int|None, eval_drop:int|None, staging_dir:str,
+):
     """
     peta_bookをrootから辿り、peta_book外へ抜けたleaf局面Xを見つける。
     Xから合法手を1手進めてpeta_bookへ再合流できる場合、Xをthink_sfens.txtに書き出す。
@@ -3930,14 +3939,17 @@ def peta_rejoin(
             current_positions = next_positions
             step += 1
 
-        path = os.path.join(BOOK_DIR, f"think_sfens-{turn_str}.txt")
-        print(f"write book path = {path}, len(think_sfens) = {len(think_sfens)}.")
+        path = os.path.join(staging_dir, f"think_sfens-{turn_str}.txt")
+        print(f"write book path = {os.path.join(BOOK_DIR, f'think_sfens-{turn_str}.txt')}, len(think_sfens) = {len(think_sfens)}.")
         write_position_command_entries(path, think_sfens)
 
-    bw_path = os.path.join(BOOK_DIR, f"think_sfens.txt")
-    b_path  = os.path.join(BOOK_DIR, f"think_sfens-black.txt")
-    w_path  = os.path.join(BOOK_DIR, f"think_sfens-white.txt")
+    bw_path = os.path.join(staging_dir, "think_sfens.txt")
+    b_path  = os.path.join(staging_dir, "think_sfens-black.txt")
+    w_path  = os.path.join(staging_dir, "think_sfens-white.txt")
     bw_count = merge_position_command_files(b_path, w_path, bw_path)
+    for staged in (b_path, w_path, bw_path):
+        os.replace(staged, os.path.join(BOOK_DIR, os.path.basename(staged)))
+    bw_path = os.path.join(BOOK_DIR, "think_sfens.txt")
 
     print("peta_rejoin done.")
     print(

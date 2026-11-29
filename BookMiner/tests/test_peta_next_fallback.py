@@ -700,6 +700,33 @@ class PetaNextFallbackTest(unittest.TestCase):
                 self.assertEqual(path.read_text(), 'old ' + name + '\n')
             self.assertFalse(list(root.glob('.peta-next-*')))
 
+    def test_rejoin_failure_preserves_all_previous_outputs(self):
+        for failing_stage in ('white', 'merge'):
+            with self.subTest(failing_stage=failing_stage), tempfile.TemporaryDirectory() as directory, \
+                 patch.object(miner, 'peta_book', miner.Book()), patch.object(miner, 'BOOK_DIR', directory):
+                root = Path(directory)
+                roots = root / 'roots.txt'
+                roots.write_text('startpos\n')
+                outputs = {name: root / name for name in
+                           ('think_sfens-black.txt', 'think_sfens-white.txt', 'think_sfens.txt')}
+                for name, path in outputs.items():
+                    path.write_text('old ' + name + '\n')
+                original_write = miner.write_position_command_entries
+
+                def write(path, *args, **kwargs):
+                    if failing_stage == 'white' and Path(path).name == 'think_sfens-white.txt':
+                        raise OSError('write failed')
+                    return original_write(path, *args, **kwargs)
+
+                merge = (patch.object(miner, 'merge_position_command_files', side_effect=OSError('write failed'))
+                         if failing_stage == 'merge' else nullcontext())
+                with patch.object(miner, 'write_position_command_entries', side_effect=write), merge:
+                    with self.assertRaisesRegex(OSError, 'write failed'):
+                        miner.peta_rejoin(0, 10, 200, str(roots))
+                for name, path in outputs.items():
+                    self.assertEqual(path.read_text(), 'old ' + name + '\n')
+                self.assertFalse(list(root.glob('.peta-rejoin-*')))
+
     def test_fallback_does_not_hide_unscored_frontier(self):
         peta, normal = miner.Book(), miner.Book()
         board = miner.cshogi.Board()
