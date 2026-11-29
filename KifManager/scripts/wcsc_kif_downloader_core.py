@@ -901,7 +901,17 @@ def import_lhafile_module():
 
 def list_lha_members(archive_path: Path, *, allow_unsupported: bool = False) -> list[LhaMember]:
     lhafile = import_lhafile_module()
-    archive = lhafile.LhaFile(io.BytesIO(archive_path.read_bytes()))
+    class MetadataLhaFile(lhafile.LhaFile):
+        # LhaFile's normal constructor rejects unsupported compression before
+        # exposing any headers. Listing headers does not decompress data.
+        def _GetContents(self, callback=None, args=None):
+            info = self._RealGetContent()
+            while info is not None:
+                self.filelist.append(info)
+                self.NameToInfo[info.filename] = info
+                info = self._RealGetContent()
+
+    archive = MetadataLhaFile(io.BytesIO(archive_path.read_bytes()))
     supported = set(lhafile.Lhafile.SUPPORTED_COMPRESS_TYPE)
     entries = [info for info in archive.infolist()
                if not info.filename.endswith(("/", "\\")) and info.compress_type != b"-lhd-"]

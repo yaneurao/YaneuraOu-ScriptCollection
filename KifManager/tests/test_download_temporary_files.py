@@ -1,5 +1,6 @@
 import io
 import os
+import struct
 from pathlib import Path
 import sys
 import tempfile
@@ -16,6 +17,29 @@ import shogidb2_kif_downloader as shogidb2
 
 
 class DownloadTemporaryTests(unittest.TestCase):
+    def test_real_lhafile_lists_unsupported_compression_for_external_validation(self):
+        try:
+            import lhafile  # noqa: F401
+        except ImportError:
+            self.skipTest('lhafile unavailable')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            name, data = b'game.csa', b'abcd'
+            header = struct.pack('<BB5sII4sBBB', 22 + len(name), 0, b'-lh4-',
+                                 len(data), len(data), bytes(4), 0, 0, len(name))
+            header += name + struct.pack('<H', 0)
+            header = header[:1] + bytes([sum(header[2:]) % 256]) + header[2:]
+            archive = root / 'game.lzh'
+            archive.write_bytes(header + data + b'\0')
+            with self.assertRaises(wcsc.UnsupportedLhaCompressionError):
+                wcsc.list_lha_members(archive)
+            expected = [wcsc.LhaMember('game.csa', 'game.csa', 4)]
+            self.assertEqual(wcsc.list_lha_members(archive, allow_unsupported=True), expected)
+            with patch.object(wcsc, 'extract_lha_archive_with_external', return_value=(1, 1, 0)) as external:
+                wcsc.extract_lha_archive(archive_path=archive, output_dir=root, work_dir=root,
+                                         overwrite=False, log=None)
+            self.assertEqual(external.call_args.kwargs['expected_members'], expected)
+
     @unittest.skipIf(os.name == 'nt', 'Windows cannot create filenames containing ? or *')
     def test_external_lha_sanitizes_names_and_detects_collisions(self):
         for collision in (False, True):
@@ -143,9 +167,10 @@ class DownloadTemporaryTests(unittest.TestCase):
             existing.write_bytes(b'old')
             entries = [SimpleNamespace(filename='game.csa', compress_type=b'-lh5-', file_size=3),
                        SimpleNamespace(filename='other.csa', compress_type=b'-lh4-', file_size=3)]
-            fake_archive = SimpleNamespace(infolist=lambda: entries,
-                                           namelist=lambda: ['game.csa'])
-            fake_lha = SimpleNamespace(LhaFile=lambda stream: fake_archive,
+            class FakeLhaFile:
+                def __init__(self, stream): pass
+                def infolist(self): return entries
+            fake_lha = SimpleNamespace(LhaFile=FakeLhaFile,
                                        Lhafile=SimpleNamespace(SUPPORTED_COMPRESS_TYPE=(b'-lh5-', b'-lhd-')))
             with patch.object(wcsc, 'import_lhafile_module', return_value=fake_lha), \
                  patch.object(wcsc, 'read_lha_member') as read, \
