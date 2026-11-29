@@ -6,6 +6,19 @@ import re
 _MOVE = re.compile(r"^[+-][0-9]{4}[A-Z]{2}")
 
 
+def iter_csa_statements(lines):
+    """Expand CSA comma-separated statements, keeping comment text intact."""
+    for line in lines:
+        comma = b"," if isinstance(line, bytes) else ","
+        comment = b"'" if isinstance(line, bytes) else "'"
+        parts = line.split(comma)
+        for index, part in enumerate(parts):
+            if part.lstrip().startswith(comment):
+                yield comma.join(parts[index:])
+                break
+            yield part
+
+
 def remove_pre_move_eval_comments(text: str) -> str:
     """Keep the original for analysis; only sanitize the copy passed to cshogi."""
     has_move = False

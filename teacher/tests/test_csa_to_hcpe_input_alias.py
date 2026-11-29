@@ -14,6 +14,28 @@ sys.path.insert(0, str(SCRIPT.parent))
 
 
 class CsaInputAliasTests(unittest.TestCase):
+    def test_multistatement_games_keep_moves_results_and_rating_sections(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'games.csa', root / 'out.hcpe'
+            source.write_text("V2.2,N+Black,N-White\n'black_rate: 4000\n'white_rate: 4100\n"
+                              "PI,+,+7776FU,T1,-3334FU,T1,%TORYO,/\n"
+                              "V2.2,N+Other,N-White\n'black_rate: 1000\n'white_rate: 1000\n"
+                              "PI,+,+2726FU,T1,-8384FU,T1,%TORYO\n")
+            result = subprocess.run([sys.executable, str(SCRIPT), str(source), str(output),
+                                     '--filter-rating', '3800', '--filter-moves', '0'],
+                                    capture_output=True, text=True, timeout=20)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('games 2', result.stdout)
+            self.assertIn('output_games 1', result.stdout)
+            self.assertEqual(output.stat().st_size, 2 * 38)
+            sys.path.insert(0, str(SCRIPT.parents[1] / 'CommonLib'))
+            import cshogi
+            import numpy as np
+            from TeacherFormatLib import HCPE
+            records = np.fromfile(output, dtype=HCPE)
+            self.assertEqual(records['gameResult'].tolist(), [cshogi.WHITE_WIN, cshogi.WHITE_WIN])
+
     def test_initial_eval_comment_does_not_crash_converter(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

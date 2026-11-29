@@ -30,7 +30,7 @@ COMMON_LIB_DIR = Path(__file__).resolve().parents[1] / "CommonLib"
 sys.path.insert(0, str(COMMON_LIB_DIR))
 
 from TeacherFormatLib import HCPE  # noqa: E402
-from CsaSafety import remove_pre_move_eval_comments  # noqa: E402
+from CsaSafety import iter_csa_statements, remove_pre_move_eval_comments  # noqa: E402
 
 
 CSA_BLACK_RATE_RE = re.compile(r"^'black_rate\s*:\s*(.+)$", re.IGNORECASE)
@@ -75,7 +75,7 @@ def read_header_ratings(path: Path) -> list[tuple[float | None, float | None]]:
     in_moves = False
 
     with path.open("rb") as f:
-        for raw_line in f:
+        for raw_line in iter_csa_statements(f):
             line = raw_line.decode("utf-8", errors="ignore").strip()
             if line == "/":
                 results.append((black_rating, white_rating))
@@ -144,7 +144,8 @@ def parse_csa_games(path: Path) -> list[object]:
     else:
         text = path.read_text(encoding="utf-8", errors="replace")
 
-    return CSA.Parser.parse_str(remove_pre_move_eval_comments(text))
+    normalized = "\n".join(iter_csa_statements(text.splitlines())) + "\n"
+    return CSA.Parser.parse_str(remove_pre_move_eval_comments(normalized))
 
 
 def duplicate_key(kif: object) -> str:
