@@ -135,7 +135,10 @@ def copy_item(item: OutputItem, method: str) -> None:
             shutil.copy2(item.input_file, temporary)
         elif method == "hardlink":
             temporary.unlink()
-            os.link(item.input_file, temporary)
+            # On some platforms os.link() links the symlink itself even when
+            # follow_symlinks defaults to True. Resolve it so relative symlinks
+            # do not become broken when the output is moved to another folder.
+            os.link(item.input_file.resolve(strict=True), temporary)
         else:
             raise ValueError(f"unknown copy method: {method}")
         os.replace(temporary, item.output_file)

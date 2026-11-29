@@ -13,6 +13,26 @@ import interleave_teacher_files as interleave
 
 
 class InterleaveInputAliasTests(unittest.TestCase):
+    def test_hardlink_from_relative_symlink_points_to_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'source', root / 'output'
+            source.mkdir()
+            target = source / 'teacher.dat'
+            target.write_bytes(b'teacher data')
+            try:
+                (source / 'linked.hcpe3').symlink_to(target.name)
+            except OSError as exc:
+                self.skipTest(f'symlinks unavailable: {exc}')
+            result = subprocess.run([sys.executable, str(SCRIPT), '-s', str(source),
+                                     '-o', str(output), '--method', 'hardlink'],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            produced = output / '0001-linked.hcpe3'
+            self.assertFalse(produced.is_symlink())
+            self.assertTrue(os.path.samefile(produced, target))
+            self.assertEqual(produced.read_bytes(), b'teacher data')
+
     def test_output_directory_collision_preserves_existing_first_output(self):
         for collision in ('second', 'manifest'):
             with self.subTest(collision=collision), tempfile.TemporaryDirectory() as directory:
