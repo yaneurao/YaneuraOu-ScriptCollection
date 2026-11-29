@@ -391,7 +391,7 @@ int Search::YaneuraOuWorker::reduction(bool i, Depth d, int mn) const {
 
 #context Search_lmr_divisor
 
-    return 3000@base{16,6000} + 7 * (d - 8) * (d - 8);
+    return 2989@base{16,6000} + 6 * (d - 9) * (d - 8);
 
 #context Search_LMR_eval_margin
 
