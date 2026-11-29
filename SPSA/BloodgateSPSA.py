@@ -157,6 +157,12 @@ def node_multiplier_sort_key(value:str)->float:
 def scaled_nodes(nodes:int, node_multiplier:float)->int:
     return max(1, int(nodes * node_multiplier + 0.5))
 
+def parse_control_value(value:str)->float:
+    result = float(value)
+    if not math.isfinite(result) or result < 0:
+        raise ValueError("値は 0 以上の有限数で指定してください")
+    return result
+
 def scheduled_node_multiplier(node_multipliers:list[float], offset:int, pair_index:int)->float:
     if not node_multipliers:
         raise ValueError("node_multipliers must not be empty.")
@@ -805,13 +811,13 @@ def user_input():
             elif i == 'm':
                 if len(inp) >= 2:
                     lastMOBILITY = MOBILITY
-                    MOBILITY = float(inp[1])
+                    MOBILITY = parse_control_value(inp[1])
                     print_log(f"Param Mobility = {lastMOBILITY} -> {MOBILITY}")
 
             elif i == 's':
                 if len(inp) >= 2:
                     lastSCALE = SCALE
-                    SCALE = float(inp[1])
+                    SCALE = parse_control_value(inp[1])
                     print_log(f"Step Scale     = {lastSCALE} -> {SCALE}")
 
             elif i == 'r':

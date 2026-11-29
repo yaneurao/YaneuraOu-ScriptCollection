@@ -12,6 +12,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import BloodgateSPSA as spsa
 from ParamLib import Entry
 class SpsaGameTests(unittest.TestCase):
+    def test_invalid_control_values_do_not_change_running_settings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / 'settings.json5'
+            config.write_text('{}', encoding='utf-8')
+            with patch.object(spsa, 'SETTING_PATH', str(config)), \
+                 patch.object(spsa, 'SharedState'), patch.object(spsa, 'GameMatcher'), \
+                 patch.object(spsa, 'enable_print_log'), patch.object(spsa, 'print_log'), \
+                 patch.object(spsa, 'MOBILITY', 1.0), patch.object(spsa, 'SCALE', 1.0), \
+                 patch('builtins.input', side_effect=['m nan', 's inf', 'm -1', 's -1', '!']):
+                spsa.user_input()
+                self.assertEqual(spsa.MOBILITY, 1.0)
+                self.assertEqual(spsa.SCALE, 1.0)
+        self.assertEqual(spsa.parse_control_value('0'), 0.0)
+        self.assertEqual(spsa.parse_control_value('2.5'), 2.5)
+
     def test_close_node_multipliers_have_separate_result_buckets(self):
         manager = spsa.WinManager()
         manager.update(0, 'engine', 1.234567)
