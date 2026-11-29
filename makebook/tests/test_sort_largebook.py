@@ -1,4 +1,7 @@
 import subprocess
+import contextlib
+import io
+import random
 import sys
 import tempfile
 import unittest
@@ -16,6 +19,33 @@ import YaneuraOuBookLib as booklib
 
 
 class LargeBookSortTests(unittest.TestCase):
+    def test_multiple_merge_passes_match_in_memory_sort_with_repeated_positions(self):
+        rng = random.Random(942)
+        board = cshogi.Board()
+        positions = []
+        for move in ('7g7f', '3c3d', '2g2f', '8c8d', '2f2e'):
+            positions.append((board.sfen().rsplit(' ', 1)[0],
+                              [cshogi.move_to_usi(m) for m in board.legal_moves][:5]))
+            board.push_usi(move)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, small, large = root / 'input.db', root / 'small.db', root / 'large.db'
+            for case in range(20):
+                lines = ['#YANEURAOU-DB2016 1.00']
+                for _ in range(15):
+                    base, moves = rng.choice(positions)
+                    lines.append(f'sfen {base} {rng.choice([1, 3, 5])}')
+                    for _ in range(rng.randrange(4)):
+                        lines.append(f'{rng.choice(moves)} none {rng.randrange(-20, 21)} '
+                                     f'{rng.randrange(10)} {rng.randrange(1, 8)}')
+                source.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+                with contextlib.redirect_stdout(io.StringIO()):
+                    booklib.write_yaneuraou_book(booklib.read_yaneuraou_book(str(source)), str(small))
+                    sort_largebook.sort_largebook(str(source), str(large), tmp_dir=directory,
+                        chunk_positions=2, chunk_bytes=1000, max_open_runs=2,
+                        ignore_book_ply=False, keep_temp=False)
+                self.assertEqual(small.read_bytes(), large.read_bytes(), f'case {case}')
+
     def test_small_book_writer_keeps_previous_output_on_failure(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
