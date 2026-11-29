@@ -1,6 +1,7 @@
 import contextlib
 import io
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -17,6 +18,39 @@ from YaneuraOuBookLib import read_yaneuraou_book, trim_number
 
 
 class AperyBookTests(unittest.TestCase):
+    def test_unregistered_position_depth_controls_discovery(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'input.bin'
+            board = cshogi.Board()
+            board.push_usi('7g7f')
+            np.array([(board.book_key(), usi_to_apery_move16('3c3d'), 1, 10)],
+                     dtype=cshogi.BookEntry).tofile(source)
+            for depth in (0, 1):
+                output = root / f'output-{depth}.db'
+                with contextlib.redirect_stdout(io.StringIO()):
+                    convert_from_apery(str(source), str(output), depth)
+                book = read_yaneuraou_book(str(output))
+                if depth == 0:
+                    self.assertEqual(book, {})
+                else:
+                    self.assertEqual(book[board.sfen()][0].move, '3c3d')
+
+    def test_negative_unregistered_depth_is_rejected_before_writing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'input.bin', root / 'output.db'
+            source.write_bytes(b'')
+            output.write_bytes(b'previous')
+            with self.assertRaisesRegex(ValueError, 'nonnegative'):
+                convert_from_apery(str(source), str(output), -1)
+            result = subprocess.run([sys.executable, str(Path(__file__).resolve().parents[1] / 'convert_from_apery.py'),
+                                     str(source), str(output), '--unreg-depth', '-1'],
+                                    capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('--unreg-depth must be nonnegative', result.stderr)
+            self.assertEqual(output.read_bytes(), b'previous')
+
     def test_ponder_follows_transpositions_and_cycles(self):
         cases = (
             ([['1g1f', '5a5b', '5i5h', '3c3d', '5h5i', '5b5a', '2g2f', '7c7d', '9g9f'],

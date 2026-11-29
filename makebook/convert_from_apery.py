@@ -114,6 +114,8 @@ def is_legal_move16(board: cshogi.Board, move16: int) -> bool:
 
 
 def convert_from_apery(src: str, dst: str, unreg_depth: int) -> None:
+    if unreg_depth < 0:
+        raise ValueError("unreg_depth must be nonnegative")
     source, destination = Path(src), Path(dst)
     if source.resolve() == destination.resolve() or (
         source.exists() and destination.exists() and os.path.samefile(source, destination)
@@ -237,6 +239,8 @@ def main() -> None:
         help="depth to search below unregistered positions, matching YaneuraOu default",
     )
     args = parser.parse_args()
+    if args.unreg_depth < 0:
+        parser.error("--unreg-depth must be nonnegative")
 
     convert_from_apery(args.src, args.dst, args.unreg_depth)
 
