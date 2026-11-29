@@ -2559,7 +2559,7 @@ def parse_book_move_line(line:str, normalize_eval:bool = True)->MoveInfo:
         parts = line.split()
         move = parts[0]
         eval_str = parts[2]
-        depth = int(parts[3]) if len(parts) >= 4 else 0
+        depth = int(parts[3]) if len(parts) >= 4 and eval_str.lower() != 'none' else 0
 
     if eval_str.lower() == 'none':
         eval = None

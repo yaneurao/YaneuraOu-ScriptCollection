@@ -300,7 +300,8 @@ class BookLoadingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'comma.db'
             path.write_text(f'#YANEURAOU-DB2016 1.00\nsfen {bookminer.SFEN_START_PLY1}\n'
-                            '7g7f, 100, 9\n2g2f,-5\n1g1f, None, 2\n')
+                            '7g7f, 100, 9\n2g2f,-5\n1g1f, None, 2\n'
+                            '6g6f, none, ignored\n9g9f none NONE ignored\n')
             for reader in (bookminer.read_bookminer_backup, bookminer.read_yaneuraou_book):
                 with self.subTest(reader=reader.__name__):
                     book = bookminer.Book()

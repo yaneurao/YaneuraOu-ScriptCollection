@@ -153,7 +153,8 @@ int main(int argc, char** argv)
     {
         const auto input = dir / "comma.db";
         { std::ofstream out(input); out << "#YANEURAOU-DB2016 1.00\nsfen " << bookminer::StartSfenPly1
-            << "\n7g7f, 100, 9\n2g2f,-5\n1g1f, None, 2\n"; }
+            << "\n7g7f, 100, 9\n2g2f,-5\n1g1f, None, 2\n"
+            << "6g6f, none, ignored\n9g9f none NONE ignored\n"; }
         bookminer::BookStore book;
         book.load_yaneuraou_book(input, false, nullptr, nullptr);
         const auto loaded = book.find_position_copy(bookminer::StartSfenPly1);

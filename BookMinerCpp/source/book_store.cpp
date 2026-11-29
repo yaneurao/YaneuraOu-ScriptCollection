@@ -142,6 +142,15 @@ struct ParsedMoveLine {
     std::uint16_t depth = 0;
 };
 
+bool is_unscored_eval(const std::string& text)
+{
+    return text.size() == 4
+        && (text[0] == 'n' || text[0] == 'N')
+        && (text[1] == 'o' || text[1] == 'O')
+        && (text[2] == 'n' || text[2] == 'N')
+        && (text[3] == 'e' || text[3] == 'E');
+}
+
 ParsedMoveLine parse_book_move_line(const std::string& line, bool normalize_eval)
 {
     ParsedMoveLine parsed;
@@ -157,7 +166,7 @@ ParsedMoveLine parse_book_move_line(const std::string& line, bool normalize_eval
             normalize_db_line(part);
         move_text = parts[0];
         eval_text = parts[1];
-        if (parts.size() >= 3 && eval_text != "None")
+        if (parts.size() >= 3 && !is_unscored_eval(eval_text))
         {
             int depth = 0;
             if (!parse_int(parts[2], depth))
@@ -173,7 +182,7 @@ ParsedMoveLine parse_book_move_line(const std::string& line, bool normalize_eval
             throw std::runtime_error("invalid move line: " + line);
         move_text = parts[0];
         eval_text = parts[2];
-        if (parts.size() >= 4)
+        if (parts.size() >= 4 && !is_unscored_eval(eval_text))
         {
             int depth = 0;
             if (!parse_int(parts[3], depth))
@@ -187,7 +196,7 @@ ParsedMoveLine parse_book_move_line(const std::string& line, bool normalize_eval
     if (parsed.move16 == MoveNone && move_text != "none" && move_text != "None")
         throw std::runtime_error("invalid book move: " + move_text);
 
-    if (eval_text == "None")
+    if (is_unscored_eval(eval_text))
         return parsed;
 
     int eval = 0;
