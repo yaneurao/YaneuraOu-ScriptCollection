@@ -1357,23 +1357,22 @@ SearchLease BookStore::try_begin_search(const std::string& sfen, const std::stri
     lease.sfen = sfen;
     lease.flipped_sfen = flipped_sfen;
 
+    const auto has_board_move = [](const PositionInfo* position) {
+        return position && std::any_of(position->moves.begin(), position->moves.end(),
+            [](const auto& move) { return is_board_move(move.move16); });
+    };
     const auto* position = find_position_locked(key);
-    if (position && !position->moves.empty())
+    const auto* flipped_position = has_board_move(position) ? nullptr : find_position_locked(flipped_key);
+    if (has_board_move(flipped_position)
+        || (!position && flipped_position)
+        || (position && position->moves.empty() && flipped_position && !flipped_position->moves.empty()))
     {
+        lease.sfen = flipped_sfen;
+        lease.flipped_sfen = sfen;
+        lease.position = *flipped_position;
+    }
+    else if (position)
         lease.position = *position;
-    }
-    else
-    {
-        const auto* flipped_position = find_position_locked(flipped_key);
-        if (flipped_position && (!flipped_position->moves.empty() || !position))
-        {
-            lease.sfen = flipped_sfen;
-            lease.flipped_sfen = sfen;
-            lease.position = *flipped_position;
-        }
-        else if (position)
-            lease.position = *position;
-    }
 
     searching_.insert(key);
     searching_.insert(flipped_key);

@@ -834,6 +834,29 @@ int main(int argc, char** argv)
             throw std::runtime_error("eval_limit ignored flipped explored child behind empty entry");
     }
     {
+        auto board = bookminer::SfenPosition::from_sfen(bookminer::StartSfenPly1);
+        board.push_usi("7g7f");
+        const auto sfen = board.sfen();
+        const auto flipped = bookminer::flipped_sfen(sfen);
+        bookminer::UsiEngine unused_engine(0, bookminer::EngineConfig{}, ".");
+        for (const auto* special : {"none", "null", "resign", "win"})
+        {
+            bookminer::BookStore book;
+            book.merge_position(sfen, 2, {{bookminer::move16_from_usi(special), 500, 0}});
+            book.merge_position(flipped, 5,
+                {{bookminer::flipped_move16(bookminer::move16_from_usi("3c3d")), 0, 0}});
+            const auto hit = find_considered_book_position_with_flip(book, sfen);
+            if (!hit.position || !hit.flipped)
+                throw std::runtime_error("special-only position hid flipped mining position");
+            int last_ply = -100;
+            std::unordered_set<bookminer::PackedSfen, bookminer::PackedSfenHash> visited;
+            const auto thought = think_sfen_once(book, unused_engine, sfen, 2, last_ply, 200, visited);
+            if (thought.status != ThinkOnceStatus::Position || thought.sfen != flipped || thought.searched
+                || thought.position.ply != 2)
+                throw std::runtime_error("search lease did not use flipped board move");
+        }
+    }
+    {
         bookminer::BookStore book;
         for (const auto* special : {"none", "null", "resign", "win"})
         {

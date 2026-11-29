@@ -277,25 +277,21 @@ struct BookPositionLookup {
     bool flipped = false;
 };
 
-BookPositionLookup find_book_position_with_flip(const bookminer::BookStore& book, const std::string& sfen)
-{
-    const auto key = bookminer::PackedSfen::from_sfen(sfen);
-    if (auto position = book.find_position_copy(key))
-        return {std::move(position), false};
-
-    if (auto position = book.find_position_copy(key.flipped()))
-        return {std::move(position), true};
-
-    return {};
-}
-
 BookPositionLookup find_considered_book_position_with_flip(const bookminer::BookStore& book, const std::string& sfen)
 {
     const auto key = bookminer::PackedSfen::from_sfen(sfen);
+    const auto has_board_move = [](const std::optional<bookminer::PositionInfo>& position) {
+        return position && std::any_of(position->moves.begin(), position->moves.end(),
+            [](const auto& move) { return bookminer::is_board_move(move.move16); });
+    };
     auto direct = book.find_position_copy(key);
-    if (has_considered(direct))
+    if (has_board_move(direct))
         return {std::move(direct), false};
     auto flipped = book.find_position_copy(key.flipped());
+    if (has_board_move(flipped))
+        return {std::move(flipped), true};
+    if (has_considered(direct))
+        return {std::move(direct), false};
     if (has_considered(flipped))
         return {std::move(flipped), true};
     if (direct)
@@ -835,7 +831,7 @@ TaskResult process_position_command(
         if (ply >= max_book_ply || !path_visited.insert(current_key).second)
             return TaskResult::Done;
 
-        auto current_lookup = find_book_position_with_flip(book, current_sfen);
+        auto current_lookup = find_considered_book_position_with_flip(book, current_sfen);
         if (has_considered(current_lookup.position))
         {
             const auto current_ply = static_cast<std::uint16_t>(std::clamp(ply, 0, 65535));

@@ -424,6 +424,31 @@ class EngineProtocolTests(unittest.TestCase):
         book.body[miner.trim_sfen(board.sfen())] = miner.PositionInfo([miner.MoveInfo('3c3d', 0)], 2)
         self.assertEqual(manager.get_thinking_candidate_moves(position, 400, None, book, miner.SFEN_START_PLY1), ['7g7f'])
 
+    def test_mining_uses_flipped_board_moves_behind_special_only_position(self):
+        manager = object.__new__(miner.EngineManager)
+        manager.book_miner_settings = miner.BookMinerSettings()
+        manager.global_settings = SimpleNamespace(from_gui=False)
+        board = miner.cshogi.Board()
+        board.push_usi('7g7f')
+        sfen = miner.trim_sfen(board.sfen())
+        flipped = miner.flipped_sfen(sfen)
+        engine = Mock()
+        for special in ('none', 'null', 'resign', 'win'):
+            with self.subTest(move=special):
+                book = miner.Book()
+                book.body[sfen] = miner.PositionInfo([miner.MoveInfo(special, 500)], 2)
+                book.body[flipped] = miner.PositionInfo([
+                    miner.MoveInfo(miner.flipped_move('3c3d'), 0)], 5)
+                position, used_sfen, _, status, searched = manager.think_sfen_once(
+                    book, engine, sfen, 2, -100, set(), 200)
+                self.assertEqual(used_sfen, flipped)
+                self.assertEqual(status, miner.TASK_RESULT_DONE)
+                self.assertFalse(searched)
+                self.assertEqual(position.moveinfos[0].move, miner.flipped_move('3c3d'))
+                self.assertEqual(position.ply, 2)
+                self.assertIs(manager.get_book_position_info(book, sfen)[0], position)
+        engine.go.assert_not_called()
+
     def test_mining_candidates_ignore_special_moves_before_ranking(self):
         manager = object.__new__(miner.EngineManager)
         book = miner.Book()

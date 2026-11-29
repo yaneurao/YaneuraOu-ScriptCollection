@@ -3684,9 +3684,17 @@ def find_peta_position_with_flip(book:Book, sfen:Sfen)->tuple[PositionInfo|None,
 def find_considered_book_position_with_flip(book:Book, sfen:Sfen)->tuple[PositionInfo|None, bool]:
     """探索済みの直向き・反転局面を優先する。呼び出し側で必要に応じてlockする。"""
     direct = book.body.get(sfen)
-    if direct is not None and has_considered(direct):
+    def has_board_move(position:PositionInfo|None)->bool:
+        return position is not None and any(
+            move.move not in OPPONENT_NON_BOARD_MOVES and isinstance(move.eval, int)
+            for move in position.moveinfos)
+    if has_board_move(direct):
         return direct, False
     flipped = book.body.get(flipped_sfen(sfen))
+    if has_board_move(flipped):
+        return flipped, True
+    if direct is not None and has_considered(direct):
+        return direct, False
     if flipped is not None and has_considered(flipped):
         return flipped, True
     return (direct, False) if direct is not None else (flipped, flipped is not None)
