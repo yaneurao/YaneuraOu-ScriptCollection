@@ -16,6 +16,32 @@ int main(int argc, char** argv)
     if (argc != 2) return 2;
     const std::filesystem::path dir(argv[1]);
     std::filesystem::create_directories(dir);
+    {
+        bookminer::BookStore book;
+        const auto legal = bookminer::SfenPosition::from_sfen(bookminer::StartSfenPly1).legal_moves();
+        std::vector<bookminer::MoveInfo> moves;
+        for (const auto& move : legal)
+            moves.push_back({bookminer::move16_from_usi(move), 0, 0});
+        book.merge_position(bookminer::StartSfenPly1, 1, moves);
+        const auto before = book.find_position_copy(bookminer::StartSfenPly1);
+        const auto first_path = dir / "tied-before.ybb";
+        const auto second_path = dir / "tied-after.ybb";
+        book.save_yaneuraou_book(first_path, std::nullopt, nullptr, nullptr);
+        const auto revision = book.revision();
+        book.merge_position(bookminer::StartSfenPly1, 1, moves);
+        const auto after = book.find_position_copy(bookminer::StartSfenPly1);
+        book.save_yaneuraou_book(second_path, std::nullopt, nullptr, nullptr);
+        if (!before || !after || before->moves.size() != after->moves.size()
+            || book.revision() != revision)
+            throw std::runtime_error("unchanged merge changed book revision or move count");
+        for (std::size_t i = 0; i < before->moves.size(); ++i)
+            if (before->moves[i].move16 != moves[i].move16 || before->moves[i].move16 != after->moves[i].move16)
+                throw std::runtime_error("unchanged merge reordered tied moves");
+        std::ifstream first(first_path, std::ios::binary), second(second_path, std::ios::binary);
+        if (std::string(std::istreambuf_iterator<char>(first), {})
+            != std::string(std::istreambuf_iterator<char>(second), {}))
+            throw std::runtime_error("unchanged merge changed the saved book");
+    }
     if (bookminer::move16_from_usi("none") != 0 || bookminer::move16_from_usi("None") != 0)
         throw std::runtime_error("none move did not decode as MOVE_NONE");
     for (const char* text : {"resign", "win", "null"}) {

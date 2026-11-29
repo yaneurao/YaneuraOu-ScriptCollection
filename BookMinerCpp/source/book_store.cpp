@@ -1439,7 +1439,8 @@ void BookStore::merge_position(const std::string& sfen, std::uint16_t ply, const
         }
     }
 
-    std::sort(position->moves.begin(), position->moves.end(), [](const MoveInfo& lhs, const MoveInfo& rhs) {
+    // Keep the existing order of equal evaluations, including on no-op merges.
+    std::stable_sort(position->moves.begin(), position->moves.end(), [](const MoveInfo& lhs, const MoveInfo& rhs) {
         return lhs.eval > rhs.eval;
     });
 
