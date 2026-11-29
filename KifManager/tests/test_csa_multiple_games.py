@@ -10,6 +10,26 @@ import kif_extractor_common as extractor
 
 
 class MultipleCsaGamesTest(unittest.TestCase):
+    def test_non_finite_ratings_do_not_pass_rating_filter(self):
+        html = ('<table class="player-rating"><tr><td>Alice</td><td>inf</td></tr>'
+                '<tr><td>Bob</td><td>4000</td></tr></table>')
+        self.assertEqual(extractor.parse_floodgate14_rating_text(html), {'bob': 4000})
+        for value in ('inf', '-inf', 'nan', '1e999'):
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source = root / 'game.csa'
+                source.write_text(f"V2.2\nN+Alice\nN-Bob\n'black_rate: {value}\n"
+                                  f"'white_rate: {value}\nPI\n+\n+7776FU\n%TORYO\n")
+                self.assertIsNone(extractor.optional_float(value))
+                ratings = extractor.collect_high_rating_players_from_headers(
+                    [source], thresholds=[3800], year_filter=None, date_filter=None, verbose=False)
+                self.assertEqual(ratings[3800], set())
+                output = root / 'output.txt'
+                stats = extractor.run_extractor(root, output, source_kind='floodgate',
+                                                 min_rating=3800, require_rating=True)
+                self.assertEqual(stats.selected, 0)
+                self.assertEqual(output.read_text(), '')
+
     def test_negative_reversal_threshold_uses_absolute_value(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

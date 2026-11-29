@@ -6,6 +6,7 @@ import contextlib
 import gc
 import html
 import itertools
+import math
 import os
 import re
 import shutil
@@ -259,7 +260,9 @@ def parse_floodgate14_rating_text(text: str) -> dict[str, float]:
         match = FLOODGATE14_RATING_LINE_RE.match(line)
         if not match:
             continue
-        ratings[normalize_player_name(match.group("name"))] = float(match.group("rating"))
+        rating = optional_float(match.group("rating"))
+        if rating is not None:
+            ratings[normalize_player_name(match.group("name"))] = rating
     return ratings
 
 
@@ -1792,13 +1795,16 @@ def optional_float(value: object) -> float | None:
             candidates.append(text.rsplit(":", 1)[1].strip())
         for candidate in candidates:
             try:
-                return float(candidate)
-            except (TypeError, ValueError):
+                parsed = float(candidate)
+                if math.isfinite(parsed):
+                    return parsed
+            except (TypeError, ValueError, OverflowError):
                 pass
         return None
     try:
-        return float(value)
-    except (TypeError, ValueError):
+        parsed = float(value)
+        return parsed if math.isfinite(parsed) else None
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
