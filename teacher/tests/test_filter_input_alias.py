@@ -2,6 +2,7 @@ import os
 import sys
 import tempfile
 import unittest
+import subprocess
 from pathlib import Path
 from unittest.mock import patch
 
@@ -11,6 +12,64 @@ from filter_hcpe_by_eval import filter_hcpe_by_eval
 
 
 class FilterInputAliasTests(unittest.TestCase):
+    def test_directory_filter_accepts_distinct_outputs(self):
+        from filter_drawn_games import filter_directory
+        from filter_hcpe_by_eval import filter_hcpe_directory
+        for filter_fn in (filter_directory, filter_hcpe_directory):
+            with self.subTest(filter=filter_fn.__name__), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source, dest = root / 'source', root / 'dest'
+                source.mkdir()
+                record = bytearray(38)
+                record[36] = 1
+                (source / 'x.hcpe').write_bytes(record)
+                if filter_fn is filter_directory:
+                    counts = filter_fn(source, dest, 10, False)
+                else:
+                    counts = filter_fn(source, dest, 25000, 10, False)
+                self.assertEqual(counts[:3], (1, 1, 0))
+                self.assertEqual((dest / 'x.hcpe').read_bytes(), record)
+
+    def test_recursive_output_cannot_overwrite_another_input(self):
+        for script in ('filter_drawn_games.py', 'filter_hcpe_by_eval.py'):
+            with self.subTest(script=script), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source = root / 'src'
+                (source / 'src').mkdir(parents=True)
+                first, second = source / 'x.hcpe', source / 'src' / 'x.hcpe'
+                first.write_bytes(b'A' * 38)
+                second.write_bytes(b'B' * 38)
+                result = subprocess.run(
+                    [sys.executable, str(Path(__file__).resolve().parents[1] / script),
+                     '-source', str(source), '-dest', str(root), '--recursive'],
+                    capture_output=True, text=True,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('aliases input', result.stderr)
+                self.assertEqual(first.read_bytes(), b'A' * 38)
+                self.assertEqual(second.read_bytes(), b'B' * 38)
+                self.assertFalse((root / 'x.hcpe').exists())
+
+    def test_directory_output_hardlink_to_another_input_is_rejected(self):
+        from filter_drawn_games import filter_directory
+        from filter_hcpe_by_eval import filter_hcpe_directory
+        for filter_fn in (filter_directory, filter_hcpe_directory):
+            with self.subTest(filter=filter_fn.__name__), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source, dest = root / 'source', root / 'dest'
+                source.mkdir()
+                dest.mkdir()
+                (source / 'a.hcpe').write_bytes(b'A' * 38)
+                (source / 'b.hcpe').write_bytes(b'B' * 38)
+                os.link(source / 'b.hcpe', dest / 'a.hcpe')
+                with self.assertRaisesRegex(ValueError, 'aliases input'):
+                    if filter_fn is filter_directory:
+                        filter_fn(source, dest, 10, False)
+                    else:
+                        filter_fn(source, dest, 25000, 10, False)
+                self.assertEqual((source / 'b.hcpe').read_bytes(), b'B' * 38)
+                self.assertFalse((dest / 'b.hcpe').exists())
+
     def test_failed_publish_preserves_previous_output(self):
         for filter_fn in (filter_drawn_games, filter_hcpe_by_eval):
             with self.subTest(filter=filter_fn.__name__), tempfile.TemporaryDirectory() as directory:

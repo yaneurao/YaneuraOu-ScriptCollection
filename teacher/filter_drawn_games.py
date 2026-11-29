@@ -19,9 +19,9 @@ import os
 import sys
 from pathlib import Path
 try:
-    from .atomic_output import atomic_binary_output
+    from .atomic_output import atomic_binary_output, validate_directory_outputs
 except ImportError:
-    from atomic_output import atomic_binary_output
+    from atomic_output import atomic_binary_output, validate_directory_outputs
 
 
 # 各形式のレコードレイアウト。
@@ -128,6 +128,7 @@ def filter_directory(
     recursive: bool,
 ) -> tuple[int, int, int, int, int, int]:
     source_files = iter_source_files(source_dir, recursive)
+    validate_directory_outputs(source_files, source_dir, dest_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
 
     succeeded = 0
@@ -240,12 +241,13 @@ def main() -> int:
         print("Remove rule    :  game_result == 0 (drawn games)")
         print("Recursive      : ", args.recursive)
 
-        file_count, succeeded, failed, total, kept, removed = filter_directory(
-            source_dir,
-            dest_dir,
-            args.chunk_records,
-            args.recursive,
-        )
+        try:
+            file_count, succeeded, failed, total, kept, removed = filter_directory(
+                source_dir, dest_dir, args.chunk_records, args.recursive,
+            )
+        except (OSError, ValueError) as e:
+            print(f"Error! : {e}", file=sys.stderr)
+            return 1
 
         print("Files found    : ", file_count)
         print("Files succeeded: ", succeeded)
