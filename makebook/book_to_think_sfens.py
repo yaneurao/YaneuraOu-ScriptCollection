@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import tempfile
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
@@ -318,22 +319,35 @@ def enumerate_leafs(
     return leafs, stats
 
 
-def write_leafs(path: Path, leafs: list[LeafOutput], *, append: bool) -> None:
+def write_output_lines(path: Path, lines, *, append: bool) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    mode = "a" if append else "w"
-    with path.open(mode, encoding="utf-8", newline="\n") as f:
-        for leaf in leafs:
-            f.write(leaf.position_cmd)
-            f.write("\n")
+    if append:
+        with path.open("a", encoding="utf-8", newline="\n") as f:
+            for line in lines:
+                f.write(line + "\n")
+        return
+
+    temp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", newline="\n", dir=path.parent,
+            prefix=f".{path.name}.", suffix=".tmp", delete=False,
+        ) as f:
+            temp_path = Path(f.name)
+            for line in lines:
+                f.write(line + "\n")
+        os.replace(temp_path, path)
+    finally:
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
+
+
+def write_leafs(path: Path, leafs: list[LeafOutput], *, append: bool) -> None:
+    write_output_lines(path, (leaf.position_cmd for leaf in leafs), append=append)
 
 
 def write_leaf_sfens(path: Path, leafs: list[LeafOutput], *, append: bool) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    mode = "a" if append else "w"
-    with path.open(mode, encoding="utf-8", newline="\n") as f:
-        for leaf in leafs:
-            f.write(leaf.sfen_with_ply)
-            f.write("\n")
+    write_output_lines(path, (leaf.sfen_with_ply for leaf in leafs), append=append)
 
 
 def parse_args() -> argparse.Namespace:

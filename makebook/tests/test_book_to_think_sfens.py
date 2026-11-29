@@ -4,16 +4,49 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import cshogi
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'book_to_think_sfens.py'
 sys.path.insert(0, str(SCRIPT.parent))
 from book_to_think_sfens import (BookMove, RootPosition, enumerate_leafs,
-                                 flipped_sfen, normalize_sfen_key, read_roots, append_position_move)
+                                 LeafOutput, flipped_sfen, normalize_sfen_key, read_roots,
+                                 append_position_move, write_leafs, write_leaf_sfens, write_output_lines)
 
 
 class BookToThinkSfensSafetyTests(unittest.TestCase):
+    def test_failed_replacement_preserves_both_kinds_of_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'output.txt'
+            for writer in (write_leafs, write_leaf_sfens):
+                path.write_text('previous result\n')
+                with patch('book_to_think_sfens.os.replace', side_effect=OSError('failed')):
+                    with self.assertRaises(OSError):
+                        writer(path, [LeafOutput('startpos', cshogi.Board().sfen())], append=False)
+                self.assertEqual(path.read_text(), 'previous result\n')
+                self.assertEqual(list(Path(directory).iterdir()), [path])
+
+    def test_append_keeps_existing_lines(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'output.txt'
+            path.write_text('previous result\n')
+            write_leafs(path, [LeafOutput('startpos', cshogi.Board().sfen())], append=True)
+            self.assertEqual(path.read_text(), 'previous result\nstartpos\n')
+
+    def test_failure_during_writing_preserves_previous_output(self):
+        def lines():
+            yield 'partial result'
+            raise OSError('write failed')
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'output.txt'
+            path.write_text('previous result\n')
+            with self.assertRaises(OSError):
+                write_output_lines(path, lines(), append=False)
+            self.assertEqual(path.read_text(), 'previous result\n')
+            self.assertEqual(list(Path(directory).iterdir()), [path])
+
     def test_raw_sfen_with_moves_preserves_history_in_leaf_output(self):
         board = cshogi.Board()
         start = board.sfen()
