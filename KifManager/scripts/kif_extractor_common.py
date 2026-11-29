@@ -904,7 +904,7 @@ def infer_wcsc_stage(path: Path) -> str | None:
 
 def infer_denryu_event_key(path: Path) -> str | None:
     for part in (part.lower() for part in path.parts):
-        match = re.fullmatch(r"dr(\d+)_production", part)
+        match = re.fullmatch(r"dr(\d+)_(?:production|prd)", part)
         if match:
             return f"dr{int(match.group(1))}_production"
 

@@ -12,6 +12,21 @@ import kif_extractor_common as extractor
 
 
 class ExtractorScanErrorsTest(unittest.TestCase):
+    def test_denryu_dr7_prd_folder_identifies_finalists(self):
+        self.assertIsNone(extractor.infer_denryu_event_key(Path('dr7_tsec7') / 'game.csa'))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / 'dr7_prd'
+            root.mkdir()
+            (root / 'dr7prdf1-final.csa').write_text(
+                'V2.2\nN+Alice\nN-Bob\nPI\n+\n+7776FU\n%TORYO\n')
+            (root / 'preliminary.csa').write_text(
+                'V2.2\nN+Alice\nN-Carol\nPI\n+\n+2726FU\n%TORYO\n')
+            output = Path(directory) / 'output.txt'
+            stats = extractor.run_extractor(root, output, source_kind='denryu', wcsc_finalists_only=True)
+            self.assertEqual(stats.selected, 2)
+            self.assertEqual(set(output.read_text().splitlines()),
+                             {'startpos moves 7g7f', 'startpos moves 2g2f'})
+
     def test_finalists_can_be_identified_from_non_startpos_games(self):
         for source_kind, tournament, final_folder, preliminary in [
             ('wcsc', 'wcsc36', 'F1', 'U1'),
