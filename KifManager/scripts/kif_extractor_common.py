@@ -1232,8 +1232,9 @@ def should_skip_by_csa_header(
         require_date=date_filter is not None,
     )
     if date_filter is not None:
-        game_datetime = infer_game_datetime_from_path(path)
-        game_date = header.game_date or (game_datetime.date() if game_datetime is not None else infer_game_date_from_path(path))
+        use_game_date = csa_header_date_is_authoritative(path, header, multiple_games=False)
+        game_datetime = header.game_datetime if use_game_date else infer_game_datetime_from_path(path)
+        game_date = header.game_date if use_game_date else (infer_game_date_from_path(path) or header.game_date)
         if not date_filter_passes(game_date, date_filter, game_datetime):
             if csa_has_multiple_games(path):
                 return False
@@ -1252,6 +1253,10 @@ def should_skip_by_csa_header(
 def csa_has_multiple_games(path: Path) -> bool:
     with path.open("rb") as file:
         return any(line.strip() == b"/" for line in file)
+
+
+def csa_header_date_is_authoritative(path: Path, header: CsaHeader, *, multiple_games: bool) -> bool:
+    return header.game_date is not None and (multiple_games or infer_game_date_from_path(path) is None)
 
 
 def collect_high_rating_players_from_headers(
@@ -1279,9 +1284,9 @@ def collect_high_rating_players_from_headers(
         try:
             headers = list(iter_csa_headers(path, require_date=date_filter is not None or year_filter is not None))
             for header in headers:
-                use_game_date = len(headers) > 1 and header.game_date is not None
+                use_game_date = csa_header_date_is_authoritative(path, header, multiple_games=len(headers) > 1)
                 game_datetime = header.game_datetime if use_game_date else infer_game_datetime_from_path(path)
-                game_date = header.game_date or (game_datetime.date() if game_datetime is not None else infer_game_date_from_path(path))
+                game_date = header.game_date if use_game_date else (infer_game_date_from_path(path) or header.game_date)
                 if not game_year_filter_passes(path, game_date, year_filter, use_game_date=use_game_date):
                     continue
                 if not date_filter_passes(game_date, date_filter, game_datetime):
@@ -1451,7 +1456,7 @@ def parse_csa(
         else:
             header = scan_csa_header_lines(sections[index])
             eval_records = extract_csa_eval_records_from_lines(sections[index]) if include_eval_records else []
-        date_from_csa_game = sections is not None and header.game_date is not None
+        date_from_csa_game = csa_header_date_is_authoritative(path, header, multiple_games=sections is not None)
         game_date = header.game_date if date_from_csa_game else (infer_game_date_from_path(path) or header.game_date)
         names = read_names(parsed.names, path, required=require_names)
         if not allow_non_startpos:

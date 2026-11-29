@@ -9,6 +9,48 @@ import kif_extractor_common as extractor
 
 
 class FloodgateDateBoundaryTest(unittest.TestCase):
+    def test_rating_collection_uses_same_single_game_date_as_extraction(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            day = root / '20250101'
+            day.mkdir()
+            (day / 'game.csa').write_text(
+                "V2.2\nN+Alice\nN-Bob\n$START_TIME:2024/12/31 22:00:00\n"
+                "'black_rate: 4000\n'white_rate: 4000\nPI\n+\n+7776FU\n%TORYO\n")
+            output = root / 'output.txt'
+            stats = extractor.run_extractor(root, output, source_kind='floodgate',
+                                             start_date='2025-01-01', end_date='2025-01-01',
+                                             min_rating=3800, require_rating=True)
+            self.assertEqual(stats.selected, 1)
+            self.assertEqual(output.read_text().strip(), 'startpos moves 7g7f')
+
+    def test_single_game_header_datetimes_obey_midnight_boundaries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            cases = [
+                ('start', '01', '00:00:00', '+7776FU'),
+                ('day', '01', '12:00:00', '+2726FU'),
+                ('end', '02', '00:00:00', '+9796FU'),
+                ('late', '02', '00:00:01', '+1716FU'),
+            ]
+            paths = []
+            for name, day, clock, move in cases:
+                path = root / f'{name}.csa'
+                path.write_text(f'V2.2\nN+{name}A\nN-{name}B\n$START_TIME:2025/01/{day} {clock}\n'
+                                f"'black_rate: 4000\n'white_rate: 4000\nPI\n+\n{move}\n-3334FU\n%TORYO\n")
+                paths.append(path)
+            date_filter = extractor.make_date_filter('floodgate', '2025-01-01', '2025-01-01')
+            year_filter = extractor.make_effective_year_filter('floodgate', None, None, date_filter)
+            ratings = extractor.collect_high_rating_players_from_headers(
+                paths, thresholds=[3800], year_filter=year_filter, date_filter=date_filter, verbose=False)
+            self.assertEqual(ratings[3800], {'daya', 'dayb', 'enda', 'endb'})
+            output = root / 'output.txt'
+            stats = extractor.run_extractor(root, output, source_kind='floodgate',
+                                             start_date='2025-01-01', end_date='2025-01-01')
+            self.assertEqual(stats.selected, 2)
+            self.assertEqual(set(output.read_text().splitlines()),
+                             {'startpos moves 2g2f 3c3d', 'startpos moves 9g9f 3c3d'})
+
     def test_multigame_header_datetimes_obey_midnight_boundaries(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
