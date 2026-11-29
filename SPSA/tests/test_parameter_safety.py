@@ -34,6 +34,7 @@ class ParameterSafetyTests(unittest.TestCase):
              patch.object(tune, 'parse_tune_file', return_value=[]), \
              patch.object(tune, 'read_tune_file', return_value=[block]), \
              patch.object(tune, 'parse_content_block', return_value=(['test'], [], ['test'])), \
+             patch.object(tune, 'validate_context_replacements'), \
              patch.object(tune, 'replace_context') as replace:
             tune.apply_parameters('unused.tune', 'unused.params', 'unused')
         self.assertEqual(replace.call_args.args[2], ['-5'])
@@ -128,6 +129,35 @@ class ParameterSafetyTests(unittest.TestCase):
                 with self.assertRaisesRegex(Exception, 'Y_1'):
                     tune.apply_parameters(str(config), str(params), d)
             self.assertEqual(source.read_text(), original)
+
+    def test_apply_missing_later_context_keeps_all_source_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            first, second = root / 'first.cpp', root / 'second.cpp'
+            first.write_text('int x = 6;\n')
+            second.write_text('int z = 9;\n')
+            config = root / 'x.tune'
+            config.write_text('#set file first.cpp\n#context X\nint x = 6@;\n'
+                              '#set file second.cpp\n#context Y\nint y = 7@;\n')
+            params = root / 'x.params'
+            params.write_text('X_1,int,8,0,20,1,0.002\nY_1,int,10,0,20,1,0.002\n')
+            with self.assertRaisesRegex(Exception, 'replaced count = 0'):
+                tune.apply_parameters(str(config), str(params), d)
+            self.assertEqual(first.read_text(), 'int x = 6;\n')
+            self.assertEqual(second.read_text(), 'int z = 9;\n')
+
+    def test_apply_preflight_uses_results_of_previous_replacements(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            source = root / 'x.cpp'
+            source.write_text('int x = 6; int y = 7;\n')
+            config = root / 'x.tune'
+            config.write_text('#set file x.cpp\n#context X\nint x = 6@;\n'
+                              '#context Y\nint x = 8; int y = 7@;\n')
+            params = root / 'x.params'
+            params.write_text('X_1,int,8,0,20,1,0.002\nY_1,int,9,0,20,1,0.002\n')
+            tune.apply_parameters(str(config), str(params), d)
+            self.assertEqual(source.read_text().strip(), 'int x = 8; int y = 9;')
 
     def test_api_uses_requested_target_even_if_global_points_elsewhere(self):
         for command in (tune.apply_parameters, tune.tune_parameters):

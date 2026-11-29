@@ -405,6 +405,26 @@ def replace_context(filename:str, context:list[str], modified:list[str], target_
     with open(path, 'w', encoding='utf-8') as f:
         f.write(new_text)
 
+
+def validate_context_replacements(patches, target_dir:str):
+    """Simulate patches in order before changing any source file."""
+    contents = {}
+    for filename, context, modified, _prefix in patches:
+        path = os.path.abspath(get_target_path(filename, target_dir))
+        key = os.path.normcase(path)
+        if key not in contents:
+            with open(path, 'r', encoding='utf-8') as f:
+                contents[key] = f.read()
+        filetext = contents[key]
+        matches = list(re.finditer(make_context_pattern(context), filetext, flags=re.MULTILINE | re.DOTALL))
+        if len(matches) != 1:
+            print('target context : ')
+            print(context)
+            raise Exception(f"Error : replaced count = {len(matches)} , file = {path}")
+        match = matches[0]
+        contents[key] = filetext[:match.start()] + ''.join(modified) + filetext[match.end():]
+
+
 def add_content(filename:str, marker : str, lines: list[str], target_dir:str):
     """
     ソースファイルのmarkerが書いてある行の次の行にlinesを追加する。
@@ -497,7 +517,8 @@ def apply_parameters(tune_file:str , params_file : str, target_dir:str):
         if param.name in used and param.name in parameter_ranges:
             validate_parameter_range(param, parameter_ranges[param.name])
 
-    # 変数名を列挙する。
+    # 全ブロックを準備し、実際の順序で照合してからソースを書き換える。
+    patches = []
     for tune_block in tune_blocks:
         content_block = get_context_block(tune_block)
         prefix        = content_block.params[0] if content_block.params else ""
@@ -542,17 +563,12 @@ def apply_parameters(tune_file:str , params_file : str, target_dir:str):
 
         # 前者を後者で置換する。
         filename = tune_block.setblock['file']
+        patches.append((filename, content_block.content, context_lines, prefix))
+
+    validate_context_replacements(patches, target_dir)
+    for filename, context, replaced, prefix in patches:
         print(f"file : {filename}")
-
-        # print("target context")
-        # print_block(block.context_lines_no_param)
-        # print("final context")
-        # print_block(context_lines)
-
-        context  = content_block.content
-        replaced = context_lines
         replace_context(filename, context, replaced, target_dir)
-
         print(f"Patch applied to {prefix} .. done.")
 
     print("All patches have been applied successfully.")
