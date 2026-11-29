@@ -59,6 +59,28 @@ class KifVariationsTest(unittest.TestCase):
             games = extractor.parse_kif(source, require_names=False)
             self.assertEqual(games[-1].moves, ['7g7f', '8c8d', '2g2f', '3c3d', '6i7h'])
 
+    def test_variation_falls_back_when_move_is_illegal_in_recent_branch(self):
+        with tempfile.TemporaryDirectory() as d:
+            source = Path(d) / 'game.kif'
+            source.write_text(
+                '手合割：平手\n1 ７六歩(77)\n** 10\n2 ３四歩(33)\n** 20\n'
+                '3 ２六歩(27)\n** 30\n4 ８四歩(83)\n5 ２五歩(26)\n'
+                '変化：2手\n2 ８四歩(83)\n** 99\n3 ２六歩(27)\n4 ４四歩(43)\n'
+                '変化：4手\n4 ８四歩(83)\n** 40\n', encoding='utf-8')
+            games = extractor.parse_kif(source, include_eval_records=True, require_names=False)
+            self.assertEqual(games[-1].moves, ['7g7f', '3c3d', '2g2f', '8c8d'])
+            self.assertEqual([record.value for record in games[-1].eval_records], [10, 20, 30, 40])
+
+    def test_invalid_variation_still_fails_if_no_parent_is_valid(self):
+        with tempfile.TemporaryDirectory() as d:
+            source = Path(d) / 'game.kif'
+            source.write_text(
+                '手合割：平手\n1 ７六歩(77)\n2 ３四歩(33)\n3 ２六歩(27)\n4 ８四歩(83)\n'
+                '変化：2手\n2 ８四歩(83)\n3 ２六歩(27)\n4 ４四歩(43)\n'
+                '変化：4手\n4 ７六歩(77)\n', encoding='utf-8')
+            with self.assertRaises(extractor.ParseError):
+                extractor.parse_kif(source, require_names=False)
+
     def test_variations_inherit_only_parent_evaluations_before_branch(self):
         with tempfile.TemporaryDirectory() as d:
             source = Path(d) / 'game.kif'

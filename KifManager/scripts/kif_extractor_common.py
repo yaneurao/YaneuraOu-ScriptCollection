@@ -1641,7 +1641,7 @@ def parse_kif(
         last_move_number=first_move_number + len(raw_moves) - 1)
         if include_eval_records else [])
     lines: list[tuple[list[int], list[tuple[int, EvalRecord]]]] = [(list(raw_moves), main_evals)]
-    # 手数が増えても直前の変化が短ければ、開始手数に届く親まで戻る。
+    # 開始手数に届き、変化の手順を辿れる最も近い親を選ぶ。
     branch_stack = [(0, list(raw_moves), main_evals)]
     for index, header in enumerate(headers):
         start_ply = int(header.group(1))
@@ -1657,13 +1657,23 @@ def parse_kif(
         while len(branch_stack) > 1 and (
                 branch_stack[-1][0] >= start_ply or len(branch_stack[-1][1]) < prefix_count):
             branch_stack.pop()
-        _, parent_moves, parent_evals = branch_stack[-1]
-        if prefix_count < 0 or len(parent_moves) < prefix_count:
-            raise ParseError(f"missing parent for KIF variation at {start_ply}")
-        prefix = parent_moves[:prefix_count]
-        continuation = parse_kif_moves_with_board(variation, initial_sfen, prefix=prefix)
-        if not continuation:
-            raise ParseError(f"KIF variation has no moves at {start_ply}")
+        first_error: ParseError | None = None
+        while True:
+            _, parent_moves, parent_evals = branch_stack[-1]
+            if prefix_count < 0 or len(parent_moves) < prefix_count:
+                raise ParseError(f"missing parent for KIF variation at {start_ply}")
+            prefix = parent_moves[:prefix_count]
+            try:
+                continuation = parse_kif_moves_with_board(variation, initial_sfen, prefix=prefix)
+                if not continuation:
+                    raise ParseError(f"KIF variation has no moves at {start_ply}")
+                break
+            except ParseError as exc:
+                if first_error is None:
+                    first_error = exc
+                if len(branch_stack) == 1:
+                    raise first_error
+                branch_stack.pop()
         branch_evals = ([item for item in parent_evals if item[0] < start_ply]
                         + extract_kif_eval_records_with_ply(
                             variation, initial_side=initial_side, first_move_number=first_move_number,
