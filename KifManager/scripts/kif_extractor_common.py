@@ -630,15 +630,14 @@ def load_player_patterns(path: Path | None) -> list[re.Pattern[str]]:
         if not line or line.startswith("#"):
             continue
         try:
-            patterns.append(re.compile(line.lower()))
+            patterns.append(re.compile(line, re.IGNORECASE))
         except re.error as exc:
             raise SystemExit(f"invalid regex at {path}:{line_no}: {line!r}: {exc}") from exc
     return patterns
 
 
 def player_matches(name: str, patterns: Sequence[re.Pattern[str]]) -> bool:
-    lower_name = name.lower()
-    return any(pattern.search(lower_name) for pattern in patterns)
+    return any(pattern.search(name) for pattern in patterns)
 
 
 def player_filters_pass(black: str, white: str, player_filters: PlayerFilters) -> bool:
