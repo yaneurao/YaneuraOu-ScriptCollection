@@ -1,5 +1,6 @@
 from pathlib import Path
 import sys
+import random
 import subprocess
 import tempfile
 import unittest
@@ -68,6 +69,39 @@ class MultipleCsaGamesTest(unittest.TestCase):
             source.write_text('V2.2\nN+Alice\nN-Bob\nPI\n+\n+7776FU\n%TORYO\n'
                               "'post-game comment\n")
             self.assertEqual(extractor.parse_csa(source)[0].moves, ['7g7f'])
+
+    def test_generated_multigame_csa_preserves_moves_and_evaluations(self):
+        rng = random.Random(421)
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'games.csa'
+            exporter = extractor.CSA.Exporter(str(source), encoding='utf-8')
+            expected = []
+            try:
+                for game_index in range(12):
+                    board = extractor.cshogi.Board()
+                    exporter.info(board, names=[f'A{game_index}', f'B{game_index}'], version='V2.2')
+                    moves, evaluations = [], []
+                    for ply in range(30):
+                        legal_moves = list(board.legal_moves)
+                        if not legal_moves:
+                            break
+                        move = rng.choice(legal_moves)
+                        value = game_index * 100 + ply
+                        moves.append(extractor.cshogi.move_to_usi(move))
+                        evaluations.append((board.turn, value))
+                        exporter.move(move, comment=f'** {value}')
+                        board.push(move)
+                    exporter.endgame('%TORYO')
+                    expected.append((moves, evaluations))
+            finally:
+                exporter.close()
+            games = extractor.parse_csa(source, include_eval_records=True)
+            self.assertEqual(len(games), len(expected))
+            for index, (game, (moves, evaluations)) in enumerate(zip(games, expected)):
+                with self.subTest(game=index):
+                    self.assertEqual((game.black, game.white), (f'A{index}', f'B{index}'))
+                    self.assertEqual(game.moves, moves)
+                    self.assertEqual([(r.side, r.value) for r in game.eval_records], evaluations)
 
     def test_non_finite_ratings_do_not_pass_rating_filter(self):
         html = ('<table class="player-rating"><tr><td>Alice</td><td>inf</td></tr>'
