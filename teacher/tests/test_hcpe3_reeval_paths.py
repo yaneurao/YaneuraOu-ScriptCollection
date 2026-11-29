@@ -14,6 +14,37 @@ SCRIPT = Path(__file__).resolve().parents[1] / 'hcpe3_re_eval_from_hcpe.py'
 @unittest.skipUnless(all(importlib.util.find_spec(name) for name in ('onnxruntime', 'numpy', 'cshogi', 'tqdm')),
                      'requires the HCPE re-evaluation dependencies')
 class ReevalPathTests(unittest.TestCase):
+    def test_nonfinite_policy_and_invalid_value_preserve_output(self):
+        import numpy as np
+        import cshogi
+        sys.path.insert(0, str(SCRIPT.parent))
+        import hcpe3_re_eval_from_hcpe as module
+        for policy_value, value, message in ((float('nan'), 0.5, 'model policy'),
+                                             (0.0, float('nan'), 'model value'),
+                                             (0.0, 1.1, 'model value')):
+            with self.subTest(policy=policy_value, value=value), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                model, source, output = root / 'model.onnx', root / 'input.hcpe', root / 'output.hcpe3'
+                model.write_bytes(b'model')
+                hcpe = np.zeros(1, dtype=module.HCPE)
+                cshogi.Board().to_hcp(hcpe['hcp'])
+                source.write_bytes(hcpe.tobytes())
+                output.write_bytes(b'previous')
+                binding = Mock()
+                binding.copy_outputs_to_cpu.return_value = (
+                    np.full((1, 27 * 81), policy_value, dtype=np.float32),
+                    np.array([[value]], dtype=np.float32),
+                )
+                session = SimpleNamespace(io_binding=Mock(return_value=binding),
+                                          run_with_iobinding=Mock())
+                with patch.object(sys, 'argv', [str(SCRIPT), str(model), str(source), str(output)]), \
+                     patch.object(module.onnxruntime, 'InferenceSession', return_value=session), \
+                     patch.object(module, 'select_feature_decoder', return_value=([62, 57], None)):
+                    with self.assertRaisesRegex(ValueError, message):
+                        module.main()
+                self.assertEqual(output.read_bytes(), b'previous')
+                self.assertFalse(list(root.glob('.output.hcpe3.*.tmp')))
+
     def test_inference_failure_preserves_existing_output(self):
         sys.path.insert(0, str(SCRIPT.parent))
         import hcpe3_re_eval_from_hcpe as module

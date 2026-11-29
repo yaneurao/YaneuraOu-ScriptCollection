@@ -101,6 +101,10 @@ def decode_batch_features(batch, channels, decoder):
 
 def value_to_score(values: np.ndarray, a: float) -> np.ndarray:
     """value (0..1) → score (cp)。本家 hcpe3_re_eval.py と同一。"""
+    if not np.isfinite(a) or a <= 0:
+        raise ValueError('value-to-score coefficient must be finite and positive')
+    if not np.all(np.isfinite(values)) or np.any((values < 0) | (values > 1)):
+        raise ValueError('model value must be finite and between 0 and 1')
     scores = np.empty_like(values)
     scores[values == 1] = 30000
     scores[values == 0] = -30000
@@ -234,6 +238,8 @@ def main():
 
                 if n_moves > 0:
                     logits = policies[i, labels]
+                    if not np.all(np.isfinite(logits)):
+                        raise ValueError(f'model policy contains non-finite legal-move logits at record {pbar.n}')
                     # policy 上位 top_k 手を確率降順で抽出。合法手が top_k より少なければ全合法手。
                     if n_moves <= args.top_k:
                         order = np.argsort(-logits)
