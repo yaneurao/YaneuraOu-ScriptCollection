@@ -10,6 +10,25 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @unittest.skipIf(os.name == 'nt', 'The test mock uses a POSIX executable script')
 class EngineProtocolTest(unittest.TestCase):
+    def test_position_prefix_is_not_sent_twice(self):
+        root = Path(self.tmp.name)
+        marker, engine = root / 'position.txt', root / 'engine-prefix'
+        engine.write_text('#!/usr/bin/env python3\nimport pathlib,sys\n'
+                          'for line in sys.stdin:\n'
+                          ' line=line.strip()\n'
+                          ' if line == "usi": print("usiok",flush=True)\n'
+                          ' elif line == "isready": print("readyok",flush=True)\n'
+                          f' elif line.startswith("position "): pathlib.Path({str(marker)!r}).write_text(line)\n'
+                          ' elif line.startswith("go "):\n'
+                          '  print("info score cp 42 pv 7g7f",flush=True)\n'
+                          '  print("bestmove 7g7f",flush=True)\n'
+                          ' elif line == "quit": break\n')
+        engine.chmod(0o755)
+        result = subprocess.run([str(self.exe), str(engine), '--position-prefix-check'],
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(marker.read_text(), 'position startpos moves 7g7f')
+
     def test_engine_count_overflow_is_rejected_before_starting(self):
         missing = Path(self.tmp.name) / 'missing-engine'
         result = subprocess.run([str(self.exe), str(missing), '--count-overflow-check'],

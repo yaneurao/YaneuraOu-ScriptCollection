@@ -271,23 +271,15 @@ std::string yaneuraou_move16_to_usi(std::uint16_t move16)
 
 ParsedPositionCommand parse_position_command(const std::string& command)
 {
-    std::string text = command;
-    text.erase(text.begin(), std::find_if(text.begin(), text.end(), [](unsigned char ch) {
-        return !std::isspace(ch);
-    }));
-    while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back())))
-        text.pop_back();
-
-    if (starts_with(text, "position "))
-        text.erase(0, 9);
-
-    std::string start = text;
-    std::string moves_text;
-    const auto moves_pos = text.find(" moves ");
-    if (moves_pos != std::string::npos)
+    const auto tokens = split_ws(command);
+    auto begin = tokens.begin();
+    if (begin != tokens.end() && *begin == "position") ++begin;
+    const auto moves_pos = std::find(begin, tokens.end(), "moves");
+    std::string start;
+    for (auto it = begin; it != moves_pos; ++it)
     {
-        start = text.substr(0, moves_pos);
-        moves_text = text.substr(moves_pos + 7);
+        if (!start.empty()) start += ' ';
+        start += *it;
     }
 
     ParsedPositionCommand parsed;
@@ -298,7 +290,8 @@ ParsedPositionCommand parse_position_command(const std::string& command)
     else
         parsed.start_sfen_with_ply = start;
 
-    parsed.moves = split_ws(moves_text);
+    if (moves_pos != tokens.end())
+        parsed.moves.assign(moves_pos + 1, tokens.end());
     return parsed;
 }
 

@@ -318,7 +318,13 @@ EngineGoResult UsiEngine::go(const std::string& position_command, double node_ra
     const int multipv_delta = std::max(0, config_.multipv_delta);
 
     send_line("setoption name MultiPV value " + std::to_string(multipv));
-    send_line("position " + position_command);
+    auto position_tokens = split_ws(position_command);
+    if (!position_tokens.empty() && position_tokens.front() == "position")
+        position_tokens.erase(position_tokens.begin());
+    std::ostringstream normalized_position;
+    for (std::size_t i = 0; i < position_tokens.size(); ++i)
+        normalized_position << (i ? " " : "") << position_tokens[i];
+    send_line("position " + normalized_position.str());
 
     const long double scaled_nodes = static_cast<long double>(config_.nodes) * node_ratio;
     const auto base_nodes = scaled_nodes >= static_cast<long double>(std::numeric_limits<std::uint64_t>::max())

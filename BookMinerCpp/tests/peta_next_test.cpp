@@ -4,6 +4,19 @@
 
 int main(int argc, char** argv)
 {
+    {
+        const auto parsed = bookminer::parse_position_command("position\tstartpos\tmoves\t7g7f");
+        if (parsed.start_sfen_with_ply != bookminer::StartSfenPly1
+            || parsed.moves != std::vector<std::string>{"7g7f"})
+            throw std::runtime_error("position parser did not accept USI whitespace");
+        const auto empty = bookminer::parse_position_command("startpos moves");
+        if (empty.start_sfen_with_ply != bookminer::StartSfenPly1 || !empty.moves.empty())
+            throw std::runtime_error("position parser did not accept empty moves");
+        if (append_position_move("position\tstartpos\tmoves", "7g7f") != "position startpos moves 7g7f")
+            throw std::runtime_error("appending to empty moves duplicated the moves token");
+        if (base_position_command("position\tstartpos\tmoves\t7g7f") != "startpos")
+            throw std::runtime_error("base position did not accept USI whitespace");
+    }
     if (argc != 2)
         return 2;
     {

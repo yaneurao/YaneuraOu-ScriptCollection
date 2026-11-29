@@ -24,6 +24,16 @@ ParsedPositionCommand parse_position_command(const std::string&) { return {}; }
 }
 
 int main(int argc, char** argv) {
+    if (argc == 3 && std::string(argv[2]) == "--position-prefix-check") {
+        bookminer::EngineConfig config;
+        config.path = argv[1];
+        config.multipv = 2;
+        bookminer::UsiEngine engine(0, config, ".");
+        engine.start([](const std::string&) {});
+        engine.isready([](const std::string&) {});
+        (void)engine.go("position\tstartpos\tmoves\t7g7f", 1.0, [](const std::string&) {});
+        return 0;
+    }
     if (argc == 3 && std::string(argv[2]) == "--count-overflow-check") {
         bookminer::EngineConfig config;
         config.path = argv[1];

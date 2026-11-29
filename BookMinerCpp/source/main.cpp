@@ -1844,10 +1844,20 @@ std::string append_position_move(std::string position_command, const std::string
 {
     while (!position_command.empty() && std::isspace(static_cast<unsigned char>(position_command.back())))
         position_command.pop_back();
-
-    if (position_command.find(" moves ") != std::string::npos)
-        return position_command + " " + move;
-    return position_command + " moves " + move;
+    if (position_command.find_first_of("\t\n\r\f\v") == std::string::npos)
+    {
+        if (position_command.find(" moves ") != std::string::npos || position_command.ends_with(" moves"))
+            return position_command + " " + move;
+        return position_command + " moves " + move;
+    }
+    auto tokens = split_ws(position_command);
+    if (std::find(tokens.begin(), tokens.end(), "moves") == tokens.end())
+        tokens.push_back("moves");
+    tokens.push_back(move);
+    std::ostringstream out;
+    for (std::size_t i = 0; i < tokens.size(); ++i)
+        out << (i ? " " : "") << tokens[i];
+    return out.str();
 }
 
 std::string trim_copy(std::string text)
@@ -1862,13 +1872,18 @@ std::string trim_copy(std::string text)
 
 std::string base_position_command(const std::string& position_command)
 {
-    std::string text = trim_copy(position_command);
-    if (text.rfind("position ", 0) == 0)
-        text.erase(0, 9);
-    const auto moves_pos = text.find(" moves ");
-    if (moves_pos != std::string::npos)
-        text = text.substr(0, moves_pos);
-    return trim_copy(std::move(text));
+    const auto tokens = split_ws(position_command);
+    auto it = tokens.begin();
+    if (it != tokens.end() && *it == "position") ++it;
+    std::ostringstream out;
+    bool first = true;
+    for (; it != tokens.end() && *it != "moves"; ++it)
+    {
+        if (!first) out << ' ';
+        out << *it;
+        first = false;
+    }
+    return out.str();
 }
 
 std::string decode_position_string_to_sfen_with_ply(const std::string& position_command)
