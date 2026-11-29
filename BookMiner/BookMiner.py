@@ -4187,9 +4187,11 @@ def collect_opponent_book_paths()->list[str]:
     return paths
 
 
+OPPONENT_NON_BOARD_MOVES = frozenset(('none', 'None', '0000', 'null', 'pass', 'resign', 'win'))
+
+
 def candidate_best_moves_from_moveinfos(moveinfos:list[MoveInfo], flipped_bookhit:bool, eval_diff:int)->list[tuple[MoveStr, int]]:
-    # "none" denotes the absence of a move, not a candidate to play.
-    moveinfos = [moveinfo for moveinfo in moveinfos if moveinfo.move not in ('none', 'None', '0000')]
+    moveinfos = [moveinfo for moveinfo in moveinfos if moveinfo.move not in OPPONENT_NON_BOARD_MOVES]
     if not moveinfos:
         return []
 
@@ -4226,11 +4228,11 @@ def candidate_best_moves_for_sfen(book:Book, sfen:Sfen, eval_diff:int)->list[tup
 
 def find_probe_moves_with_flip(probe:BookLib.BookProbe, sfen:Sfen)->tuple[list[BookLib.BookMove] | None, bool]:
     moves = probe.probe(sfen)
-    if moves and any(move.move not in ('none', 'None', '0000') for move in moves):
+    if moves and any(move.move not in OPPONENT_NON_BOARD_MOVES for move in moves):
         return moves, False
 
     flipped = probe.probe(flipped_sfen(sfen))
-    if flipped and any(move.move not in ('none', 'None', '0000') for move in flipped):
+    if flipped and any(move.move not in OPPONENT_NON_BOARD_MOVES for move in flipped):
         return flipped, True
     return (moves, False) if moves is not None else (flipped, flipped is not None)
 
@@ -4242,7 +4244,7 @@ def candidate_best_moves_for_probe(probe:BookLib.BookProbe, sfen:Sfen, eval_diff
 
     # YBB probes may contain repeated moves; the last value is authoritative.
     book_moves = list({move.move: move for move in book_moves}.values())
-    book_moves = [move for move in book_moves if move.move not in ('none', 'None', '0000')]
+    book_moves = [move for move in book_moves if move.move not in OPPONENT_NON_BOARD_MOVES]
 
     best_eval : int | None = None
     for book_move in book_moves:

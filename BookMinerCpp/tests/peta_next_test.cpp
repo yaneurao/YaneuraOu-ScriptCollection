@@ -624,6 +624,42 @@ int main(int argc, char** argv)
         const auto opponent_moves_after_none = candidate_best_moves_for_probe(none_probe, board.sfen(), 0);
         if (opponent_moves_after_none.size() != 1 || opponent_moves_after_none.front().move != "3c3d")
             throw std::runtime_error("opponent probe ignored flipped entry behind a none move");
+        for (const auto* special : {"none", "null", "resign", "win"})
+        {
+            bookminer::PositionInfo mixed;
+            mixed.moves = {{bookminer::move16_from_usi(special), 100, 0},
+                           {bookminer::move16_from_usi("3c3d"), 0, 0}};
+            const auto candidates = candidate_best_moves_from_position(mixed, false, 0);
+            if (candidates.size() != 1 || candidates.front().move != "3c3d")
+                throw std::runtime_error("opponent candidate selection accepted a special move");
+            bookminer::BookStore special_book;
+            special_book.merge_position(board.sfen_with_ply(), 2,
+                                        {{bookminer::move16_from_usi(special), 100, 0}});
+            special_book.merge_position(flipped, 2,
+                {{bookminer::flipped_move16(bookminer::move16_from_usi("3c3d")), 0, 0}});
+            const auto book_candidates = candidate_best_moves_for_sfen(special_book, board.sfen(), 0);
+            if (book_candidates.size() != 1 || book_candidates.front().move != "3c3d")
+                throw std::runtime_error("opponent book ignored flipped entry behind a special move");
+            struct SpecialProbe : bookminer::BookProbe {
+                bookminer::BookStore& book;
+                std::string direct;
+                std::uint16_t move;
+                SpecialProbe(bookminer::BookStore& source, std::string sfen, std::uint16_t m)
+                    : book(source), direct(std::move(sfen)), move(m) {}
+                std::optional<bookminer::PositionInfo> find_position_copy(const std::string& sfen) override
+                {
+                    if (sfen == direct) {
+                        bookminer::PositionInfo position;
+                        position.moves = {{move, 100, 0}};
+                        return position;
+                    }
+                    return book.find_position_copy(sfen);
+                }
+            } special_probe(normal, board.sfen(), bookminer::move16_from_usi(special));
+            const auto flipped_candidates = candidate_best_moves_for_probe(special_probe, board.sfen(), 0);
+            if (flipped_candidates.size() != 1 || flipped_candidates.front().move != "3c3d")
+                throw std::runtime_error("opponent probe ignored flipped entry behind a special move");
+        }
         normal.merge_position(flipped, 2, {
             {bookminer::flipped_move16(bookminer::move16_from_usi("8c8d")), 10, 1},
             {bookminer::flipped_move16(bookminer::move16_from_usi("3c3d")), 0, 1}});

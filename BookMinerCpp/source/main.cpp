@@ -3306,6 +3306,21 @@ struct CandidateBookMove {
     int eval = 0;
 };
 
+bool is_opponent_board_move(std::uint16_t move16)
+{
+    static const auto none = bookminer::move16_from_usi("none");
+    static const auto null = bookminer::move16_from_usi("null");
+    static const auto resign = bookminer::move16_from_usi("resign");
+    static const auto win = bookminer::move16_from_usi("win");
+    return move16 != none && move16 != null && move16 != resign && move16 != win;
+}
+
+bool has_opponent_board_move(const bookminer::PositionInfo* position)
+{
+    return position && std::any_of(position->moves.begin(), position->moves.end(),
+        [](const auto& move) { return is_opponent_board_move(move.move16); });
+}
+
 std::vector<CandidateBookMove> candidate_best_moves_from_position(
     const bookminer::PositionInfo& position,
     bool flipped,
@@ -3316,10 +3331,9 @@ std::vector<CandidateBookMove> candidate_best_moves_from_position(
 
     int best_eval = std::numeric_limits<int>::min();
     bool has_best = false;
-    const auto no_move = bookminer::move16_from_usi("none");
     for (const auto& moveinfo : position.moves)
     {
-        if (moveinfo.move16 == no_move)
+        if (!is_opponent_board_move(moveinfo.move16))
             continue;
         best_eval = std::max(best_eval, static_cast<int>(moveinfo.eval));
         has_best = true;
@@ -3331,7 +3345,7 @@ std::vector<CandidateBookMove> candidate_best_moves_from_position(
     const std::int64_t eval_low = static_cast<std::int64_t>(best_eval) - eval_diff;
     for (const auto& moveinfo : position.moves)
     {
-        if (moveinfo.move16 == no_move)
+        if (!is_opponent_board_move(moveinfo.move16))
             continue;
         const int eval = static_cast<int>(moveinfo.eval);
         if (eval < eval_low)
@@ -3352,7 +3366,13 @@ std::vector<CandidateBookMove> candidate_best_moves_for_sfen(
     const auto hit = find_peta_position_with_flip(peta_book, sfen);
     if (hit.position == nullptr)
         return {};
-    return candidate_best_moves_from_position(*hit.position, hit.flipped, eval_diff);
+    auto moves = candidate_best_moves_from_position(*hit.position, hit.flipped, eval_diff);
+    if (!moves.empty() || hit.flipped)
+        return moves;
+    const auto key = bookminer::PackedSfen::from_sfen(sfen);
+    const auto* flipped = peta_book.find_position(key.flipped());
+    return flipped ? candidate_best_moves_from_position(*flipped, true, eval_diff)
+                   : std::vector<CandidateBookMove>{};
 }
 
 struct ProbePositionHit {
@@ -3363,10 +3383,10 @@ struct ProbePositionHit {
 ProbePositionHit find_probe_position_with_flip(bookminer::BookProbe& probe, const std::string& sfen)
 {
     auto direct = probe.find_position_copy(sfen);
-    if (direct && has_playable_peta_move(&*direct))
+    if (direct && has_opponent_board_move(&*direct))
         return {std::move(direct), false};
     auto flipped = probe.find_position_copy(bookminer::flipped_sfen(sfen));
-    if (flipped && has_playable_peta_move(&*flipped))
+    if (flipped && has_opponent_board_move(&*flipped))
         return {std::move(flipped), true};
     if (direct) return {std::move(direct), false};
     if (flipped) return {std::move(flipped), true};

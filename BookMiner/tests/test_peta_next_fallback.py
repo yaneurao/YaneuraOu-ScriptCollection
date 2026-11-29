@@ -16,6 +16,29 @@ spec.loader.exec_module(miner)
 
 
 class PetaNextFallbackTest(unittest.TestCase):
+    def test_opponent_excludes_special_moves_before_selecting_and_flipping(self):
+        board = miner.cshogi.Board()
+        board.push_usi('7g7f')
+        sfen = miner.trim_sfen(board.sfen())
+        flipped = miner.flipped_sfen(sfen)
+        valid = miner.BookLib.BookMove('3c3d', 'none', 0, 1, 0)
+        reflected = miner.BookLib.BookMove(miner.flipped_move('3c3d'), 'none', 0, 1, 0)
+        for text in ('none', 'None', '0000', 'null', 'pass', 'resign', 'win'):
+            with self.subTest(move=text):
+                special = miner.BookLib.BookMove(text, 'none', 100, 1, 0)
+                class Probe:
+                    def __init__(self, direct): self.direct = direct
+                    def probe(self, key):
+                        return self.direct if key == sfen else [reflected] if key == flipped else None
+                self.assertEqual(miner.candidate_best_moves_for_probe(Probe([special, valid]), sfen, 0),
+                                 [('3c3d', 0)])
+                self.assertEqual(miner.candidate_best_moves_for_probe(Probe([special]), sfen, 0),
+                                 [('3c3d', 0)])
+                book = miner.Book()
+                book.body[sfen] = miner.PositionInfo([miner.MoveInfo(text, 100, 1)], 2)
+                book.body[flipped] = miner.PositionInfo([miner.MoveInfo(reflected.move, 0, 1)], 2)
+                self.assertEqual(miner.candidate_best_moves_for_sfen(book, sfen, 0), [('3c3d', 0)])
+
     def test_opponent_db_probe_skips_unevaluated_and_reads_comma_moves(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'opponent.db'
