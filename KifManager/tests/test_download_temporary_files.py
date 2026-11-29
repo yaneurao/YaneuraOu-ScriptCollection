@@ -15,6 +15,32 @@ import shogidb2_kif_downloader as shogidb2
 
 
 class DownloadTemporaryTests(unittest.TestCase):
+    def test_7z_truncated_member_preserves_existing_output(self):
+        for module in (denryu, wcsc):
+            with self.subTest(module=module.__name__), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                output, work = root / 'output', root / 'work'
+                output.mkdir()
+                work.mkdir()
+                existing = output / 'a.csa'
+                existing.write_bytes(b'previous')
+                entries = [SimpleNamespace(filename='a.csa', is_file=True, uncompressed=4),
+                           SimpleNamespace(filename='b.csa', is_file=True, uncompressed=4)]
+                class Archive:
+                    def __init__(self, *args, **kwargs): pass
+                    def __enter__(self): return self
+                    def __exit__(self, *args): pass
+                    def list(self): return entries
+                    def extract(self, *, path, targets):
+                        (path / 'a.csa').write_bytes(b'full')
+                        (path / 'b.csa').write_bytes(b'bad')
+                error_type = module.DenryuDownloadError if module is denryu else module.DownloadError
+                with patch.dict(sys.modules, {'py7zr': SimpleNamespace(SevenZipFile=Archive)}):
+                    with self.assertRaisesRegex(error_type, '展開サイズが一致しません'):
+                        module.extract_7z_archive(root / 'input.7z', output, work, True, None)
+                self.assertEqual(existing.read_bytes(), b'previous')
+                self.assertEqual(list(output.iterdir()), [existing])
+
     def test_7z_duplicate_and_missing_members_preserve_existing_output(self):
         for module in (denryu, wcsc):
             for duplicate in (False, True):

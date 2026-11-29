@@ -568,28 +568,32 @@ def extract_7z_archive(
     staging_dir = work_dir / "7z-extract"
     staging_dir.mkdir(parents=True, exist_ok=True)
     with py7zr.SevenZipFile(archive_path, mode="r") as archive:
-        file_names = [
-            info.filename
+        entries = [
+            info
             for info in archive.list()
             if getattr(info, "is_file", False) and not should_skip_archive_member(info.filename)
         ]
+        file_names = [info.filename for info in entries]
         sources = []
         seen = set()
-        for name in file_names:
+        for info in entries:
+            name = info.filename
             source = safe_archive_member_path(staging_dir, name)
             destination = safe_archive_member_path(output_dir, name)
             key = os.path.normcase(str(destination.resolve()))
             if key in seen:
                 raise DownloadError(f"アーカイブ内の出力先が重複しています: {name}")
             seen.add(key)
-            sources.append((name, source))
+            sources.append((name, source, getattr(info, "uncompressed", None)))
         archive.extract(path=staging_dir, targets=file_names)
 
-    for name, source in sources:
+    for name, source, expected_size in sources:
         safe_archive_member_path(staging_dir, name)
         if not source.is_file():
             raise DownloadError(f"アーカイブの項目を展開できませんでした: {name}")
-    files = sorted(source for _, source in sources)
+        if expected_size is not None and source.stat().st_size != expected_size:
+            raise DownloadError(f"アーカイブの展開サイズが一致しません: {name}")
+    files = sorted(source for _, source, _ in sources)
     if log is not None:
         log("extractor   : py7zr\n")
         log(f"files        : {len(files)}\n")
