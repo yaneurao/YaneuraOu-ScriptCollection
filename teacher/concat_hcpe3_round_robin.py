@@ -26,8 +26,10 @@ import numpy as np
 
 try:
     from .input_files import discover_files
+    from .output_names import validate_output_prefix
 except ImportError:
     from input_files import discover_files
+    from output_names import validate_output_prefix
 
 
 HCPE3_HEADER_SIZE = 36
@@ -1036,6 +1038,7 @@ def run_shuffle_positions(args, sources: list[SourceSpec], progress: ProgressRep
 
 def main() -> None:
     args = parse_args()
+    validate_output_prefix(args.prefix)
 
     if args.digits <= 0:
         raise ValueError("--digits must be positive")

@@ -21,6 +21,11 @@ import tempfile
 
 import numpy as np
 
+try:
+    from .output_names import validate_output_prefix
+except ImportError:
+    from output_names import validate_output_prefix
+
 COMMON_LIB_DIR = Path(__file__).resolve().parents[1] / "CommonLib"
 sys.path.insert(0, str(COMMON_LIB_DIR))
 
@@ -315,8 +320,7 @@ def validate_args(args: argparse.Namespace) -> None:
         raise ValueError("--chunk-records must be positive")
     if args.digits <= 0:
         raise ValueError("--digits must be positive")
-    if not args.prefix:
-        raise ValueError("--prefix must not be empty")
+    validate_output_prefix(args.prefix)
 
 
 def main() -> None:

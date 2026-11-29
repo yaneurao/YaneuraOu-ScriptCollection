@@ -20,9 +20,11 @@ import tempfile
 try:
     from .atomic_output import atomic_binary_output, atomic_text_output
     from .input_files import discover_files
+    from .output_names import validate_output_prefix
 except ImportError:
     from atomic_output import atomic_binary_output, atomic_text_output
     from input_files import discover_files
+    from output_names import validate_output_prefix
 
 
 COPY_BUFFER_SIZE = 16 * 1024 * 1024
@@ -170,6 +172,7 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
+    validate_output_prefix(args.prefix)
 
     if args.digits <= 0:
         raise ValueError("--digits must be positive")
