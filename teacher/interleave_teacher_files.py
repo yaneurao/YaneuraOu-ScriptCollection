@@ -293,10 +293,12 @@ def main() -> None:
         for item, size in zip(items, sizes):
             (staged_outputs / item.output_file.name).replace(item.output_file)
             print(f"{item.output_file} <- {item.input_file} ({size} bytes)")
-        if not args.no_manifest:
-            staged_manifest.replace(manifest_path)
         for old_output in obsolete_manifest_outputs(old_outputs, items):
             old_output.unlink(missing_ok=True)
+        # Keep the old manifest until cleanup succeeds, so a failed cleanup can
+        # be retried and its remaining obsolete files are still discoverable.
+        if not args.no_manifest:
+            staged_manifest.replace(manifest_path)
 
     print("sources", len(sources))
     print("output_files", len(items))

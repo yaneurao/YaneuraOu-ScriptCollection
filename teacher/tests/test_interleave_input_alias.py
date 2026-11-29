@@ -13,6 +13,36 @@ import interleave_teacher_files as interleave
 
 
 class InterleaveInputAliasTests(unittest.TestCase):
+    def test_failed_cleanup_keeps_manifest_for_retry(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'source', root / 'output'
+            source.mkdir()
+            (source / 'a.hcpe3').write_bytes(b'A')
+            (source / 'b.hcpe3').write_bytes(b'B')
+            command = [sys.executable, str(SCRIPT), '-s', str(source), '-o', str(output)]
+            first = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(first.returncode, 0, first.stderr)
+            stale = output / '0002-b.hcpe3'
+            manifest = output / 'interleaved-manifest.tsv'
+            old_manifest = manifest.read_bytes()
+            (source / 'b.hcpe3').unlink()
+            original_unlink = Path.unlink
+            def blocked(path, *args, **kwargs):
+                if path == stale:
+                    raise PermissionError('file is in use')
+                return original_unlink(path, *args, **kwargs)
+            with patch.object(sys, 'argv', [str(SCRIPT), '-s', str(source), '-o', str(output), '--force']), \
+                 patch.object(Path, 'unlink', blocked):
+                with self.assertRaisesRegex(PermissionError, 'file is in use'):
+                    interleave.main()
+            self.assertTrue(stale.exists())
+            self.assertEqual(manifest.read_bytes(), old_manifest)
+            retry = subprocess.run(command + ['--force'], capture_output=True, text=True)
+            self.assertEqual(retry.returncode, 0, retry.stderr)
+            self.assertFalse(stale.exists())
+            self.assertEqual((output / '0001-a.hcpe3').read_bytes(), b'A')
+
     @unittest.skipUnless(os.name == 'nt', 'requires a Windows case-insensitive filesystem')
     def test_force_keeps_output_when_source_name_changes_case(self):
         with tempfile.TemporaryDirectory() as directory:
