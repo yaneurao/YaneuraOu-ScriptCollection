@@ -10,6 +10,31 @@ import kif_extractor_common as extractor
 
 
 class MultipleCsaGamesTest(unittest.TestCase):
+    def test_comma_separated_statements_preserve_moves_and_game_boundaries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'games.csa'
+            source.write_text(
+                "V2.2,N+Alice,N-Bob\n'black_rate: 4000\n'white_rate: 4100\n"
+                "PI,+,+7776FU,T1,-3334FU,T2,%TORYO,/\n"
+                "V2.2,N+Carol,N-Dave\n'black_rate: 4200\n'white_rate: 4300\n"
+                "PI,+,+2726FU,T1,-8384FU,T2\n'** 50, comment\n%TORYO\n")
+            games = extractor.parse_csa(source, include_eval_records=True)
+            self.assertEqual([(g.black, g.white, g.moves) for g in games], [
+                ('Alice', 'Bob', ['7g7f', '3c3d']), ('Carol', 'Dave', ['2g2f', '8c8d'])])
+            self.assertEqual([g.black_rating for g in games], [4000, 4200])
+            self.assertEqual([(r.side, r.value) for r in games[1].eval_records],
+                             [(extractor.cshogi.WHITE, 50)])
+            self.assertTrue(extractor.csa_has_multiple_games(source))
+            headers = list(extractor.iter_csa_headers(source, require_date=False))
+            self.assertEqual([(h.black, h.white, h.black_rating) for h in headers],
+                             [('Alice', 'Bob', 4000), ('Carol', 'Dave', 4200)])
+            output = root / 'think.txt'
+            stats = extractor.run_extractor(root, output)
+            self.assertEqual(stats.selected, 2)
+            self.assertEqual(output.read_text().splitlines(),
+                             ['startpos moves 7g7f 3c3d', 'startpos moves 2g2f 8c8d'])
+
     def test_tsumi_winner_is_detected_only_for_a_checkmated_position(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / 'mate.csa'

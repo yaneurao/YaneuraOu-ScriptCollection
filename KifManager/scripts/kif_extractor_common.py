@@ -1142,16 +1142,29 @@ def read_csa_header(
         )
 
 
+def iter_csa_statements(lines):
+    """Expand CSA comma-separated statements, keeping comment text intact."""
+    for line in lines:
+        comma = b"," if isinstance(line, bytes) else ","
+        comment = b"'" if isinstance(line, bytes) else "'"
+        parts = line.split(comma)
+        for index, part in enumerate(parts):
+            if part.lstrip().startswith(comment):
+                yield comma.join(parts[index:])
+                break
+            yield part
+
+
 def iter_csa_headers(path: Path, *, require_date: bool = True) -> Iterable[CsaHeader]:
     """Read each game's header while skipping its move lines without decoding them."""
     with path.open("rb") as file:
-        for is_separator, section in itertools.groupby(file, key=lambda line: line.strip() == b"/"):
+        for is_separator, section in itertools.groupby(iter_csa_statements(file), key=lambda line: line.strip() == b"/"):
             if not is_separator:
                 yield scan_csa_header_lines(decode_lines(section), require_date=require_date)
 
 
 def decode_lines(lines: Iterable[bytes]) -> Iterable[str]:
-    for raw_line in lines:
+    for raw_line in iter_csa_statements(lines):
         for encoding in ("utf-8-sig", "utf-8", "cp932", "shift_jis"):
             try:
                 yield raw_line.decode(encoding)
@@ -1290,7 +1303,7 @@ def should_skip_by_csa_header(
 
 def csa_has_multiple_games(path: Path) -> bool:
     with path.open("rb") as file:
-        return any(line.strip() == b"/" for line in file)
+        return any(line.strip() == b"/" for line in iter_csa_statements(file))
 
 
 def csa_header_date_is_authoritative(path: Path, header: CsaHeader, *, multiple_games: bool) -> bool:
@@ -1415,7 +1428,7 @@ def extract_csa_eval_records_from_lines(lines: Iterable[str]) -> list[EvalRecord
     last_side: int | None = None
     last_record: int | None = None
 
-    for raw_line in lines:
+    for raw_line in iter_csa_statements(lines):
         line = raw_line.strip()
         if not line:
             continue
@@ -1500,7 +1513,8 @@ def parse_csa(
     require_names: bool = True,
 ) -> list[GameRecord]:
     text = read_text(path)
-    parsed_games = CSA.Parser.parse_str(remove_pre_move_eval_comments(text))
+    statements = list(iter_csa_statements(text.splitlines()))
+    parsed_games = CSA.Parser.parse_str(remove_pre_move_eval_comments("\n".join(statements) + "\n"))
     if not parsed_games:
         raise ParseError("no CSA game found")
 
@@ -1509,7 +1523,7 @@ def parse_csa(
     sections = None
     if len(parsed_games) > 1:
         sections = [[]]
-        for line in text.splitlines():
+        for line in statements:
             if line.strip() == "/":
                 sections.append([])
             else:
@@ -1521,8 +1535,8 @@ def parse_csa(
         if not moves:
             continue
         if sections is None:
-            header = scan_csa_header_lines(text.splitlines())
-            eval_records = extract_csa_eval_records_from_lines(text.splitlines()) if include_eval_records else []
+            header = scan_csa_header_lines(statements)
+            eval_records = extract_csa_eval_records_from_lines(statements) if include_eval_records else []
         else:
             header = scan_csa_header_lines(sections[index])
             eval_records = extract_csa_eval_records_from_lines(sections[index]) if include_eval_records else []
