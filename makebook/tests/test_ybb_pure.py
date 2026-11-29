@@ -22,6 +22,31 @@ from YaneuraOuBookLib import read_yaneuraou_book
 
 
 class PureYbbTests(unittest.TestCase):
+    def test_ybb_duplicate_uses_last_record_before_sorting(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            binary = root / 'book.ybb'
+            board = cshogi.Board()
+            first = booklib.usi_to_move16(board, '7g7f')
+            second = booklib.usi_to_move16(board, '2g2f')
+            binary.write_bytes(booklib.YBB_HEADER_STRUCT.pack(booklib.YBB_MAGIC, 1, booklib.YBB_FLAG_MOVE_DEPTH)
+                               + booklib.YBB_INDEX_STRUCT.pack(booklib.pack_sfen(board), 0, 1, 3)
+                               + booklib.YBB_MOVE_DEPTH_STRUCT.pack(first, -100, 10)
+                               + booklib.YBB_MOVE_DEPTH_STRUCT.pack(second, 0, 20)
+                               + booklib.YBB_MOVE_DEPTH_STRUCT.pack(first, 100, 30))
+            direct = read_yaneuraou_book(str(binary))[board.sfen()]
+            with booklib.YbbBookProbe(binary) as probe:
+                probed = probe.probe(board.sfen())
+            self.assertEqual(direct, probed)
+            self.assertEqual([(move.move, move.value, move.depth) for move in direct],
+                             [('7g7f', 100, 30), ('2g2f', 0, 20)])
+            for converter in (pure.convert_ybb_to_db, native_to_db.convert_ybb_to_db):
+                with self.subTest(converter=converter.__module__):
+                    output, work = root / f'{converter.__module__}.db', root / converter.__module__
+                    work.mkdir()
+                    converter(binary, output, work, 10, 1024, 2)
+                    self.assertEqual(read_yaneuraou_book(str(output))[board.sfen()], direct)
+
     def test_ybb_missing_move_counts_stay_absent_when_read_or_converted(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

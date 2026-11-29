@@ -1157,15 +1157,15 @@ def ybb_record_to_db_block(packed_sfen: bytes, ply: int, moves_blob: bytes, flag
     sfen = unpack_sfen_text(packed_sfen, ply)
     sfen_no_ply = trim_number(sfen)
     move_struct = YBB_MOVE_DEPTH_STRUCT if flags & YBB_FLAG_MOVE_DEPTH else YBB_MOVE_STRUCT
-    moves: list[tuple[int, int, int]] = []
+    moves_by_id: dict[int, tuple[int, int, int]] = {}
     for offset in range(0, len(moves_blob), move_struct.size):
         if flags & YBB_FLAG_MOVE_DEPTH:
             move16, value, depth = move_struct.unpack(moves_blob[offset : offset + move_struct.size])
         else:
             move16, value = move_struct.unpack(moves_blob[offset : offset + move_struct.size])
             depth = 0
-        moves.append((move16, value, depth))
-    moves.sort(key=lambda item: item[1], reverse=True)
+        moves_by_id[move16] = (move16, value, depth)
+    moves = sorted(moves_by_id.values(), key=lambda item: item[1], reverse=True)
 
     lines = [f"sfen {sfen_no_ply} {ply}\n"]
     for move16, value, depth in moves:
