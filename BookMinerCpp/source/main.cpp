@@ -3363,10 +3363,10 @@ struct ProbePositionHit {
 ProbePositionHit find_probe_position_with_flip(bookminer::BookProbe& probe, const std::string& sfen)
 {
     auto direct = probe.find_position_copy(sfen);
-    if (direct && !direct->moves.empty())
+    if (direct && has_playable_peta_move(&*direct))
         return {std::move(direct), false};
     auto flipped = probe.find_position_copy(bookminer::flipped_sfen(sfen));
-    if (flipped && !flipped->moves.empty())
+    if (flipped && has_playable_peta_move(&*flipped))
         return {std::move(flipped), true};
     if (direct) return {std::move(direct), false};
     if (flipped) return {std::move(flipped), true};

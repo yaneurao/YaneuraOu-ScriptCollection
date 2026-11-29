@@ -607,6 +607,23 @@ int main(int argc, char** argv)
         const auto opponent_moves = candidate_best_moves_for_probe(probe, board.sfen(), 0);
         if (opponent_moves.size() != 1 || opponent_moves.front().move != "3c3d")
             throw std::runtime_error("opponent probe ignored explored flipped entry behind an empty one");
+        struct NoneProbe : bookminer::BookProbe {
+            bookminer::BookStore& book;
+            std::string direct;
+            NoneProbe(bookminer::BookStore& source, std::string sfen) : book(source), direct(std::move(sfen)) {}
+            std::optional<bookminer::PositionInfo> find_position_copy(const std::string& sfen) override
+            {
+                if (sfen == direct) {
+                    bookminer::PositionInfo position;
+                    position.moves = {{bookminer::move16_from_usi("none"), 100, 0}};
+                    return position;
+                }
+                return book.find_position_copy(sfen);
+            }
+        } none_probe(normal, board.sfen());
+        const auto opponent_moves_after_none = candidate_best_moves_for_probe(none_probe, board.sfen(), 0);
+        if (opponent_moves_after_none.size() != 1 || opponent_moves_after_none.front().move != "3c3d")
+            throw std::runtime_error("opponent probe ignored flipped entry behind a none move");
         normal.merge_position(flipped, 2, {
             {bookminer::flipped_move16(bookminer::move16_from_usi("8c8d")), 10, 1},
             {bookminer::flipped_move16(bookminer::move16_from_usi("3c3d")), 0, 1}});

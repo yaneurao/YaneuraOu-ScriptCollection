@@ -4213,19 +4213,24 @@ def candidate_best_moves_from_moveinfos(moveinfos:list[MoveInfo], flipped_bookhi
 
 
 def candidate_best_moves_for_sfen(book:Book, sfen:Sfen, eval_diff:int)->list[tuple[MoveStr, int]]:
-    position_info, flipped_bookhit = find_peta_position_with_flip(book, sfen)
-    if position_info is None:
+    direct = book.body.get(sfen)
+    if direct is not None:
+        moves = candidate_best_moves_from_moveinfos(direct.moveinfos, False, eval_diff)
+        if moves:
+            return moves
+    flipped = book.body.get(flipped_sfen(sfen))
+    if flipped is None:
         return []
-    return candidate_best_moves_from_moveinfos(position_info.moveinfos, flipped_bookhit, eval_diff)
+    return candidate_best_moves_from_moveinfos(flipped.moveinfos, True, eval_diff)
 
 
 def find_probe_moves_with_flip(probe:BookLib.BookProbe, sfen:Sfen)->tuple[list[BookLib.BookMove] | None, bool]:
     moves = probe.probe(sfen)
-    if moves:
+    if moves and any(move.move not in ('none', 'None', '0000') for move in moves):
         return moves, False
 
     flipped = probe.probe(flipped_sfen(sfen))
-    if flipped:
+    if flipped and any(move.move not in ('none', 'None', '0000') for move in flipped):
         return flipped, True
     return (moves, False) if moves is not None else (flipped, flipped is not None)
 

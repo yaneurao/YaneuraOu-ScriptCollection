@@ -177,6 +177,23 @@ class PetaNextFallbackTest(unittest.TestCase):
             with miner.BookLib.open_book_probe(path) as probe:
                 self.assertEqual(miner.candidate_best_moves_for_probe(probe, sfen, 0), [('3c3d', 0)])
 
+    def test_opponent_uses_flipped_moves_behind_direct_none(self):
+        board = miner.cshogi.Board()
+        board.push_usi('7g7f')
+        sfen = miner.trim_sfen(board.sfen())
+        flipped = miner.flipped_sfen(sfen)
+        none = miner.BookLib.BookMove('none', 'none', 100, 1, 0)
+        move = miner.BookLib.BookMove(miner.flipped_move('3c3d'), 'none', 0, 1, 0)
+        book = miner.Book()
+        book.body[sfen] = miner.PositionInfo([miner.MoveInfo('none', 100, 1)], 2)
+        book.body[flipped] = miner.PositionInfo([miner.MoveInfo(move.move, 0, 1)], 2)
+        self.assertEqual(miner.candidate_best_moves_for_sfen(book, sfen, 0), [('3c3d', 0)])
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'opponent.ybb'
+            miner.BookLib.write_ybb_book({sfen + ' 2': [none], flipped + ' 2': [move]}, path)
+            with miner.BookLib.open_book_probe(path) as probe:
+                self.assertEqual(miner.candidate_best_moves_for_probe(probe, sfen, 0), [('3c3d', 0)])
+
     def test_rebased_paths_keep_distinct_eval_widths(self):
         first = 'startpos moves 5i5h 5a5b 5h5i'
         second = 'startpos moves 5i4h 5a5b 4h5i'
