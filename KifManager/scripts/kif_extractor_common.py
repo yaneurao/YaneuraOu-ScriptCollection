@@ -197,8 +197,8 @@ class Stats:
 
 @dataclass(frozen=True)
 class PlayerFilters:
-    both_patterns: Sequence[re.Pattern[str]]
-    either_patterns: Sequence[re.Pattern[str]]
+    both_patterns: Sequence[re.Pattern[str]] | None
+    either_patterns: Sequence[re.Pattern[str]] | None
 
 
 @dataclass(frozen=True)
@@ -619,9 +619,9 @@ def validate_unique_archive_member_paths(member_names: Iterable[str], destinatio
         targets.add(target)
 
 
-def load_player_patterns(path: Path | None) -> list[re.Pattern[str]]:
+def load_player_patterns(path: Path | None) -> list[re.Pattern[str]] | None:
     if path is None:
-        return []
+        return None
 
     text = read_text(path)
     patterns: list[re.Pattern[str]] = []
@@ -643,13 +643,13 @@ def player_matches(name: str, patterns: Sequence[re.Pattern[str]]) -> bool:
 def player_filters_pass(black: str, white: str, player_filters: PlayerFilters) -> bool:
     conditions: list[bool] = []
 
-    if player_filters.both_patterns:
+    if player_filters.both_patterns is not None:
         conditions.append(
             player_matches(black, player_filters.both_patterns)
             and player_matches(white, player_filters.both_patterns)
         )
 
-    if player_filters.either_patterns:
+    if player_filters.either_patterns is not None:
         conditions.append(
             player_matches(black, player_filters.either_patterns)
             or player_matches(white, player_filters.either_patterns)
@@ -1321,15 +1321,15 @@ def should_skip_by_csa_header(
     if path.suffix.lower() not in {".csa", ".csv"}:
         return False
     if (
-        not player_filters.both_patterns
-        and not player_filters.either_patterns
+        player_filters.both_patterns is None
+        and player_filters.either_patterns is None
         and date_filter is None
     ):
         return False
 
     header = read_csa_header(
         path,
-        require_names=bool(player_filters.both_patterns or player_filters.either_patterns),
+        require_names=(player_filters.both_patterns is not None or player_filters.either_patterns is not None),
         require_ratings=False,
         require_date=date_filter is not None,
     )
@@ -1983,7 +1983,8 @@ def collect_games_from_roots(
                 path,
                 include_eval_records=reversal_threshold is not None,
                 allow_non_startpos=allow_non_startpos,
-                require_names=(source_kind is not None or bool(player_filters.both_patterns or player_filters.either_patterns)),
+                require_names=(source_kind is not None or player_filters.both_patterns is not None
+                               or player_filters.either_patterns is not None),
             )
         except OSError:
             raise
