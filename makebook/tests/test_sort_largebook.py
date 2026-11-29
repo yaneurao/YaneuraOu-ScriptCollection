@@ -69,6 +69,39 @@ class LargeBookSortTests(unittest.TestCase):
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(moves(output), expected)
 
+    def test_special_moves_survive_db_and_ybb_sorting(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'input.db'
+            sfen = cshogi.Board().sfen()
+            source.write_text(f'#YANEURAOU-DB2016 1.00\nsfen {sfen}\n'
+                              'none none 10 1 1\nresign none 20 2 1\n'
+                              'null none 30 3 1\nwin none 40 4 1\n')
+            expected = {'none': (10, 1), 'resign': (20, 2),
+                        'null': (30, 3), 'win': (40, 4)}
+            def read_moves(path):
+                book = booklib.read_yaneuraou_book(str(path))
+                return {m.move: (m.value, m.depth) for m in book[sfen]}
+            self.assertEqual(read_moves(source), expected)
+            with booklib.open_book_probe(source) as probe:
+                self.assertEqual({m.move: (m.value, m.depth) for m in probe.probe(sfen)}, expected)
+            import convert_db_to_ybb
+            work = root / 'convert-work'
+            work.mkdir()
+            ybb = root / 'converted.ybb'
+            convert_db_to_ybb.convert_db_to_ybb(source, ybb, work, 10, 1024, 2, True)
+            self.assertEqual(read_moves(ybb), expected)
+            for script in ('sort.py', 'sort_largebook.py'):
+                for extension in ('db', 'ybb'):
+                    with self.subTest(script=script, extension=extension):
+                        output = root / f'{script}.{extension}'
+                        extra = ['--tmp-dir', str(root)] if script == 'sort_largebook.py' else []
+                        result = subprocess.run([sys.executable, str(ROOT / 'makebook' / script),
+                                                 str(source), str(output), *extra],
+                                                capture_output=True, text=True)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(read_moves(output), expected)
+
     def test_equal_moves_keep_first_seen_order_across_merge_passes(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

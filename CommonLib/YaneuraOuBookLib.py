@@ -160,7 +160,7 @@ def split_space_tokens(line: str) -> list[str]:
 
 
 def normalize_move(move: str) -> str:
-    if move in ("", "none", "None", "resign"):
+    if move in ("", "none", "None"):
         return "none"
     return move
 
