@@ -4,7 +4,7 @@ import os
 import shutil
 import struct
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Iterator, TextIO
 
@@ -575,7 +575,7 @@ def write_yaneuraou_book_block(out: TextIO, sfen: str, moves: list[BookMove]) ->
 def normalized_book_entries(
     book: dict[str, list[BookMove]]
 ) -> list[tuple[str, list[BookMove]]]:
-    vectored_book: list[tuple[str, list[BookMove]]] = []
+    normalized_book: dict[str, list[BookMove]] = {}
     book_ply: dict[str, int] = {}
 
     for sfen, moves in book.items():
@@ -583,17 +583,23 @@ def normalized_book_entries(
             continue
 
         normalized_sfen = normalize_sfen(sfen)
-        vectored_book.append((normalized_sfen, moves))
+        if normalized_sfen not in normalized_book:
+            normalized_book[normalized_sfen] = moves
+        else:
+            # insert_book_move updates the new object; do not modify the caller's book.
+            merged_moves = list(normalized_book[normalized_sfen])
+            for move in moves:
+                insert_book_move(merged_moves, replace(move))
+            normalized_book[normalized_sfen] = merged_moves
 
         sfen_left = trim_number(normalized_sfen)
         ply = sfen_ply(normalized_sfen)
         old_ply = book_ply.get(sfen_left)
         book_ply[sfen_left] = ply if old_ply is None else min(old_ply, ply)
 
-    vectored_book.sort(key=lambda item: item[0])
     return [
         (sfen, moves)
-        for sfen, moves in vectored_book
+        for sfen, moves in sorted(normalized_book.items())
         if book_ply[trim_number(sfen)] == sfen_ply(sfen)
     ]
 

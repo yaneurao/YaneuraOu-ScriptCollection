@@ -19,6 +19,30 @@ import YaneuraOuBookLib as booklib
 
 
 class LargeBookSortTests(unittest.TestCase):
+    def test_equivalent_sfen_spellings_merge_before_writing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'input.db'
+            sfen = cshogi.Board().sfen()
+            source.write_text(f'#YANEURAOU-DB2016 1.00\nsfen {sfen}\n'
+                              '7g7f none 10 20 2\n'
+                              f'sfen {sfen[:-1]}01\n'
+                              '7g7f none 15 30 3\n2g2f none 5 10 1\n')
+            book = booklib.read_yaneuraou_book(str(source))
+            for extension in ('db', 'ybb'):
+                with self.subTest(extension=extension):
+                    output = root / f'output.{extension}'
+                    booklib.write_yaneuraou_book(book, str(output))
+                    result = booklib.read_yaneuraou_book(str(output))
+                    self.assertEqual(list(result), [sfen])
+                    moves = {move.move: move for move in result[sfen]}
+                    self.assertEqual(set(moves), {'7g7f', '2g2f'})
+                    self.assertEqual((moves['7g7f'].value, moves['7g7f'].depth), (15, 30))
+                    if extension == 'db':
+                        self.assertEqual(moves['7g7f'].move_count, 5)
+                        self.assertEqual(output.read_text().count('\nsfen '), 1)
+            self.assertEqual(book[f'{sfen[:-1]}01'][0].move_count, 3)
+
     def test_changed_sorted_input_preserves_existing_merge_output(self):
         for extension in ('db', 'ybb'):
             with self.subTest(extension=extension), tempfile.TemporaryDirectory() as directory:
