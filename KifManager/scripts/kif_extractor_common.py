@@ -5,6 +5,7 @@ import argparse
 import contextlib
 import gc
 import html
+import itertools
 import os
 import re
 import shutil
@@ -1924,6 +1925,23 @@ def write_position_lines(games: Sequence[GameRecord], output_path: Path) -> tupl
     return written, skipped_duplicate
 
 
+def validate_extractor_output(input_dir: Path, output_path: Path, player_lists: Sequence[Path | None]) -> None:
+    """Do not replace a kifu, archive, or player-list file used as input."""
+    if not output_path.exists():
+        return
+    for player_list in player_lists:
+        if player_list is not None and player_list.exists() and os.path.samefile(output_path, player_list):
+            raise ValueError(f"output must not be a player-list input: {output_path}")
+
+    # Ordinary .txt outputs cannot themselves be kifu or archives.  Avoid an
+    # additional recursive scan in this common case, including linked names.
+    if output_path.suffix.lower() not in SUPPORTED_SUFFIXES | ARCHIVE_SUFFIXES:
+        return
+    for path in itertools.chain(iter_kifu_files(input_dir), iter_archive_files(input_dir)):
+        if os.path.samefile(output_path, path):
+            raise ValueError(f"output must not be a kifu or archive input: {output_path}")
+
+
 def run_extractor(
     input_dir: Path,
     output_path: Path,
@@ -1947,6 +1965,7 @@ def run_extractor(
     log_target_files: bool = False,
     verbose: bool = False,
 ) -> Stats:
+    validate_extractor_output(input_dir, output_path, (both_player_list, either_player_list))
     player_filters = PlayerFilters(
         load_player_patterns(both_player_list),
         load_player_patterns(either_player_list),

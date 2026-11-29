@@ -11,6 +11,36 @@ import kif_extractor_common as extractor
 
 
 class ExtractorScanErrorsTest(unittest.TestCase):
+    def test_kifu_or_archive_cannot_be_replaced_by_output(self):
+        for name, data in (('game.csa', b'V2.2\nN+Alice\nN-Bob\nPI\n+\n+7776FU\n%TORYO\n'),
+                           ('games.zip', b'archive data')):
+            for kind in ('same', 'hardlink', 'symlink'):
+                with self.subTest(name=name, kind=kind), tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    source = root / name
+                    source.write_bytes(data)
+                    output = source if kind == 'same' else root / ('out' + source.suffix)
+                    if kind == 'hardlink':
+                        os.link(source, output)
+                    elif kind == 'symlink':
+                        try:
+                            output.symlink_to(source)
+                        except OSError as exc:
+                            self.skipTest(f'symlinks unavailable: {exc}')
+                    with self.assertRaisesRegex(ValueError, 'output must not be a kifu or archive'):
+                        extractor.run_extractor(root, output)
+                    self.assertEqual(source.read_bytes(), data)
+
+    def test_player_list_cannot_be_replaced_by_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'game.csa').write_text('V2.2\nN+Alice\nN-Bob\nPI\n+\n+7776FU\n%TORYO\n')
+            players = root / 'players.txt'
+            players.write_text('Alice\n')
+            with self.assertRaisesRegex(ValueError, 'output must not be a player-list'):
+                extractor.run_extractor(root, players, either_player_list=players)
+            self.assertEqual(players.read_text(), 'Alice\n')
+
     def test_archive_search_follows_symlinks_without_following_cycles(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
