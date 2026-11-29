@@ -162,6 +162,8 @@ def split_space_tokens(line: str) -> list[str]:
 def normalize_move(move: str) -> str:
     if move in ("", "none", "None"):
         return "none"
+    if move in ("null", "0000", "pass"):
+        return "null"
     return move
 
 
@@ -734,9 +736,12 @@ def ybb_record_from_book_block(sfen: str, moves: list[BookMove]) -> tuple[bytes,
     if ply < 0 or ply > 65535:
         raise ValueError(f"ply is out of uint16 range: {ply}")
 
-    move_records: list[bytes] = []
-    for move in sorted_book_moves(moves):
+    canonical_moves: list[BookMove] = []
+    for move in moves:
         validate_ybb_move(move)
+        insert_book_move(canonical_moves, replace(move, move=normalize_move(move.move)))
+    move_records: list[bytes] = []
+    for move in sorted_book_moves(canonical_moves):
         move16 = usi_to_move16(board, move.move)
         move_records.append(YBB_MOVE_DEPTH_STRUCT.pack(move16, move.value, move.depth))
     if len(move_records) > 65535:
