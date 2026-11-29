@@ -6,7 +6,6 @@
 #include <fstream>
 #include <limits>
 #include <optional>
-#include <regex>
 #include <sstream>
 #include <stdexcept>
 
@@ -163,9 +162,52 @@ std::vector<std::string> leaf_object_blocks(const std::string& text)
     return blocks;
 }
 
-std::string field_prefix(const std::string& name)
+std::optional<std::size_t> field_value_position(const std::string& object, const std::string& name)
 {
-    return "(^|[\\s,{])[\"']?" + name + "[\"']?\\s*:\\s*";
+    int depth = 0;
+    for (std::size_t pos = 0; pos < object.size();)
+    {
+        const char ch = object[pos];
+        if (ch == '{' || ch == '[') { ++depth; ++pos; continue; }
+        if (ch == '}' || ch == ']') { --depth; ++pos; continue; }
+        std::string key;
+        if (ch == '"' || ch == '\'')
+        {
+            const char quote = ch;
+            const auto begin = ++pos;
+            bool escaped = false;
+            while (pos < object.size())
+            {
+                const char current = object[pos++];
+                if (escaped) { escaped = false; continue; }
+                if (current == '\\') { escaped = true; continue; }
+                if (current == quote) break;
+            }
+            if (pos > begin && object[pos - 1] == quote)
+                key = object.substr(begin, pos - begin - 1);
+        }
+        else if (std::isalpha(static_cast<unsigned char>(ch)) || ch == '_' || ch == '$')
+        {
+            const auto begin = pos++;
+            while (pos < object.size())
+            {
+                const unsigned char current = static_cast<unsigned char>(object[pos]);
+                if (!std::isalnum(current) && current != '_' && current != '$') break;
+                ++pos;
+            }
+            key = object.substr(begin, pos - begin);
+        }
+        else { ++pos; continue; }
+
+        if (depth != 1 || key != name) continue;
+        auto value = pos;
+        while (value < object.size() && std::isspace(static_cast<unsigned char>(object[value]))) ++value;
+        if (value >= object.size() || object[value] != ':') continue;
+        ++value;
+        while (value < object.size() && std::isspace(static_cast<unsigned char>(object[value]))) ++value;
+        return value;
+    }
+    return std::nullopt;
 }
 
 unsigned parse_hex_escape(const std::string& text, std::size_t& pos, int digits, const std::string& name)
@@ -207,11 +249,10 @@ void append_utf8(std::string& out, unsigned codepoint)
 
 std::optional<std::string> string_field(const std::string& object, const std::string& name)
 {
-    const std::regex pattern(field_prefix(name));
-    std::smatch match;
-    if (!std::regex_search(object, match, pattern))
+    const auto found = field_value_position(object, name);
+    if (!found)
         return std::nullopt;
-    std::size_t pos = static_cast<std::size_t>(match.position() + match.length());
+    std::size_t pos = *found;
     if (pos >= object.size() || (object[pos] != '"' && object[pos] != '\''))
         throw std::runtime_error("expected string for " + name);
     const char quote = object[pos++];
@@ -264,20 +305,23 @@ std::optional<std::string> string_field(const std::string& object, const std::st
 
 std::optional<long long> number_field(const std::string& object, const std::string& name)
 {
-    const std::regex pattern(field_prefix(name) + "(-?[0-9]+)");
-    std::smatch match;
-    if (!std::regex_search(object, match, pattern))
+    const auto pos = field_value_position(object, name);
+    if (!pos)
         return std::nullopt;
-    return std::stoll(match[2].str());
+    std::size_t end = *pos;
+    if (end < object.size() && object[end] == '-') ++end;
+    const auto digits = end;
+    while (end < object.size() && std::isdigit(static_cast<unsigned char>(object[end]))) ++end;
+    if (end == digits) return std::nullopt;
+    return std::stoll(object.substr(*pos, end - *pos));
 }
 
 std::optional<std::uint32_t> positive_u32_field(const std::string& object, const std::string& name)
 {
-    const std::regex pattern(field_prefix(name));
-    std::smatch match;
-    if (!std::regex_search(object, match, pattern))
+    const auto found = field_value_position(object, name);
+    if (!found)
         return std::nullopt;
-    const auto pos = static_cast<std::size_t>(match.position() + match.length());
+    const auto pos = *found;
     auto end = pos;
     while (end < object.size() && !std::isspace(static_cast<unsigned char>(object[end]))
            && object[end] != ',' && object[end] != '}' && object[end] != ']')
@@ -286,7 +330,10 @@ std::optional<std::uint32_t> positive_u32_field(const std::string& object, const
     try
     {
         std::size_t parsed = 0;
-        const auto value = std::stoll(text, &parsed, 10);
+        const auto prefix = text.find_first_not_of("+-");
+        const int base = prefix != std::string::npos && text.compare(prefix, 2, "0x") == 0 ? 16 :
+                         prefix != std::string::npos && text.compare(prefix, 2, "0X") == 0 ? 16 : 10;
+        const auto value = std::stoll(text, &parsed, base);
         if (parsed == text.size() && value > 0
             && static_cast<unsigned long long>(value) <= std::numeric_limits<std::uint32_t>::max())
             return static_cast<std::uint32_t>(value);
@@ -297,10 +344,9 @@ std::optional<std::uint32_t> positive_u32_field(const std::string& object, const
 
 std::optional<double> node_ratio_field(const std::string& object, const std::string& name)
 {
-    const std::regex pattern(field_prefix(name));
-    std::smatch match;
-    if (!std::regex_search(object, match, pattern)) return std::nullopt;
-    const auto pos = static_cast<std::size_t>(match.position() + match.length());
+    const auto found = field_value_position(object, name);
+    if (!found) return std::nullopt;
+    const auto pos = *found;
     auto end = pos;
     while (end < object.size() && !std::isspace(static_cast<unsigned char>(object[end]))
            && object[end] != ',' && object[end] != '}' && object[end] != ']') ++end;
@@ -376,10 +422,16 @@ BookMinerSettings load_book_miner_settings(const std::vector<std::filesystem::pa
 
     const std::string text = strip_json5_comments(read_text_file(selected));
 
-    if (auto value = number_field(text, "auto_save_interval_seconds"))
-        settings.auto_save_interval_seconds = static_cast<int>(std::max<long long>(1, *value));
-    if (auto value = number_field(text, "max_book_ply"))
-        settings.max_book_ply = static_cast<int>(std::max<long long>(1, *value));
+    const auto apply_positive_int = [&](const std::string& name, int& target) {
+        if (auto value = positive_u32_field(text, name))
+        {
+            if (*value > static_cast<std::uint32_t>(std::numeric_limits<int>::max()))
+                throw std::runtime_error("integer out of range for " + name);
+            target = static_cast<int>(*value);
+        }
+    };
+    apply_positive_int("auto_save_interval_seconds", settings.auto_save_interval_seconds);
+    apply_positive_int("max_book_ply", settings.max_book_ply);
     if (auto value = node_ratio_field(text, "consecutive_node_ratio"))
         settings.consecutive_node_ratio = *value;
     const auto trim_setting = [](const std::string& value, const std::string& name) {

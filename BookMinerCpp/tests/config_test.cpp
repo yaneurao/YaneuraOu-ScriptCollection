@@ -17,6 +17,30 @@ int main(int argc, char** argv)
         throw std::runtime_error("peta shock defaults changed");
     {
         std::ofstream out(path);
+        out << R"({memo: ' max_book_ply: 7, peta_shock_threads: 99', nested: {max_book_ply: 3}, max_book_ply: 180, peta_shock_threads: 4})";
+    }
+    const auto guarded = bookminer::load_book_miner_settings({path});
+    if (guarded.max_book_ply != 180 || guarded.peta_shock_threads != 4)
+        throw std::runtime_error("nested fields or string contents were mistaken for top-level settings");
+    {
+        std::ofstream out(path);
+        out << "{auto_save_interval_seconds: 0x78, max_book_ply: +200}";
+    }
+    const auto integer_settings = bookminer::load_book_miner_settings({path});
+    if (integer_settings.auto_save_interval_seconds != 120 || integer_settings.max_book_ply != 200)
+        throw std::runtime_error("valid JSON5 integers were not parsed correctly");
+    for (const char* name : {"auto_save_interval_seconds", "max_book_ply"})
+    {
+        for (const char* value : {"0", "-1", "1.5", "true", "2147483648", "10oops"})
+        {
+            { std::ofstream out(path); out << "{" << name << ": " << value << "}"; }
+            try { (void)bookminer::load_book_miner_settings({path}); }
+            catch (const std::exception&) { continue; }
+            throw std::runtime_error(std::string("invalid integer accepted for ") + name + ": " + value);
+        }
+    }
+    {
+        std::ofstream out(path);
         out << R"({peta_shock_engine_path: '  dir\\engine.exe  ', peta_shock_threads: 4, peta_next_start_sfens_path: 'book/a//b.txt'})";
     }
     auto settings = bookminer::load_book_miner_settings({path});
@@ -58,9 +82,10 @@ int main(int argc, char** argv)
     }
     {
         std::ofstream out(path);
-        out << R"([{path: 'engine\u0020one', name: 'test//name', nodes: 100}])";
+        out << R"([{path: 'engine\u0020one', name: 'test//name nodes: 2', nodes: 100}])";
     }
     const auto engines = bookminer::load_engine_settings(path);
-    if (engines.size() != 1 || engines[0].path != "engine one" || engines[0].name != "test//name")
+    if (engines.size() != 1 || engines[0].path != "engine one"
+        || engines[0].name != "test//name nodes: 2" || engines[0].nodes != 100)
         throw std::runtime_error("engine JSON5 strings were not decoded correctly");
 }
