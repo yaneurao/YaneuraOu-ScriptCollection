@@ -104,6 +104,22 @@ class PetaNextFallbackTest(unittest.TestCase):
                 self.assertTrue(any(line.startswith('startpos moves 7g7f')
                                     for line in (Path(directory) / 'think_sfens.txt').read_text().splitlines()))
 
+    def test_peta_next_and_unsolved_skip_non_board_moves(self):
+        for special in ('none', 'None', '0000', 'null', 'pass', 'resign', 'win'):
+            with self.subTest(move=special), tempfile.TemporaryDirectory() as directory, \
+                 patch.object(miner, 'BOOK_DIR', directory):
+                peta, normal = miner.Book(), miner.Book()
+                peta.body[miner.SFEN_START] = miner.PositionInfo([
+                    miner.MoveInfo(special, 500, 0), miner.MoveInfo('7g7f', 0, 0)], 1)
+                normal.body[miner.SFEN_START] = miner.PositionInfo([
+                    miner.MoveInfo(special, 500, 0), miner.MoveInfo('7g7f', 0, 0)], 1)
+                with patch.object(miner, 'peta_book', peta):
+                    self.assertFalse(miner.unsolved_normal_eval_exceeds(miner.SFEN_START, 400, normal))
+                    self.assertEqual(miner.peta_pv_leaf_position_cmd(
+                        'startpos', miner.SFEN_START_PLY1, None, 200), 'startpos moves 7g7f')
+                    miner.peta_next(0, 10, 200, str(Path(directory) / 'missing'), eval_limit=400)
+                    self.assertIn('startpos moves 7g7f', (Path(directory) / 'think_sfens.txt').read_text())
+
     def test_opponent_eval_limit_ignores_special_moves_and_checks_flipped(self):
         board = miner.cshogi.Board()
         board.push_usi('7g7f')

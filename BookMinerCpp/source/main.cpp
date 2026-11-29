@@ -346,7 +346,7 @@ const bookminer::MoveInfo* find_moveinfo_by_oriented_move(
     bool flipped)
 {
     for (const auto& move : position.moves)
-        if (move16_in_sfen_orientation(move, flipped) == oriented_move16)
+        if (bookminer::is_board_move(move.move16) && move16_in_sfen_orientation(move, flipped) == oriented_move16)
             return &move;
     return nullptr;
 }
@@ -360,7 +360,7 @@ BestMoveInfo best_moveinfo_in_sfen_orientation(const bookminer::PositionInfo& po
 {
     const bookminer::MoveInfo* best = nullptr;
     for (const auto& move : position.moves)
-        if (move.move16 != 0 && (best == nullptr || move.eval > best->eval))
+        if (bookminer::is_board_move(move.move16) && (best == nullptr || move.eval > best->eval))
             best = &move;
 
     if (best == nullptr)
@@ -1903,7 +1903,7 @@ struct PetaPositionHit {
 bool has_playable_peta_move(const bookminer::PositionInfo* position)
 {
     return position && std::any_of(position->moves.begin(), position->moves.end(),
-        [](const auto& move) { return move.move16 != 0; });
+        [](const auto& move) { return bookminer::is_board_move(move.move16); });
 }
 
 PetaPositionHit find_peta_position_with_flip(const bookminer::BookStore& peta_book, const std::string& sfen)
@@ -2192,7 +2192,7 @@ std::optional<int> peta_next_best_eval(const bookminer::PositionInfo& position)
 {
     std::optional<int> best;
     for (const auto& move : position.moves)
-        if (move.move16 != 0 && (!best || move.eval > *best))
+        if (bookminer::is_board_move(move.move16) && (!best || move.eval > *best))
             best = move.eval;
     return best;
 }
@@ -2207,14 +2207,14 @@ bool peta_cut_by_eval_limit(const bookminer::PositionInfo& position, bool flippe
     if (!limit || position.moves.empty()) return false;
     const auto best = std::max_element(position.moves.begin(), position.moves.end(),
         [](const auto& a, const auto& b) {
-            constexpr std::uint16_t none = 0;
-            if ((a.move16 == none) != (b.move16 == none)) return a.move16 == none;
+            if (bookminer::is_board_move(a.move16) != bookminer::is_board_move(b.move16))
+                return !bookminer::is_board_move(a.move16);
             return a.eval < b.eval;
         });
     if (std::abs(static_cast<int>(best->eval)) <= *limit) return false;
     if (!normal_position && best->depth != 0) return false;
     // A missing move has no child to probe in the normal book.
-    if (best->move16 == bookminer::move16_from_usi("none")) return true;
+    if (!bookminer::is_board_move(best->move16)) return true;
     if (normal_book)
     {
         const auto move16 = flipped ? bookminer::flipped_move16(best->move16) : best->move16;
@@ -2354,12 +2354,12 @@ std::vector<std::string> peta_next_for_turn(
             const std::int64_t eval_low = own_turn
                 ? best_eval : static_cast<std::int64_t>(node.root_best_eval) - node.eval_diff;
             const auto first_playable = std::find_if(moveinfos.begin(), moveinfos.end(),
-                [](const auto& move) { return move.move16 != 0; });
+                [](const auto& move) { return bookminer::is_board_move(move.move16); });
 
             for (std::size_t move_index = 0; move_index < moveinfos.size(); ++move_index)
             {
                 const auto& moveinfo = moveinfos[move_index];
-                if (moveinfo.move16 == 0)
+                if (!bookminer::is_board_move(moveinfo.move16))
                     continue;
                 if (static_cast<int>(moveinfo.eval) < eval_low)
                 {
@@ -2775,7 +2775,7 @@ std::vector<std::string> peta_rejoin_for_turn(
 
             for (const auto& moveinfo : moveinfos)
             {
-                if (moveinfo.move16 == 0)
+                if (!bookminer::is_board_move(moveinfo.move16))
                     continue;
                 if (static_cast<int>(moveinfo.eval) < eval_low)
                     continue;
@@ -2877,8 +2877,8 @@ std::string peta_rejoin(
 const bookminer::MoveInfo& unsolved_best_move(const bookminer::PositionInfo& position)
 {
     return *std::max_element(position.moves.begin(), position.moves.end(), [](const auto& lhs, const auto& rhs) {
-        constexpr std::uint16_t none = 0;
-        if ((lhs.move16 == none) != (rhs.move16 == none)) return lhs.move16 == none;
+        if (bookminer::is_board_move(lhs.move16) != bookminer::is_board_move(rhs.move16))
+            return !bookminer::is_board_move(lhs.move16);
         if (lhs.eval != rhs.eval) return lhs.eval < rhs.eval;
         return lhs.depth > rhs.depth;
     });
@@ -2935,7 +2935,7 @@ std::optional<std::string> peta_pv_leaf_position_command(
     auto board = bookminer::SfenPosition::from_sfen(sfen_with_ply);
     if (first_move16)
     {
-        if (*first_move16 == bookminer::move16_from_usi("none"))
+        if (!bookminer::is_board_move(*first_move16))
             return std::nullopt;
         const std::string first_move = bookminer::move16_to_usi(*first_move16);
         if (first_move.empty()) return std::nullopt;
@@ -2972,7 +2972,7 @@ std::optional<std::string> peta_pv_leaf_position_command(
             return leaf_position_command;
 
         const auto& best = unsolved_best_move(*hit.position);
-        if (best.move16 == bookminer::move16_from_usi("none"))
+        if (!bookminer::is_board_move(best.move16))
             return leaf_position_command;
         if (step >= max_step)
             return std::nullopt;
@@ -3168,7 +3168,7 @@ std::string peta_unsolved(
                 std::vector<const bookminer::MoveInfo*> moves;
                 moves.reserve(hit.position->moves.size());
                 for (const auto& move : hit.position->moves)
-                    if (move.move16 != 0) moves.push_back(&move);
+                    if (bookminer::is_board_move(move.move16)) moves.push_back(&move);
                 std::stable_sort(moves.begin(), moves.end(), [](const auto* lhs, const auto* rhs) {
                     if (lhs->eval != rhs->eval) return lhs->eval > rhs->eval;
                     return lhs->depth < rhs->depth;
@@ -3356,11 +3356,7 @@ struct CandidateBookMove {
 
 bool is_opponent_board_move(std::uint16_t move16)
 {
-    static const auto none = bookminer::move16_from_usi("none");
-    static const auto null = bookminer::move16_from_usi("null");
-    static const auto resign = bookminer::move16_from_usi("resign");
-    static const auto win = bookminer::move16_from_usi("win");
-    return move16 != none && move16 != null && move16 != resign && move16 != win;
+    return bookminer::is_board_move(move16);
 }
 
 bool has_opponent_board_move(const bookminer::PositionInfo* position)

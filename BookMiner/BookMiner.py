@@ -3333,7 +3333,7 @@ def find_peta_next_position(peta:Book, fallback:Book|None, sfen:Sfen,
             normal, normal_flipped = find_playable_peta_position_with_flip(fallback, sfen)
             if normal is not None:
                 moves = [MoveInfo(m.move, m.eval, m.depth) for m in normal.moveinfos
-                         if m.move not in ('none', 'None') and isinstance(m.eval, int)]
+                         if m.move not in OPPONENT_NON_BOARD_MOVES and isinstance(m.eval, int)]
                 moves.sort(key=lambda m: m.eval if isinstance(m.eval, int) else -float('inf'), reverse=True)
                 if moves:
                     return PositionInfo(moves, normal.ply), normal_flipped
@@ -3693,7 +3693,7 @@ def moveinfo_move_in_sfen_orientation(moveinfo:MoveInfo, flipped_bookhit:bool)->
 
 def find_moveinfo_by_sfen_move(position_info:PositionInfo, move:MoveStr, flipped_bookhit:bool)->MoveInfo|None:
     for moveinfo in position_info.moveinfos:
-        if moveinfo_move_in_sfen_orientation(moveinfo, flipped_bookhit) == move:
+        if moveinfo.move not in OPPONENT_NON_BOARD_MOVES and moveinfo_move_in_sfen_orientation(moveinfo, flipped_bookhit) == move:
             return moveinfo
     return None
 
@@ -3702,7 +3702,7 @@ def best_moveinfo_in_sfen_orientation(position_info:PositionInfo, flipped_bookhi
     best_info : MoveInfo|None = None
     best_eval = VALUE_MIN
     for moveinfo in position_info.moveinfos:
-        if isinstance(moveinfo.eval, int) and best_eval < moveinfo.eval:
+        if moveinfo.move not in OPPONENT_NON_BOARD_MOVES and isinstance(moveinfo.eval, int) and best_eval < moveinfo.eval:
             best_eval = moveinfo.eval
             best_info = moveinfo
 
@@ -3758,7 +3758,7 @@ def find_playable_peta_position_with_flip(book:Book, sfen:Sfen)->tuple[PositionI
         if position is None:
             continue
         playable = [move for move in position.moveinfos
-                    if move.move not in ('none', 'None') and isinstance(move.eval, int)]
+                    if move.move not in OPPONENT_NON_BOARD_MOVES and isinstance(move.eval, int)]
         if playable:
             return PositionInfo(playable, position.ply), flipped
     return None, False
@@ -3999,7 +3999,7 @@ def unsolved_normal_cut_by_eval_limit(sfen:Sfen, peta_position:PositionInfo|None
     # PV上ではpetaの最善手がdepth 0のときだけ通常DBの評価値を判定する。
     if peta_position is not None:
         playable = [move for move in peta_position.moveinfos
-                    if move.move not in ('none', 'None') and isinstance(move.eval, int)]
+                    if move.move not in OPPONENT_NON_BOARD_MOVES and isinstance(move.eval, int)]
         if playable and unsolved_best_move(PositionInfo(playable, peta_position.ply)).depth != 0:
             return False
     return unsolved_normal_eval_exceeds(sfen, eval_limit, normal_book, cancel, progress)
@@ -4028,7 +4028,7 @@ def peta_pv_leaf_position_cmd(
         return None
 
     board = cshogi.Board(sfen_with_ply)
-    if first_move in ('none', 'None'):
+    if first_move in OPPONENT_NON_BOARD_MOVES:
         return None
     if first_move is not None:
         checked_push_usi(board, first_move, context=position_cmd)

@@ -139,6 +139,7 @@ public:
 };
 
 std::uint16_t move16_from_usi(const std::string& usi);
+bool is_board_move(std::uint16_t move16);
 std::string move16_to_usi(std::uint16_t move16);
 std::int16_t normalize_book_eval(int eval);
 std::string trim_sfen(const std::string& sfen_with_optional_prefix_and_ply);

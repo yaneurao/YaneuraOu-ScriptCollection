@@ -692,6 +692,15 @@ std::uint16_t move16_from_usi(const std::string& usi)
     return yaneuraou_move16_from_usi(usi);
 }
 
+bool is_board_move(std::uint16_t move16)
+{
+    static const auto none = move16_from_usi("none");
+    static const auto null = move16_from_usi("null");
+    static const auto resign = move16_from_usi("resign");
+    static const auto win = move16_from_usi("win");
+    return move16 != none && move16 != null && move16 != resign && move16 != win;
+}
+
 std::string move16_to_usi(std::uint16_t move16)
 {
     return yaneuraou_move16_to_usi(move16);
@@ -1308,7 +1317,7 @@ bool BookStore::try_find_playable_position(const PackedSfen& key, std::optional<
     if (!lock.owns_lock()) return false;
     const auto playable = [](const PositionInfo* position) {
         return position && std::any_of(position->moves.begin(), position->moves.end(),
-            [](const auto& move) { return move.move16 != MoveNone; });
+            [](const auto& move) { return is_board_move(move.move16); });
     };
     const auto* position = find_position_locked(key);
     bool flipped = false;

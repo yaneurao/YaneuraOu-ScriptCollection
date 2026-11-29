@@ -128,6 +128,27 @@ int main(int argc, char** argv)
                 throw std::runtime_error("missing move prevented eval-limit cutoff");
     }
     {
+        const std::vector<PetaRootPosition> roots{{"startpos", bookminer::StartSfenPly1, std::nullopt}};
+        for (const auto* special : {"none", "null", "resign", "win"})
+        {
+            bookminer::BookStore peta, normal;
+            const std::vector<bookminer::MoveInfo> moves{{bookminer::move16_from_usi(special), 500, 0},
+                                                        {bookminer::move16_from_usi("7g7f"), 0, 0}};
+            peta.merge_position(bookminer::StartSfenPly1, 1, moves);
+            normal.merge_position(bookminer::StartSfenPly1, 1, moves);
+            if (unsolved_normal_eval_exceeds(bookminer::StartSfen, 400, &normal))
+                throw std::runtime_error("special move triggered unsolved cutoff");
+            const auto pv = peta_pv_leaf_position_command(peta, "startpos", bookminer::StartSfenPly1,
+                                                          std::nullopt, 200);
+            if (!pv || *pv != "startpos moves 7g7f")
+                throw std::runtime_error("special move hid the unsolved PV");
+            const auto leaves = peta_next_for_turn(nullptr, peta, 1, 0, 10, 200, {}, std::nullopt,
+                                                    nullptr, &roots, nullptr, 400);
+            if (leaves != std::vector<std::string>{"startpos moves 7g7f"})
+                throw std::runtime_error("special move hid the peta next leaf");
+        }
+    }
+    {
         const auto start = bookminer::trim_sfen_ply(bookminer::StartSfenPly1).first;
         for (const bool flipped : {false, true})
         {
