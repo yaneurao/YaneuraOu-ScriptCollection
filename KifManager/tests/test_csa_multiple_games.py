@@ -10,6 +10,14 @@ import kif_extractor_common as extractor
 
 
 class MultipleCsaGamesTest(unittest.TestCase):
+    def test_evaluation_marker_does_not_extract_unrelated_numbers(self):
+        for line in ("'** depth 500", "'評価値不明 深さ 500", "'info score cp 2.5 depth 500"):
+            with self.subTest(line=line):
+                self.assertIsNone(extractor.parse_eval_from_comment(line))
+        for line in ("'** -250 7g7f", "'評価値： -250", "'評価値 = -250"):
+            with self.subTest(line=line):
+                self.assertEqual(extractor.parse_eval_from_comment(line), -250)
+
     def test_score_cp_without_value_does_not_use_depth_as_evaluation(self):
         self.assertIsNone(extractor.parse_eval_from_comment("'info score cp unknown depth 500"))
         self.assertIsNone(extractor.parse_eval_from_comment("'info score cp mate 3 depth 500"))

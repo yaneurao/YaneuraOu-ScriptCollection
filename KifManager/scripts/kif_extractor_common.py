@@ -1429,27 +1429,16 @@ def parse_eval_from_comment(line: str) -> int | None:
         return None
 
     for pattern in (
-        r"評価値\s*([-+]?\d+)",
-        r"score\s+cp\s+([-+]?\d+)",
-        r"\*\*\s*([-+]?\d+)",
+        r"評価値\s*[:：=]?\s*([-+]?\d+)(?![\w.])",
+        r"score\s+cp\s+([-+]?\d+)(?![\w.])",
+        r"\*\*\s*[:：=]?\s*([-+]?\d+)(?![\w.])",
     ):
         match = re.search(pattern, line, re.IGNORECASE)
         if match:
             return int(match.group(1))
 
-    if "**" in line:
-        tail = line.split("**", 1)[1]
-    elif "評価値" in line:
-        tail = line.split("評価値", 1)[1]
-    else:
-        # A score without a numeric cp value must not fall back to unrelated
-        # numbers such as depth, nodes, or mate distance in the same line.
-        return None
-
-    for token in re.split(r"[\s,]+", tail):
-        token = token.strip()
-        if re.fullmatch(r"[-+]?\d+", token):
-            return int(token)
+    # A missing or non-integer score must not fall back to unrelated numbers
+    # such as depth, nodes, or mate distance in the same comment.
     return None
 
 
