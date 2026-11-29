@@ -12,6 +12,7 @@ import argparse
 from contextlib import nullcontext
 import os
 from pathlib import Path
+import re
 import shutil
 import tempfile
 
@@ -64,6 +65,19 @@ def concat_files(input_files: list[Path], output_file: Path) -> int:
 
 def make_output_path(output_dir: Path, prefix: str, index: int, digits: int) -> Path:
     return output_dir / f"{prefix}-{index:0{digits}d}.hcpe3"
+
+
+def existing_output_files(output_dir: Path, prefix: str, digits: int) -> list[Path]:
+    pattern = re.compile(rf"{re.escape(prefix)}-([0-9]+)\.hcpe3\Z")
+    result = []
+    for path in output_dir.iterdir():
+        match = pattern.fullmatch(path.name)
+        if match is None or path.is_dir():
+            continue
+        number = int(match.group(1))
+        if number > 0 and match.group(1) == f"{number:0{digits}d}":
+            result.append(path)
+    return result
 
 
 def parse_source_and_group_size(args: argparse.Namespace) -> tuple[Path, int]:
@@ -146,7 +160,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--force",
         action="store_true",
-        help="allow overwriting existing output and manifest files",
+        help="replace existing outputs and remove obsolete numbered outputs after success",
     )
     return parser.parse_args()
 
@@ -205,6 +219,7 @@ def main() -> None:
         )
 
     args.output.mkdir(parents=True, exist_ok=True)
+    old_outputs = existing_output_files(args.output, args.prefix, args.digits) if args.force else []
 
     with tempfile.TemporaryDirectory(prefix=".concat-hcpe3-", dir=args.output) as temporary:
         staging = Path(temporary)
@@ -225,6 +240,10 @@ def main() -> None:
             print(output_file, "files", file_count, "bytes", bytes_written)
         if not args.no_manifest:
             (staging / manifest_path.name).replace(manifest_path)
+        current_output_names = {path.name for path in output_files}
+        for old_output in old_outputs:
+            if old_output.name not in current_output_names:
+                old_output.unlink()
 
     print("input_files", len(input_files))
     print("output_files", len(output_files))

@@ -226,7 +226,7 @@ merged_teacher/merged-manifest.tsv
 | `--digits` | `5` | 出力ファイル番号のゼロ埋め桁数。 |
 | `--drop-remainder` | off | 最後に指定ファイル数へ満たない余りがある場合、その余りを出力しない。 |
 | `--no-manifest` | off | manifest TSVを出力しない。 |
-| `--force` | off | 既存の出力ファイルとmanifestの上書きを許可する。 |
+| `--force` | off | 既存の出力ファイルとmanifestの上書きを許可する。成功後、同じprefix・桁数の不要になった番号付き出力も削除する。 |
 
 ### HCPE/HCPE3ファイルをtrainer向けに交互配置する
 

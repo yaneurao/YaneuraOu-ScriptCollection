@@ -12,6 +12,26 @@ import concat_hcpe3 as concat
 
 
 class ConcatInputAliasTests(unittest.TestCase):
+    def test_force_removes_obsolete_numbered_outputs_after_success(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'source', root / 'output'
+            source.mkdir()
+            (source / 'a.hcpe3').write_bytes(b'A')
+            (source / 'b.hcpe3').write_bytes(b'B')
+            def run(group_size, force=False):
+                command = [sys.executable, str(SCRIPT), '-s', str(source), str(group_size), '-o', str(output)]
+                return subprocess.run(command + (['--force'] if force else []), capture_output=True, text=True)
+            first = run(1)
+            self.assertEqual(first.returncode, 0, first.stderr)
+            backup = output / 'merged-backup.hcpe3'
+            backup.write_bytes(b'keep')
+            second = run(2, force=True)
+            self.assertEqual(second.returncode, 0, second.stderr)
+            self.assertEqual((output / 'merged-00001.hcpe3').read_bytes(), b'AB')
+            self.assertFalse((output / 'merged-00002.hcpe3').exists())
+            self.assertEqual(backup.read_bytes(), b'keep')
+
     def test_output_can_be_parent_of_source(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
@@ -77,9 +97,11 @@ class ConcatInputAliasTests(unittest.TestCase):
             first = output / 'merged-00001.hcpe3'
             second = output / 'merged-00002.hcpe3'
             manifest = output / 'merged-manifest.tsv'
+            obsolete = output / 'merged-00003.hcpe3'
             first.write_bytes(b'old first')
             second.write_bytes(b'old second')
             manifest.write_bytes(b'old manifest')
+            obsolete.write_bytes(b'old extra')
             real_copy = concat.shutil.copyfileobj
             calls = 0
             def fail_second(src, dst, **kwargs):
@@ -95,7 +117,8 @@ class ConcatInputAliasTests(unittest.TestCase):
             self.assertEqual(first.read_bytes(), b'old first')
             self.assertEqual(second.read_bytes(), b'old second')
             self.assertEqual(manifest.read_bytes(), b'old manifest')
-            self.assertEqual(set(output.iterdir()), {first, second, manifest})
+            self.assertEqual(obsolete.read_bytes(), b'old extra')
+            self.assertEqual(set(output.iterdir()), {first, second, manifest, obsolete})
 
     def test_copy_failure_preserves_output_and_manifest(self):
         with tempfile.TemporaryDirectory() as directory:
