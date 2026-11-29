@@ -13,6 +13,26 @@ import shogidb2_kif_downloader as shogidb2
 
 
 class DownloadTemporaryTests(unittest.TestCase):
+    def test_truncated_get_response_preserves_existing_output(self):
+        for module in (floodgate, denryu, wcsc):
+            with self.subTest(module=module.__name__), tempfile.TemporaryDirectory() as directory:
+                output = Path(directory) / 'game.csa'
+                output.write_bytes(b'previous')
+                response = io.BytesIO(b'truncated')
+                response.headers = {'Content-Length': '20'}
+                with patch.object(module, 'urlopen', return_value=response):
+                    if module is floodgate:
+                        with patch.object(module, 'fetch_content_length', return_value=None):
+                            with self.assertRaisesRegex(module.FloodgateDownloadError, 'サイズが一致しません'):
+                                module.download_changed_file('https://example.test/game', output, 1, None)
+                    else:
+                        error_type = module.DenryuDownloadError if module is denryu else module.DownloadError
+                        with self.assertRaisesRegex(error_type, 'サイズが一致しません'):
+                            module.download_to_file('https://example.test/game', output,
+                                                    Mock(wait=Mock(return_value=True)), 1)
+                self.assertEqual(output.read_bytes(), b'previous')
+                self.assertEqual(list(output.parent.iterdir()), [output])
+
     def test_floodgate_completion_checks_last_game_and_inline_statements(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'game.csa'

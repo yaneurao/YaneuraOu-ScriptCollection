@@ -166,6 +166,13 @@ def download_to_file(
     request = Request(url, headers={"User-Agent": USER_AGENT})
     bytes_written = 0
     with urlopen(request, timeout=timeout) as response, destination.open("wb") as output:
+        header = getattr(response, "headers", {}).get("Content-Length")
+        try:
+            response_bytes = int(header) if header is not None else None
+        except ValueError:
+            response_bytes = None
+        if response_bytes is not None and response_bytes < 0:
+            response_bytes = None
         while True:
             if stop_requested(should_stop):
                 raise FloodgateDownloadError("停止要求を受け付けました。")
@@ -174,6 +181,10 @@ def download_to_file(
                 break
             output.write(chunk)
             bytes_written += len(chunk)
+        if response_bytes is not None and bytes_written != response_bytes:
+            raise FloodgateDownloadError(
+                f"ダウンロードサイズが一致しません: expected={response_bytes} actual={bytes_written}"
+            )
     return bytes_written
 
 

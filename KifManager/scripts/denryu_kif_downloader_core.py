@@ -227,6 +227,13 @@ def download_to_file(
     try:
         request = Request(url, headers={"User-Agent": USER_AGENT})
         with urlopen(request, timeout=timeout) as response, temporary.open("wb") as output:
+            header = getattr(response, "headers", {}).get("Content-Length")
+            try:
+                response_bytes = int(header) if header is not None else None
+            except ValueError:
+                response_bytes = None
+            if response_bytes is not None and response_bytes < 0:
+                response_bytes = None
             while True:
                 if stop_requested(should_stop):
                     raise DenryuDownloadError("停止要求を受け付けました。")
@@ -235,6 +242,9 @@ def download_to_file(
                     break
                 output.write(chunk)
                 bytes_written += len(chunk)
+
+        if response_bytes is not None and bytes_written != response_bytes:
+            raise DenryuDownloadError(f"ダウンロードサイズが一致しません: expected={response_bytes} actual={bytes_written}")
 
         if expected_bytes is not None and bytes_written != expected_bytes:
             raise DenryuDownloadError(f"ダウンロードサイズが一致しません: expected={expected_bytes} actual={bytes_written}")
