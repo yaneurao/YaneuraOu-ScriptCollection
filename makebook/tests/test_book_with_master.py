@@ -46,6 +46,31 @@ def run(master, source, output, mode='bidirectional'):
 
 
 class BookWithMasterTest(unittest.TestCase):
+    @unittest.expectedFailure
+    def test_master_can_connect_through_any_position_in_a_root_cycle(self):
+        # Known limitation: the current algorithm only matches the arbitrarily
+        # chosen representative of a root cycle, not its other positions.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            master, source, output = root / 'master.db', root / 'source.db', root / 'out.txt'
+            prefix = ['7g7f', '3c3d']
+            cycle = ['5i6h', '5a6b', '6h5i', '6b5a']
+            write_db(master, [(position([]), [prefix[0]]),
+                              (position(prefix[:1]), [prefix[1]])])
+            entries = [(position(prefix + cycle[:i]), [move] + (['9i9h'] if i == 0 else []))
+                       for i, move in enumerate(cycle)]
+            entries.append((position(prefix + ['9i9h']), []))
+            write_db(source, entries)
+            for mode in ('forward', 'bidirectional'):
+                with self.subTest(mode=mode):
+                    result = run(master, source, output, mode)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    lines = output.read_text().splitlines()
+                    self.assertEqual(len(lines), 1)
+                    self.assertTrue(lines[0].startswith('startpos moves '), lines)
+                    self.assertEqual(normalize_sfen_key(decode_position_string(lines[0])),
+                                     normalize_sfen_key(position(prefix + ['9i9h'])))
+
     def test_unmatched_duplicate_position_uses_earliest_ply(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
