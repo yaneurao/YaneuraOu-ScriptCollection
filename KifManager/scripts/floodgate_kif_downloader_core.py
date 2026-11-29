@@ -43,6 +43,18 @@ def unique_temporary_path(destination: Path) -> Path:
         return Path(temporary.name)
 
 
+def same_file_contents(first: Path, second: Path) -> bool:
+    """Compare downloaded files without loading an archive into memory."""
+    with first.open("rb") as left, second.open("rb") as right:
+        while True:
+            left_chunk = left.read(DOWNLOAD_CHUNK_SIZE)
+            right_chunk = right.read(DOWNLOAD_CHUNK_SIZE)
+            if left_chunk != right_chunk:
+                return False
+            if not left_chunk:
+                return True
+
+
 class FloodgateDownloadError(Exception):
     pass
 
@@ -216,7 +228,8 @@ def download_changed_file(
             raise FloodgateDownloadError(
                 f"ダウンロードサイズが一致しません: expected={remote_bytes} actual={bytes_written}"
             )
-        if remote_bytes is None and local_bytes == bytes_written:
+        if (remote_bytes is None and local_bytes == bytes_written
+                and same_file_contents(destination, temporary)):
             temporary.unlink(missing_ok=True)
             return bytes_written, True, remote_bytes, local_bytes
     except Exception:
@@ -534,9 +547,10 @@ def download_floodgate_kif(
             raise FloodgateDownloadError(
                 f"ダウンロードサイズが一致しません: expected={remote_bytes} actual={bytes_written}"
             )
-        if remote_bytes is None and local_bytes == bytes_written:
+        if (remote_bytes is None and local_bytes == bytes_written
+                and same_file_contents(destination, temporary)):
             if log is not None:
-                log(f"skip     : downloaded file has same size as existing file ({local_bytes} bytes)\n")
+                log(f"skip     : downloaded file matches existing file ({local_bytes} bytes)\n")
             temporary.unlink(missing_ok=True)
             return FloodgateDownloadStats(
                 year=year,

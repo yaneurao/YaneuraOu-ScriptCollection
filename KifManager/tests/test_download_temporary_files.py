@@ -13,6 +13,29 @@ import shogidb2_kif_downloader as shogidb2
 
 
 class DownloadTemporaryTests(unittest.TestCase):
+    def test_floodgate_unknown_remote_size_compares_downloaded_content(self):
+        for archive in (False, True):
+            for new_data in (b'old!', b'new!'):
+                with self.subTest(archive=archive, new_data=new_data), tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    output = root / ('wdoor2026.7z' if archive else 'game.csa')
+                    output.write_bytes(b'old!')
+                    def fake_download(url, path, timeout, stop):
+                        path.write_bytes(new_data)
+                        return len(new_data)
+                    with patch.object(floodgate, 'fetch_content_length', return_value=None), \
+                         patch.object(floodgate, 'download_to_file', side_effect=fake_download):
+                        if archive:
+                            with patch.object(floodgate, 'find_archive_url', return_value='https://example.test/book'):
+                                stats = floodgate.download_floodgate_kif(floodgate.FloodgateDownloadJob(2026, root))
+                            skipped = stats.skipped
+                        else:
+                            _, skipped, _, _ = floodgate.download_changed_file(
+                                'https://example.test/game', output, 1, None)
+                    self.assertEqual(skipped, new_data == b'old!')
+                    self.assertEqual(output.read_bytes(), new_data)
+                    self.assertEqual(list(root.iterdir()), [output])
+
     def test_truncated_get_response_preserves_existing_output(self):
         for module in (floodgate, denryu, wcsc):
             with self.subTest(module=module.__name__), tempfile.TemporaryDirectory() as directory:
