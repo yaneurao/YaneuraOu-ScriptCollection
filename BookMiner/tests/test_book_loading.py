@@ -296,6 +296,19 @@ class BookLoadingTests(unittest.TestCase):
                         self.assertEqual([m.move for m in book.body[bookminer.SFEN_START].moveinfos],
                                          ['2g2f', '7g7f'])
 
+    def test_rejects_move_before_first_sfen_without_contaminating_position(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'malformed.db'
+            path.write_text('#YANEURAOU-DB2016 1.00\n'
+                            '7g7f none 500 0\n'
+                            f'sfen {bookminer.SFEN_START_PLY1}\n2g2f none 0 0\n')
+            for reader in (bookminer.read_bookminer_backup, bookminer.read_yaneuraou_book):
+                with self.subTest(reader=reader.__name__):
+                    book = bookminer.Book()
+                    with self.assertRaisesRegex(ValueError, 'book move before first sfen'):
+                        reader(book, str(path))
+                    self.assertFalse(book.body)
+
     def test_flipped_duplicate_keeps_shortest_ply(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'flipped.db'

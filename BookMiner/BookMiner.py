@@ -2704,6 +2704,8 @@ def read_yaneuraou_book_file(
                     print_book_read_progress(count, total_positions)
                 sfen, ply = trim_sfen_ply(line)
             else:
+                if sfen is None:
+                    raise ValueError(f"book move before first sfen: {path}: {line}")
                 moveinfos.append(parse_book_move_line(line, normalize_eval))
 
     append_to_book()
