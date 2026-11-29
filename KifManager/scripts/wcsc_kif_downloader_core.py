@@ -583,7 +583,7 @@ def extract_7z_archive(
                 raise DownloadError(f"アーカイブ内の出力先が重複しています: {name}")
             seen.add(key)
             sources.append((name, source))
-        archive.extractall(path=staging_dir)
+        archive.extract(path=staging_dir, targets=file_names)
 
     for name, source in sources:
         safe_archive_member_path(staging_dir, name)

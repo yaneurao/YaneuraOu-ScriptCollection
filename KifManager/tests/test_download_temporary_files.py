@@ -33,7 +33,7 @@ class DownloadTemporaryTests(unittest.TestCase):
                         def __enter__(self): return self
                         def __exit__(self, *args): pass
                         def list(self): return entries
-                        def extractall(self, **kwargs): pass
+                        def extract(self, **kwargs): pass
                     fake_py7zr = SimpleNamespace(SevenZipFile=Archive)
                     error_type = module.DenryuDownloadError if module is denryu else module.DownloadError
                     with patch.dict(sys.modules, {'py7zr': fake_py7zr}):
@@ -58,8 +58,10 @@ class DownloadTemporaryTests(unittest.TestCase):
                 archive = root / 'games.7z'
                 with py7zr.SevenZipFile(archive, 'w') as file:
                     file.write(source, arcname='nested/game.csa')
+                    file.write(source, arcname='__MACOSX/ignored.csa')
                 self.assertEqual(module.extract_7z_archive(archive, output, work, False, None), (1, 1, 0))
                 self.assertEqual((output / 'nested' / 'game.csa').read_bytes(), b'game')
+                self.assertFalse((work / '7z-extract' / '__MACOSX').exists())
 
     def test_lha_publish_failure_preserves_existing_output(self):
         for external in (False, True):
