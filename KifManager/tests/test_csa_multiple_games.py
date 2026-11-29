@@ -40,6 +40,35 @@ class MultipleCsaGamesTest(unittest.TestCase):
             self.assertEqual(output.read_text().splitlines(),
                              ['startpos moves 7g7f', 'startpos moves 2g2f'])
 
+    def test_csa_move_after_terminal_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'game.csa'
+            source.write_text('V2.2\nN+Alice\nN-Bob\nPI\n+\n'
+                              '+7776FU\n%TORYO\n-3334FU\n')
+            with self.assertRaisesRegex(extractor.ParseError, 'CSA move after game end'):
+                extractor.parse_csa(source)
+            output = root / 'output.txt'
+            stats = extractor.run_extractor(root, output)
+            self.assertEqual(stats.skipped_parse, 1)
+            self.assertEqual(output.read_text(), '')
+
+    def test_csa_move_after_terminal_does_not_hide_other_games(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'games.csa'
+            source.write_text('V2.2\nN+Alice\nN-Bob\nPI\n+\n+7776FU\n%TORYO\n-3334FU\n/\n'
+                              'V2.2\nN+Carol\nN-Dave\nPI\n+\n+2726FU\n%TORYO\n')
+            games = extractor.parse_csa(source)
+            self.assertEqual([(game.black, game.moves) for game in games], [('Carol', ['2g2f'])])
+
+    def test_csa_comment_after_terminal_is_allowed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'game.csa'
+            source.write_text('V2.2\nN+Alice\nN-Bob\nPI\n+\n+7776FU\n%TORYO\n'
+                              "'post-game comment\n")
+            self.assertEqual(extractor.parse_csa(source)[0].moves, ['7g7f'])
+
     def test_non_finite_ratings_do_not_pass_rating_filter(self):
         html = ('<table class="player-rating"><tr><td>Alice</td><td>inf</td></tr>'
                 '<tr><td>Bob</td><td>4000</td></tr></table>')

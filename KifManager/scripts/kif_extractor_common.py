@@ -1575,6 +1575,19 @@ def parse_csa(
         if len(sections) < len(parsed_games):
             raise ParseError("CSA game separators do not match parsed games")
     for index, parsed in enumerate(parsed_games):
+        game_lines = sections[index] if sections is not None else statements
+        ended = False
+        move_after_end = False
+        for raw_line in game_lines:
+            line = raw_line.strip()
+            if line.startswith('%'):
+                ended = True
+            elif ended and CSA_MOVE_LINE_RE.match(line):
+                move_after_end = True
+                break
+        if move_after_end:
+            skipped_error = skipped_error or ParseError(f"CSA move after game end in game {index + 1}: {path}")
+            continue
         if any(move == cshogi.MOVE_NONE for move in parsed.moves):
             skipped_error = skipped_error or ParseError(f"invalid CSA move in game {index + 1}: {path}")
             continue
