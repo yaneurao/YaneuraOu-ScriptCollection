@@ -105,11 +105,14 @@ def value_to_score(values: np.ndarray, a: float) -> np.ndarray:
         raise ValueError('value-to-score coefficient must be finite and positive')
     if not np.all(np.isfinite(values)) or np.any((values < 0) | (values > 1)):
         raise ValueError('model value must be finite and between 0 and 1')
+    # Float32 の 1 / p - 1 は p が 1 に近いと桁落ちする。
+    # float64 の log(p) - log(1-p) で両端付近も安定して計算する。
+    values = np.asarray(values, dtype=np.float64)
     scores = np.empty_like(values)
     scores[values == 1] = 30000
     scores[values == 0] = -30000
     mask = (values != 1) & (values != 0)
-    scores[mask] = -a * np.log(1 / values[mask] - 1)
+    scores[mask] = a * (np.log(values[mask]) - np.log1p(-values[mask]))
     scores = np.clip(scores, -30000, 30000)
     return scores
 

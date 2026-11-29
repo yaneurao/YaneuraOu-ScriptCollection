@@ -14,6 +14,22 @@ SCRIPT = Path(__file__).resolve().parents[1] / 'hcpe3_re_eval_from_hcpe.py'
 @unittest.skipUnless(all(importlib.util.find_spec(name) for name in ('onnxruntime', 'numpy', 'cshogi', 'tqdm')),
                      'requires the HCPE re-evaluation dependencies')
 class ReevalPathTests(unittest.TestCase):
+    def test_value_to_score_is_accurate_near_probability_limits(self):
+        import numpy as np
+        import math
+        sys.path.insert(0, str(SCRIPT.parent))
+        import hcpe3_re_eval_from_hcpe as module
+        values = np.array([0.0, 1e-40, 0.5, 0.99999994, 1.0], dtype=np.float32)
+        with np.errstate(all='raise'):
+            actual = module.value_to_score(values, 756.0864962951762)
+        expected = [-30000.0]
+        for value in values[1:-1]:
+            probability = float(value)
+            score = 756.0864962951762 * (math.log(probability) - math.log1p(-probability))
+            expected.append(max(-30000.0, min(30000.0, score)))
+        expected.append(30000.0)
+        np.testing.assert_allclose(actual, expected, rtol=1e-12, atol=1e-9)
+
     def test_nonfinite_policy_and_invalid_value_preserve_output(self):
         import numpy as np
         import cshogi
