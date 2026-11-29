@@ -1157,6 +1157,13 @@ def download_wcsc_kif(
         log(f"base url : {base_url}\n")
 
     list_url, urls = fetch_kifu_urls(base_url, limiter, job.timeout, should_stop)
+    destinations: dict[str, str] = {}
+    for url in urls:
+        filename = filename_from_url(url)
+        key_name = os.path.normcase(filename)
+        if key_name in destinations and destinations[key_name] != url:
+            raise DownloadError(f"異なるURLの保存先ファイル名が重複しています: {filename}")
+        destinations[key_name] = url
 
     output_dir.mkdir(parents=True, exist_ok=True)
 

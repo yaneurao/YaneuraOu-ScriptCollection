@@ -655,6 +655,13 @@ def download_denryu_from_live(
 ) -> DenryuDownloadStats:
     base_url = denryu_base_url(source_url)
     list_url, games = fetch_live_game_list(base_url, limiter, timeout, should_stop)
+    destinations: dict[str, str] = {}
+    for game_id, _game_name in games:
+        filename = sanitize_filename(f"{game_id}.csa")
+        key_name = os.path.normcase(filename)
+        if key_name in destinations and destinations[key_name] != game_id:
+            raise DenryuDownloadError(f"異なる対局の保存先ファイル名が重複しています: {filename}")
+        destinations[key_name] = game_id
     output_dir.mkdir(parents=True, exist_ok=True)
 
     if log is not None:

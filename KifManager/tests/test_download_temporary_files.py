@@ -18,6 +18,28 @@ import shogidb2_kif_downloader as shogidb2
 
 
 class DownloadTemporaryTests(unittest.TestCase):
+    def test_live_download_rejects_filename_collisions_before_fetching_kifu(self):
+        for module in (denryu, wcsc):
+            with self.subTest(module=module.__name__), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                with patch.object(module, 'fetch_bytes') as fetch:
+                    if module is denryu:
+                        games = [('game?', 'one'), ('game*', 'two')]
+                        with patch.object(module, 'fetch_live_game_list', return_value=('list', games)):
+                            with self.assertRaisesRegex(module.DenryuDownloadError, 'ファイル名が重複'):
+                                module.download_denryu_from_live(
+                                    key='denryu', source_url='https://example.test/denryusen/dr7_prd/',
+                                    output_dir=root / 'denryu', limiter=module.RateLimiter(0),
+                                    overwrite=True, timeout=1, log=None)
+                    else:
+                        urls = ['https://example.test/first/game.csa', 'https://example.test/second/game.csa']
+                        with patch.object(module, 'fetch_kifu_urls', return_value=('list', urls)):
+                            with self.assertRaisesRegex(module.DownloadError, 'ファイル名が重複'):
+                                module.download_wcsc_kif(module.WcscDownloadJob(
+                                    'wcsc35', root, 0, overwrite=True, timeout=1, use_live_page=True))
+                    fetch.assert_not_called()
+                self.assertEqual(list(root.iterdir()), [])
+
     def test_live_download_write_failure_preserves_existing_kifu(self):
         for module in (denryu, wcsc):
             with self.subTest(module=module.__name__), tempfile.TemporaryDirectory() as directory:
