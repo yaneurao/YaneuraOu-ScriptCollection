@@ -545,6 +545,28 @@ int main(int argc, char** argv)
         pv_result.close();
         if (pv_text.find("sfen ") == std::string::npos || pv_text.find("moves 7g7f") == std::string::npos)
             throw std::runtime_error("opponent PV returned to game history without rebasing");
+        bookminer::BookStore boundary;
+        boundary.merge_position(bookminer::StartSfenPly1, 1,
+                                {{bookminer::move16_from_usi("7g7f"), 0, 0}});
+        std::mt19937_64 boundary_rng(1);
+        const auto boundary_leaf = peta_pv_leaf_position_command_from_position_random(
+            boundary, "startpos", bookminer::StartSfenPly1, 200, 1, 0, boundary_rng);
+        if (!boundary_leaf || *boundary_leaf != "startpos moves 7g7f")
+            throw std::runtime_error("opponent PV missed a leaf exactly at max_step");
+        boundary.save_yaneuraou_book("book/book_opponent/opponent.db", std::nullopt, nullptr, nullptr);
+        (void)peta_opponent(boundary, 0, 200, 1, 1, std::nullopt);
+        std::ifstream boundary_result("book/think_sfens.txt");
+        const std::string boundary_text((std::istreambuf_iterator<char>(boundary_result)), {});
+        boundary_result.close();
+        if (boundary_text.find("startpos moves 7g7f") == std::string::npos)
+            throw std::runtime_error("opponent game missed a leaf exactly at max_step");
+        auto boundary_child = bookminer::SfenPosition::from_sfen(bookminer::StartSfenPly1);
+        boundary_child.push_usi("7g7f");
+        boundary.merge_position(boundary_child.sfen_with_ply(), 2,
+                                {{bookminer::move16_from_usi("3c3d"), 0, 0}});
+        if (peta_pv_leaf_position_command_from_position_random(
+                boundary, "startpos", bookminer::StartSfenPly1, 200, 1, 0, boundary_rng))
+            throw std::runtime_error("opponent PV followed moves beyond max_step");
         bookminer::BookStore cycle;
         board = bookminer::SfenPosition::from_sfen(bookminer::StartSfenPly1);
         for (const auto* move : {"5i5h", "5a5b", "5h5i", "5b5a"})

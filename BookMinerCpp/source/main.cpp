@@ -3455,9 +3455,6 @@ std::optional<std::string> peta_pv_leaf_position_command_from_position_random(
     int step = 0;
     while (true)
     {
-        if (step >= max_step)
-            return std::nullopt;
-
         const auto [current_sfen, current_ply] = bookminer::trim_sfen_ply(current_sfen_with_ply);
         if (current_ply >= max_book_ply)
             return std::nullopt;
@@ -3468,6 +3465,10 @@ std::optional<std::string> peta_pv_leaf_position_command_from_position_random(
         if (opponent_peta_cut_by_eval_limit(peta_book, current_sfen, current_sfen_with_ply, eval_limit))
             return std::nullopt;
         const auto moves = candidate_best_moves_for_sfen(peta_book, current_sfen, eval_diff);
+        if (moves.empty())
+            return current_command;
+        if (step >= max_step)
+            return std::nullopt;
         const auto selected = choose_random_candidate_move(moves, rng);
         if (!selected.has_value())
             return current_command;
@@ -3531,12 +3532,6 @@ std::string peta_opponent(
             int step = 0;
             while (true)
             {
-                if (step >= max_step)
-                {
-                    ++retired_max_step;
-                    break;
-                }
-
                 ++processed_nodes;
                 if (processed_nodes % PetaOpponentProgressInterval == 0)
                 {
@@ -3592,6 +3587,11 @@ std::string peta_opponent(
                     break;
                 }
 
+                if (step >= max_step)
+                {
+                    ++retired_max_step;
+                    break;
+                }
                 const auto selected = choose_random_candidate_move(moves, rng);
                 if (!selected.has_value())
                     break;

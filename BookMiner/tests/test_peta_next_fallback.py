@@ -16,6 +16,29 @@ spec.loader.exec_module(miner)
 
 
 class PetaNextFallbackTest(unittest.TestCase):
+    def test_opponent_accepts_leaf_exactly_at_max_step(self):
+        peta = miner.Book()
+        peta.body[miner.SFEN_START] = miner.PositionInfo([miner.MoveInfo('7g7f', 0, 0)], 1)
+        with patch.object(miner, 'peta_book', peta):
+            args = ('startpos', miner.SFEN_START_PLY1, 100, 1, 0, random.Random(1))
+            self.assertEqual(miner.peta_pv_leaf_position_cmd_from_position_random(*args),
+                             'startpos moves 7g7f')
+            board = miner.cshogi.Board()
+            board.push_usi('7g7f')
+            child = miner.trim_sfen(board.sfen())
+            peta.body[child] = miner.PositionInfo([miner.MoveInfo('3c3d', 0, 0)], 2)
+            self.assertIsNone(miner.peta_pv_leaf_position_cmd_from_position_random(*args))
+            del peta.body[child]
+            with tempfile.TemporaryDirectory() as directory, \
+                 patch.object(miner, 'BOOK_DIR', directory):
+                opponent = Path(directory) / 'opponent.db'
+                opponent.write_text(f'#YANEURAOU-DB2016 1.00\nsfen {miner.SFEN_START_PLY1}\n'
+                                    '7g7f none 0 0\n')
+                with patch.object(miner, 'collect_opponent_book_paths', return_value=[str(opponent)]):
+                    miner.peta_opponent(eval_diff=0, max_book_ply=100, max_step=1)
+                self.assertTrue(any(line.startswith('startpos moves 7g7f')
+                                    for line in (Path(directory) / 'think_sfens.txt').read_text().splitlines()))
+
     def test_opponent_eval_limit_ignores_special_moves_and_checks_flipped(self):
         board = miner.cshogi.Board()
         board.push_usi('7g7f')

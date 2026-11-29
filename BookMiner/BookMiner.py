@@ -4306,9 +4306,6 @@ def peta_pv_leaf_position_cmd_from_position_random(
     step = 0
 
     while True:
-        if step >= max_step:
-            return None
-
         current_sfen, current_ply = trim_sfen_ply(current_sfen_with_ply)
         if current_ply >= max_book_ply:
             return None
@@ -4319,6 +4316,10 @@ def peta_pv_leaf_position_cmd_from_position_random(
         if opponent_peta_cut_by_eval_limit(peta_book, current_sfen, current_sfen_with_ply, eval_limit):
             return None
         moves = candidate_best_moves_for_sfen(peta_book, current_sfen, eval_diff)
+        if not moves:
+            return current_cmd
+        if step >= max_step:
+            return None
         selected = choose_random_candidate_move(moves, rng)
         if selected is None:
             return current_cmd
@@ -4385,10 +4386,6 @@ def peta_opponent(
                 step = 0
 
                 while True:
-                    if step >= max_step:
-                        retired_max_step += 1
-                        break
-
                     processed_nodes += 1
                     if processed_nodes % PETA_OPPONENT_PROGRESS_INTERVAL == 0:
                         print(
@@ -4429,6 +4426,9 @@ def peta_opponent(
                             leaf_nodes += 1
                         break
 
+                    if step >= max_step:
+                        retired_max_step += 1
+                        break
                     selected = choose_random_candidate_move(moves, rng)
                     if selected is None:
                         break
