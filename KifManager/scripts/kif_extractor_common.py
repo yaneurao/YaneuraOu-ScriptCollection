@@ -1464,6 +1464,7 @@ def parse_csa(
         raise ParseError("no CSA game found")
 
     records: list[GameRecord] = []
+    skipped_error: ParseError | None = None
     sections = None
     if len(parsed_games) > 1:
         sections = [[]]
@@ -1486,9 +1487,13 @@ def parse_csa(
             eval_records = extract_csa_eval_records_from_lines(sections[index]) if include_eval_records else []
         date_from_csa_game = csa_header_date_is_authoritative(path, header, multiple_games=sections is not None)
         game_date = header.game_date if date_from_csa_game else (infer_game_date_from_path(path) or header.game_date)
-        names = read_names(parsed.names, path, required=require_names)
-        if not allow_non_startpos:
-            ensure_startpos(parsed.sfen)
+        try:
+            names = read_names(parsed.names, path, required=require_names)
+            if not allow_non_startpos:
+                ensure_startpos(parsed.sfen)
+        except ParseError as exc:
+            skipped_error = skipped_error or exc
+            continue
         ratings = list(getattr(parsed, "ratings", []) or [])
         records.append(
             GameRecord(
@@ -1508,6 +1513,8 @@ def parse_csa(
             )
         )
     if not records:
+        if skipped_error is not None:
+            raise skipped_error
         raise ParseError("no moves found")
     return records
 

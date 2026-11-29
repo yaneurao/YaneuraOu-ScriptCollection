@@ -10,6 +10,34 @@ import kif_extractor_common as extractor
 
 
 class MultipleCsaGamesTest(unittest.TestCase):
+    def test_unsupported_initial_position_does_not_hide_other_games(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'games.csa'
+            handicap = 'V2.2\nN+Handicap\nN-White\nPI82HI\n-\n-3334FU\n%TORYO\n'
+            normal = self.make_game('Alice', 'Bob', 4000, 100, '+7776FU')
+            for text in (handicap + '/\n' + normal, normal + '/\n' + handicap):
+                with self.subTest(text=text):
+                    source.write_text(text)
+                    games = extractor.parse_csa(source)
+                    self.assertEqual([(g.black, g.white, g.moves) for g in games],
+                                     [('Alice', 'Bob', ['7g7f', '3c3d'])])
+                    output = root / 'output.txt'
+                    stats = extractor.run_extractor(root, output)
+                    self.assertEqual(stats.skipped_parse, 0)
+                    self.assertEqual(output.read_text().splitlines(), ['startpos moves 7g7f 3c3d'])
+            source.write_text(handicap)
+            with self.assertRaisesRegex(extractor.ParseError, 'unsupported initial position'):
+                extractor.parse_csa(source)
+
+    def test_unnamed_game_does_not_hide_other_named_games(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'games.csa'
+            unnamed = 'V2.2\nPI\n+\n+7776FU\n%TORYO\n'
+            source.write_text(unnamed + '/\n' + self.make_game('Alice', 'Bob', 4000, 100, '+2726FU'))
+            games = extractor.parse_csa(source, require_names=True)
+            self.assertEqual([(g.black, g.white) for g in games], [('Alice', 'Bob')])
+
     def test_moves_headers_and_evals_use_same_file_contents(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / 'games.csa'
