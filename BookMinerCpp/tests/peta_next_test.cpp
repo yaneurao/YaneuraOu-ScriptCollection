@@ -104,6 +104,8 @@ int main(int argc, char** argv)
         const auto moves = candidate_best_moves_from_position(position, false, 0);
         if (moves.size() != 1 || moves[0].move != "7g7f")
             throw std::runtime_error("opponent treated a missing move as a candidate");
+        if (peta_cut_by_eval_limit(position, false, bookminer::StartSfenPly1, 50))
+            throw std::runtime_error("missing move overrode the playable best eval");
         position.moves = {{bookminer::move16_from_usi("none"), 100, 0}};
         if (!candidate_best_moves_from_position(position, true, 0).empty())
             throw std::runtime_error("opponent flipped a missing move");
@@ -111,6 +113,50 @@ int main(int argc, char** argv)
         for (const bool flipped : {false, true})
             if (!peta_cut_by_eval_limit(position, flipped, bookminer::StartSfenPly1, 50, &normal))
                 throw std::runtime_error("missing move prevented eval-limit cutoff");
+    }
+    {
+        const auto start = bookminer::trim_sfen_ply(bookminer::StartSfenPly1).first;
+        for (const bool flipped : {false, true})
+        {
+            bookminer::BookStore peta;
+            const auto key = flipped ? bookminer::flipped_sfen(start) : start;
+            peta.merge_position(key, 1, {{bookminer::move16_from_usi("none"), 0, 0}});
+            const auto leaf = peta_pv_leaf_position_command(
+                peta, "startpos", bookminer::StartSfenPly1, std::nullopt, 200);
+            if (!leaf || *leaf != "startpos")
+                throw std::runtime_error("missing best move was not treated as a PV leaf");
+            if (peta_pv_leaf_position_command(peta, "startpos", bookminer::StartSfenPly1,
+                    bookminer::move16_from_usi("none"), 200))
+                throw std::runtime_error("missing first move was played");
+            const auto unflipped_move = bookminer::move16_from_usi("7g7f");
+            const auto move = flipped ? bookminer::flipped_move16(unflipped_move) : unflipped_move;
+            peta.merge_position(key, 1, {{bookminer::move16_from_usi("none"), 100, 0}, {move, 0, 0}});
+            const auto extended = peta_pv_leaf_position_command(
+                peta, "startpos", bookminer::StartSfenPly1, std::nullopt, 200);
+            if (!extended || *extended != "startpos moves 7g7f")
+                throw std::runtime_error("missing move hid the playable PV");
+        }
+    }
+    {
+        const std::vector<PetaRootPosition> roots{{"startpos", bookminer::StartSfenPly1, std::nullopt}};
+        bookminer::BookStore peta;
+        peta.merge_position(bookminer::StartSfenPly1, 1,
+                            {{bookminer::move16_from_usi("none"), 100, 0}});
+        auto leaves = peta_next_for_turn(nullptr, peta, 1, 0, 10, 200, {}, std::nullopt, nullptr, &roots);
+        if (leaves != std::vector<std::string>{"startpos"})
+            throw std::runtime_error("peta next did not treat a missing move as a leaf");
+        bookminer::BookStore normal;
+        normal.merge_position(bookminer::StartSfenPly1, 1,
+                              {{bookminer::move16_from_usi("7g7f"), 0, 0}});
+        leaves = peta_next_for_turn(nullptr, peta, 1, 0, 10, 200, {}, std::nullopt, &normal, &roots);
+        if (leaves != std::vector<std::string>{"startpos moves 7g7f"})
+            throw std::runtime_error("peta next did not use normal book after a missing move");
+        peta.merge_position(bookminer::StartSfenPly1, 1,
+                            {{bookminer::move16_from_usi("none"), 100, 0},
+                             {bookminer::move16_from_usi("7g7f"), 0, 0}});
+        leaves = peta_next_for_turn(nullptr, peta, 1, 0, 10, 200, {}, std::nullopt, nullptr, &roots);
+        if (leaves != std::vector<std::string>{"startpos moves 7g7f"})
+            throw std::runtime_error("missing move changed peta next best move selection");
     }
     {
         bookminer::PositionInfo position;

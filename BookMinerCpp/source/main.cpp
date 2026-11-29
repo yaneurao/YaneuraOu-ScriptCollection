@@ -2173,7 +2173,8 @@ PetaNextLookup find_peta_next_position(const bookminer::BookStore& peta_book,
                                        const std::string& sfen, const std::atomic<bool>* cancelled = nullptr)
 {
     const auto hit = find_peta_position_with_flip(peta_book, sfen);
-    if (hit.position != nullptr && !hit.position->moves.empty())
+    if (hit.position != nullptr && std::any_of(hit.position->moves.begin(), hit.position->moves.end(),
+            [](const auto& move) { return move.move16 != 0; }))
         return {hit.position, std::nullopt, hit.flipped};
     if (fallback_book != nullptr)
     {
@@ -2182,6 +2183,15 @@ PetaNextLookup find_peta_next_position(const bookminer::BookStore& peta_book,
             return {nullptr, std::move(normal.position), normal.flipped};
     }
     return {hit.position, std::nullopt, hit.flipped};
+}
+
+std::optional<int> peta_next_best_eval(const bookminer::PositionInfo& position)
+{
+    std::optional<int> best;
+    for (const auto& move : position.moves)
+        if (move.move16 != 0 && (!best || move.eval > *best))
+            best = move.eval;
+    return best;
 }
 
 // Only an unextended best line is cut by eval_limit. Normal-book depths
@@ -2193,7 +2203,11 @@ bool peta_cut_by_eval_limit(const bookminer::PositionInfo& position, bool flippe
 {
     if (!limit || position.moves.empty()) return false;
     const auto best = std::max_element(position.moves.begin(), position.moves.end(),
-        [](const auto& a, const auto& b) { return a.eval < b.eval; });
+        [](const auto& a, const auto& b) {
+            constexpr std::uint16_t none = 0;
+            if ((a.move16 == none) != (b.move16 == none)) return a.move16 == none;
+            return a.eval < b.eval;
+        });
     if (std::abs(static_cast<int>(best->eval)) <= *limit) return false;
     if (!normal_position && best->depth != 0) return false;
     // A missing move has no child to probe in the normal book.
@@ -2266,7 +2280,7 @@ std::vector<std::string> peta_next_for_turn(
             continue;
         }
 
-        const auto root_best = get_best(*position);
+        const auto root_best = peta_next_best_eval(*position);
         if (!root_best.has_value())
         {
             if (!filter_refutation)
@@ -2275,8 +2289,8 @@ std::vector<std::string> peta_next_for_turn(
         }
 
         const int effective_diff = root_eval_diff.value_or(peta_eval_diff);
-        current_positions.set_root(position_command, PetaNextNode{sfen_with_ply, root_best->first, effective_diff, std::nullopt, peta_root_ancestors(position_command), {}});
-        log_line("root sfen : " + sfen_with_ply + " , root_best = " + std::to_string(root_best->first)
+        current_positions.set_root(position_command, PetaNextNode{sfen_with_ply, *root_best, effective_diff, std::nullopt, peta_root_ancestors(position_command), {}});
+        log_line("root sfen : " + sfen_with_ply + " , root_best = " + std::to_string(*root_best)
                  + " , eval_diff = " + std::to_string(effective_diff));
     }
 
@@ -2321,20 +2335,29 @@ std::vector<std::string> peta_next_for_turn(
             if (hit.normal)
                 ++fallback_hits;
             const auto& moveinfos = position->moves;
-            if (moveinfos.empty())
+            const auto best_playable_eval = peta_next_best_eval(*position);
+            if (!best_playable_eval)
+            {
+                if (!filter_refutation)
+                    record_leaf(node.output_command ? *node.output_command : position_command, sfen, ply);
                 continue;
+            }
 
             if (peta_cut_by_eval_limit(*position, hit.flipped, node.sfen_with_ply, eval_limit, fallback_book, hit.normal.has_value(), cancelled))
                 continue;
 
-            const int best_eval = hit.normal ? get_best(*position)->first : static_cast<int>(moveinfos.front().eval);
+            const int best_eval = *best_playable_eval;
             const bool own_turn = peta_is_own_turn(sfen, turn);
             const std::int64_t eval_low = own_turn
                 ? best_eval : static_cast<std::int64_t>(node.root_best_eval) - node.eval_diff;
+            const auto first_playable = std::find_if(moveinfos.begin(), moveinfos.end(),
+                [](const auto& move) { return move.move16 != 0; });
 
             for (std::size_t move_index = 0; move_index < moveinfos.size(); ++move_index)
             {
                 const auto& moveinfo = moveinfos[move_index];
+                if (moveinfo.move16 == 0)
+                    continue;
                 if (static_cast<int>(moveinfo.eval) < eval_low)
                 {
                     ++(own_turn ? rejected_own : rejected_opponent);
@@ -2375,7 +2398,7 @@ std::vector<std::string> peta_next_for_turn(
                     const auto next_hit = find_peta_position_with_flip(peta_book, next_sfen_ply.first);
                     if (next_hit.position == nullptr || next_hit.position->moves.empty())
                     {
-                        if (move_index == 0
+                        if (&moveinfo == &*first_playable
                             && moveinfo.depth == 0
                             && is_refuted_move_by_peta_impact(
                                 *source_book,
@@ -2815,6 +2838,8 @@ std::string peta_rejoin(
 const bookminer::MoveInfo& unsolved_best_move(const bookminer::PositionInfo& position)
 {
     return *std::max_element(position.moves.begin(), position.moves.end(), [](const auto& lhs, const auto& rhs) {
+        constexpr std::uint16_t none = 0;
+        if ((lhs.move16 == none) != (rhs.move16 == none)) return lhs.move16 == none;
         if (lhs.eval != rhs.eval) return lhs.eval < rhs.eval;
         return lhs.depth > rhs.depth;
     });
@@ -2871,6 +2896,8 @@ std::optional<std::string> peta_pv_leaf_position_command(
     auto board = bookminer::SfenPosition::from_sfen(sfen_with_ply);
     if (first_move16)
     {
+        if (*first_move16 == bookminer::move16_from_usi("none"))
+            return std::nullopt;
         const std::string first_move = bookminer::move16_to_usi(*first_move16);
         if (first_move.empty()) return std::nullopt;
         board.push_usi(first_move);
@@ -2906,6 +2933,8 @@ std::optional<std::string> peta_pv_leaf_position_command(
             return leaf_position_command;
 
         const auto& best = unsolved_best_move(*hit.position);
+        if (best.move16 == bookminer::move16_from_usi("none"))
+            return leaf_position_command;
         if (step >= max_step)
             return std::nullopt;
 
