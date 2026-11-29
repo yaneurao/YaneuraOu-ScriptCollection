@@ -15,6 +15,35 @@ import shogidb2_kif_downloader as shogidb2
 
 
 class DownloadTemporaryTests(unittest.TestCase):
+    def test_lha_replaces_incomplete_existing_files_without_overwrite(self):
+        for external in (False, True):
+            with self.subTest(external=external), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                output, work = root / 'output', root / 'work'
+                output.mkdir()
+                work.mkdir()
+                (output / 'short.csa').write_bytes(b'ol')
+                (output / 'same.csa').write_bytes(b'keep')
+                data = {'short.csa': b'full', 'same.csa': b'new!'}
+                if external:
+                    def extract(*args, **kwargs):
+                        staging = work / 'external-extract'
+                        for name, contents in data.items():
+                            (staging / name).write_bytes(contents)
+                        return Mock(returncode=0)
+                    with patch.object(wcsc, 'find_external_lha_extract_command', return_value=['fake']), \
+                         patch.object(wcsc.subprocess, 'run', side_effect=extract):
+                        counts = wcsc.extract_lha_archive_with_external(root / 'input.lzh', output, work, False, None)
+                else:
+                    members = [wcsc.LhaMember(name, name, len(contents)) for name, contents in data.items()]
+                    with patch.object(wcsc, 'list_lha_members', return_value=members), \
+                         patch.object(wcsc, 'read_lha_member', side_effect=lambda archive, name: data[name]) as read:
+                        counts = wcsc.extract_lha_archive_with_lhafile(root / 'input.lzh', output, False, None)
+                        self.assertEqual(read.call_count, 1)
+                self.assertEqual(counts, (2, 1, 1))
+                self.assertEqual((output / 'short.csa').read_bytes(), b'full')
+                self.assertEqual((output / 'same.csa').read_bytes(), b'keep')
+
     def test_invalid_archive_size_marker_does_not_prevent_download(self):
         for module in (denryu, wcsc):
             with self.subTest(module=module.__name__), tempfile.TemporaryDirectory() as directory:

@@ -67,6 +67,7 @@ class WcscDownloadStats:
 class LhaMember:
     archive_name: str
     output_name: str
+    size: int | None = None
 
 
 def stop_requested(should_stop: Callable[[], bool] | None) -> bool:
@@ -698,13 +699,21 @@ def extract_lha_archive_with_lhafile(
     for index, (member, destination) in enumerate(targets, 1):
         if stop_requested(should_stop):
             break
-        if destination.exists() and not overwrite:
+        existing_size = destination.stat().st_size if destination.exists() else None
+        if member.size is not None and existing_size == member.size and not overwrite:
             skipped += 1
             if log is not None:
-                log(f"[{index}/{len(members)}] skip existing: {member.output_name}\n")
+                log(f"[{index}/{len(members)}] skip same size: {member.output_name}\n")
             continue
 
         data = read_lha_member(archive_path, member.archive_name)
+        if member.size is not None and len(data) != member.size:
+            raise DownloadError(f"アーカイブの展開サイズが一致しません: {member.output_name}")
+        if member.size is None and existing_size == len(data) and not overwrite:
+            skipped += 1
+            if log is not None:
+                log(f"[{index}/{len(members)}] skip same size: {member.output_name}\n")
+            continue
         write_bytes_atomically(destination, data)
         downloaded += 1
         if log is not None:
@@ -758,10 +767,11 @@ def extract_lha_archive_with_external(
             break
         member_name = source.relative_to(staging_dir).as_posix()
         destination = safe_archive_member_path(output_dir, member_name)
-        if destination.exists() and not overwrite:
+        existing_size = destination.stat().st_size if destination.exists() else None
+        if existing_size == source.stat().st_size and not overwrite:
             skipped += 1
             if log is not None:
-                log(f"[{index}/{len(files)}] skip existing: {member_name}\n")
+                log(f"[{index}/{len(files)}] skip same size: {member_name}\n")
             continue
 
         copy_file_atomically(source, destination)
@@ -846,8 +856,9 @@ def list_lha_members(archive_path: Path) -> list[LhaMember]:
     lhafile = import_lhafile_module()
     archive = lhafile.LhaFile(io.BytesIO(archive_path.read_bytes()))
     names = archive.namelist()
+    sizes = {info.filename: info.file_size for info in archive.infolist()}
     return [
-        LhaMember(archive_name=name, output_name=decode_lha_member_name(name))
+        LhaMember(archive_name=name, output_name=decode_lha_member_name(name), size=sizes.get(name))
         for name in names
         if not name.endswith(("/", "\\"))
     ]
