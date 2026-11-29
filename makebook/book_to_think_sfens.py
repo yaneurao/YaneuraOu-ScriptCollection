@@ -225,12 +225,16 @@ def enumerate_leafs(
     while queue:
         node = queue.popleft()
         sfen_key = normalize_sfen_key(node.sfen_with_ply)
-
-        if already_seen(visited, sfen_key, flip_lookup=flip_lookup):
-            continue
-        mark_seen(visited, sfen_key)
-
         moves, flipped_hit = lookup_book(book, sfen_key, flip_lookup=flip_lookup)
+        # Exact entries can coexist with their flipped counterparts and have
+        # different moves. Only share a visit when lookup actually used the
+        # flipped entry as a fallback.
+        visited_key = flipped_sfen(sfen_key) if flipped_hit else sfen_key
+
+        if visited_key in visited:
+            continue
+        mark_seen(visited, visited_key)
+
         if moves is None:
             add_leaf(
                 leafs,
@@ -264,7 +268,7 @@ def enumerate_leafs(
             next_sfen_with_ply = board.sfen()
             next_position_cmd = append_position_move(node.position_cmd, move)
             next_key = normalize_sfen_key(next_sfen_with_ply)
-            next_moves, _ = lookup_book(book, next_key, flip_lookup=flip_lookup)
+            next_moves, next_flipped = lookup_book(book, next_key, flip_lookup=flip_lookup)
 
             if next_moves is None:
                 if include_leaf_moves and add_leaf(
@@ -278,7 +282,8 @@ def enumerate_leafs(
                 continue
 
             child_book_nodes += 1
-            if not already_seen(visited, next_key, flip_lookup=flip_lookup):
+            next_visited_key = flipped_sfen(next_key) if next_flipped else next_key
+            if next_visited_key not in visited:
                 queue.append(RootPosition(next_position_cmd, next_sfen_with_ply))
 
         if traversed == 0 or (not include_leaf_moves and child_book_nodes == 0):

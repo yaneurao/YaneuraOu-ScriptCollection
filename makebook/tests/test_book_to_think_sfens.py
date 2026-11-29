@@ -5,10 +5,47 @@ import sys
 import tempfile
 import unittest
 
+import cshogi
+
 SCRIPT = Path(__file__).resolve().parents[1] / 'book_to_think_sfens.py'
+sys.path.insert(0, str(SCRIPT.parent))
+from book_to_think_sfens import (BookMove, RootPosition, enumerate_leafs,
+                                 flipped_sfen, normalize_sfen_key)
 
 
 class BookToThinkSfensSafetyTests(unittest.TestCase):
+    def test_both_explicit_flipped_positions_are_traversed(self):
+        first = cshogi.Board()
+        first.push_usi('7g7f')
+        first_key = normalize_sfen_key(first.sfen())
+        second_key = flipped_sfen(first_key)
+        second = cshogi.Board(second_key + ' 2')
+        book = {
+            first_key: [BookMove('3c3d', 'none', 0, 1, 1)],
+            second_key: [BookMove('2g2f', 'none', 0, 1, 1)],
+        }
+        roots = [RootPosition('sfen ' + first.sfen(), first.sfen()),
+                 RootPosition('sfen ' + second.sfen(), second.sfen())]
+        leafs, stats = enumerate_leafs(book, roots, include_leaf_moves=True,
+                                       flip_lookup=True, skip_illegal=False, progress_interval=0)
+        self.assertEqual(stats['expanded'], 2)
+        self.assertEqual(len(leafs), 2)
+        self.assertTrue(any(leaf.position_cmd.endswith('moves 3c3d') for leaf in leafs))
+        self.assertTrue(any(leaf.position_cmd.endswith('moves 2g2f') for leaf in leafs))
+
+    def test_flipped_fallback_does_not_expand_same_entry_twice(self):
+        first = cshogi.Board()
+        first.push_usi('7g7f')
+        first_key = normalize_sfen_key(first.sfen())
+        second = cshogi.Board(flipped_sfen(first_key) + ' 2')
+        book = {first_key: [BookMove('3c3d', 'none', 0, 1, 1)]}
+        roots = [RootPosition('sfen ' + first.sfen(), first.sfen()),
+                 RootPosition('sfen ' + second.sfen(), second.sfen())]
+        leafs, stats = enumerate_leafs(book, roots, include_leaf_moves=True,
+                                       flip_lookup=True, skip_illegal=False, progress_interval=0)
+        self.assertEqual(stats['expanded'], 1)
+        self.assertEqual(len(leafs), 1)
+
     def run_script(self, *args):
         return subprocess.run([sys.executable, str(SCRIPT), *map(str, args)],
                               capture_output=True, text=True)
