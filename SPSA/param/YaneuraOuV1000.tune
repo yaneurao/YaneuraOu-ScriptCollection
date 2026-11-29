@@ -162,22 +162,23 @@
 
 #context Search_Extensions1 // Step 15.
 
-            Value singularBeta  = ttData.value - (59@ + 66@ * (ss->ttPv && !PvNode)) * depth / 63;
+            Value singularBeta =
+              ttData.value - (947@{0,1951} * depth + 970@{0,2146} * (ss->ttPv && !PvNode) * depth) / 1024;
             Depth singularDepth = newDepth / 2;
 
 #context Search_Extensions2
 
-                int corrValAdj   = std::abs(correctionValue) / 198368@{1,421180};
+                int corrValAdj   = std::abs(correctionValue) / 201447@{1,421180};
 
 #context Search_Extensions3
 
-                int doubleMargin = -2@{-3,-1} + 204@{194,214} * PvNode - 152@{144,365} * !ttCapture - corrValAdj
-                                 - 1175@{632,1234} * ttMoveHistory / 114178 - (ss->ply > rootDepth) * 38@{36,62};
+                int doubleMargin = -2@{-3,-1} + 191@{191,214} * PvNode - 161@{144,365} * !ttCapture - corrValAdj
+                                 - 383@{181,383} * ttMoveHistory / 32768 - (ss->ply > rootDepth) * 37@{36,62};
 
 #context Search_Extensions4
 
-                int tripleMargin = 70@{66,95} + 279@{265,354} * PvNode - 188@{179,202} * !ttCapture + 81@{77,117} * ss->ttPv - corrValAdj
-                                 - (ss->ply > rootDepth) * 43@{41,48};
+                int tripleMargin = 70@{66,95} + 267@{265,354} * PvNode - 198@{179,202} * !ttCapture + 79@{77,117} * ss->ttPv - corrValAdj
+                                 - (ss->ply > rootDepth) * 42@{41,48};
 
 
 #context Search_Decrease_reduction_for_PvNodes_1 // search() Step 16.
