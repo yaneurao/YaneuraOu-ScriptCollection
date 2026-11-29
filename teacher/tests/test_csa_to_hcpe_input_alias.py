@@ -14,6 +14,46 @@ sys.path.insert(0, str(SCRIPT.parent))
 
 
 class CsaInputAliasTests(unittest.TestCase):
+    def test_rating_filter_reads_comments_after_side_to_move(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'game.csa', root / 'out.hcpe'
+            source.write_text("V2.2\nN+Black\nN-White\nPI\n+\n'black_rate: 4000\n"
+                              "'white_rate: 4100\n+7776FU\n%TORYO\n")
+            result = subprocess.run([sys.executable, str(SCRIPT), str(source), str(output),
+                                     '--filter-rating', '3800', '--filter-moves', '0'],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('output_games 1', result.stdout)
+            self.assertEqual(output.stat().st_size, 38)
+
+    def test_nonfinite_rating_is_not_accepted_by_filter(self):
+        for rating in ('nan', 'inf', '-inf'):
+            with self.subTest(rating=rating), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source, output = root / 'game.csa', root / 'out.hcpe'
+                source.write_text("V2.2\nN+Black\nN-White\n'black_rate: " + rating +
+                                  "\n'white_rate: 4100\nPI\n+\n+7776FU\n%TORYO\n")
+                result = subprocess.run([sys.executable, str(SCRIPT), str(source), str(output),
+                                         '--filter-rating', '3800', '--filter-moves', '0'],
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn('skipped_missing_rating 1', result.stdout)
+                self.assertEqual(output.stat().st_size, 0)
+
+    def test_invalid_filter_and_eval_are_rejected_without_touching_output(self):
+        for args in (('--filter-rating', 'nan'), ('--filter-rating', '-1'),
+                     ('--teacher-eval', '32768'), ('--teacher-eval', '-32769')):
+            with self.subTest(args=args), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source, output = root / 'game.csa', root / 'out.hcpe'
+                source.write_text('game')
+                output.write_bytes(b'previous')
+                result = subprocess.run([sys.executable, str(SCRIPT), str(source), str(output), *args],
+                                        capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(output.read_bytes(), b'previous')
+
     def test_output_write_error_is_not_reported_as_skipped_game(self):
         spec = importlib.util.spec_from_file_location('csa_to_hcpe_test', SCRIPT)
         module = importlib.util.module_from_spec(spec)

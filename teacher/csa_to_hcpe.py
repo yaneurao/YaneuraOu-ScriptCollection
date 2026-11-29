@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
+import math
 from pathlib import Path
 import re
 import sys
@@ -33,6 +34,7 @@ from TeacherFormatLib import HCPE  # noqa: E402
 
 CSA_BLACK_RATE_RE = re.compile(r"^'black_rate\s*:\s*(.+)$", re.IGNORECASE)
 CSA_WHITE_RATE_RE = re.compile(r"^'white_rate\s*:\s*(.+)$", re.IGNORECASE)
+CSA_MOVE_RE = re.compile(r"^[+-][0-9]{4}[A-Z]{2}")
 CSA_ENCODINGS = ("utf-8-sig", "utf-8", "cp932", "shift_jis")
 
 
@@ -58,7 +60,8 @@ def parse_optional_float(value: object) -> float | None:
         return None
     text = text.split()[0].rstrip(",")
     try:
-        return float(text)
+        number = float(text)
+        return number if math.isfinite(number) else None
     except ValueError:
         return None
 
@@ -70,7 +73,7 @@ def read_header_ratings(path: Path) -> tuple[float | None, float | None]:
     with path.open("rb") as f:
         for raw_line in f:
             line = raw_line.decode("utf-8", errors="ignore").strip()
-            if line.startswith(("+", "-")):
+            if CSA_MOVE_RE.match(line):
                 break
 
             match = CSA_BLACK_RATE_RE.match(line)
@@ -242,6 +245,10 @@ def parse_args() -> argparse.Namespace:
         parser.error("--output/-o is required")
     if args.filter_moves < 0:
         parser.error("--filter_moves must be non-negative")
+    if not math.isfinite(args.filter_rating) or args.filter_rating < 0:
+        parser.error("--filter_rating must be finite and non-negative")
+    if not -32768 <= args.teacher_eval <= 32767:
+        parser.error("--teacher-eval must fit in a signed 16-bit integer")
     if args.progress_interval < 0:
         parser.error("--progress-interval must be non-negative")
     if not hasattr(args, "include_draw"):
