@@ -667,6 +667,15 @@ def extract_lha_archive_with_lhafile(
     should_stop: Callable[[], bool] | None = None,
 ) -> tuple[int, int, int]:
     members = list_lha_members(archive_path)
+    targets = []
+    seen = set()
+    for member in members:
+        destination = safe_archive_member_path(output_dir, member.output_name)
+        key = os.path.normcase(str(destination.resolve()))
+        if key in seen:
+            raise DownloadError(f"アーカイブ内の出力先が重複しています: {member.output_name}")
+        seen.add(key)
+        targets.append((member, destination))
     if log is not None:
         log("extractor   : lhafile\n")
         log(f"files        : {len(members)}\n")
@@ -674,10 +683,9 @@ def extract_lha_archive_with_lhafile(
 
     downloaded = 0
     skipped = 0
-    for index, member in enumerate(members, 1):
+    for index, (member, destination) in enumerate(targets, 1):
         if stop_requested(should_stop):
             break
-        destination = safe_archive_member_path(output_dir, member.output_name)
         if destination.exists() and not overwrite:
             skipped += 1
             if log is not None:
@@ -685,8 +693,7 @@ def extract_lha_archive_with_lhafile(
             continue
 
         data = read_lha_member(archive_path, member.archive_name)
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_bytes(data)
+        write_bytes_atomically(destination, data)
         downloaded += 1
         if log is not None:
             log(f"[{index}/{len(members)}] extracted: {member.output_name}\n")
@@ -745,8 +752,7 @@ def extract_lha_archive_with_external(
                 log(f"[{index}/{len(files)}] skip existing: {member_name}\n")
             continue
 
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, destination)
+        copy_file_atomically(source, destination)
         downloaded += 1
         if log is not None:
             log(f"[{index}/{len(files)}] extracted: {member_name}\n")

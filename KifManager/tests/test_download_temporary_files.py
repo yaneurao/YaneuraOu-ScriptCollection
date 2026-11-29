@@ -14,6 +14,47 @@ import shogidb2_kif_downloader as shogidb2
 
 
 class DownloadTemporaryTests(unittest.TestCase):
+    def test_lha_publish_failure_preserves_existing_output(self):
+        for external in (False, True):
+            with self.subTest(external=external), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                output, work = root / 'output', root / 'work'
+                output.mkdir()
+                work.mkdir()
+                existing = output / 'game.csa'
+                existing.write_bytes(b'old')
+                if external:
+                    def extract(*args, **kwargs):
+                        (work / 'external-extract' / 'game.csa').write_bytes(b'new')
+                        return Mock(returncode=0)
+                    with patch.object(wcsc, 'find_external_lha_extract_command', return_value=['fake']), \
+                         patch.object(wcsc.subprocess, 'run', side_effect=extract), \
+                         patch.object(Path, 'replace', side_effect=PermissionError('locked')):
+                        with self.assertRaises(PermissionError):
+                            wcsc.extract_lha_archive_with_external(root / 'input.lzh', output, work, True, None)
+                else:
+                    members = [wcsc.LhaMember('game.csa', 'game.csa')]
+                    with patch.object(wcsc, 'list_lha_members', return_value=members), \
+                         patch.object(wcsc, 'read_lha_member', return_value=b'new'), \
+                         patch.object(Path, 'replace', side_effect=PermissionError('locked')):
+                        with self.assertRaises(PermissionError):
+                            wcsc.extract_lha_archive_with_lhafile(root / 'input.lzh', output, True, None)
+                self.assertEqual(existing.read_bytes(), b'old')
+                self.assertEqual(list(output.iterdir()), [existing])
+
+    def test_lha_duplicate_names_are_rejected_before_writing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            existing = root / 'game.csa'
+            existing.write_bytes(b'old')
+            members = [wcsc.LhaMember('one', 'game.csa'), wcsc.LhaMember('two', 'game.csa')]
+            with patch.object(wcsc, 'list_lha_members', return_value=members), \
+                 patch.object(wcsc, 'read_lha_member') as read:
+                with self.assertRaisesRegex(wcsc.DownloadError, '重複'):
+                    wcsc.extract_lha_archive_with_lhafile(root / 'input.lzh', root, True, None)
+                read.assert_not_called()
+            self.assertEqual(existing.read_bytes(), b'old')
+
     def test_zip_distinct_paths_are_extracted(self):
         for module in (denryu, wcsc):
             with self.subTest(module=module.__name__), tempfile.TemporaryDirectory() as directory:
