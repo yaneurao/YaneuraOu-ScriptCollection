@@ -873,11 +873,8 @@ def infer_denryu_stage(path: Path) -> str | None:
 
 
 def denryu_header_contains_final(path: Path) -> bool:
-    try:
-        with path.open("rb") as file:
-            data = file.read(4096)
-    except OSError:
-        return False
+    with path.open("rb") as file:
+        data = file.read(4096)
 
     for encoding in ("utf-8-sig", "utf-8", "cp932", "shift_jis"):
         try:
@@ -906,6 +903,8 @@ def collect_wcsc_finalist_names(
 
             try:
                 parsed_games = parse_games(path)
+            except OSError:
+                raise
             except Exception as exc:
                 if verbose:
                     print(f"skip finalist parse: {path}: {exc}", file=sys.stderr)
@@ -938,6 +937,8 @@ def collect_denryu_finalist_names(
 
             try:
                 parsed_games = parse_games(path)
+            except OSError:
+                raise
             except Exception as exc:
                 if verbose:
                     print(f"skip finalist parse: {path}: {exc}", file=sys.stderr)
@@ -1224,6 +1225,8 @@ def collect_high_rating_players_from_headers(
 
         try:
             header = read_csa_header(path, require_date=date_filter is not None)
+        except OSError:
+            raise
         except Exception as exc:
             if verbose:
                 print(f"skip rating header: {path}: {exc}", file=sys.stderr)
@@ -1712,6 +1715,8 @@ def collect_games_from_roots(
                 allow_non_startpos=allow_non_startpos,
                 require_names=(source_kind is not None or bool(player_filters.both_patterns or player_filters.either_patterns)),
             )
+        except OSError:
+            raise
         except Exception as exc:
             stats.skipped_parse += 1
             if verbose:

@@ -38,6 +38,32 @@ class ExtractorScanErrorsTest(unittest.TestCase):
                     extractor.run_extractor(input_dir, output)
             self.assertEqual(output.read_text(), 'previous results\n')
 
+    def test_unreadable_kifu_does_not_replace_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            input_dir = root / 'input'
+            input_dir.mkdir()
+            (input_dir / 'game.kif').write_text('棋譜', encoding='utf-8')
+            output = root / 'think_sfens.txt'
+            output.write_text('previous results\n')
+            with patch.object(extractor, 'read_text', side_effect=PermissionError('cannot read game')):
+                with self.assertRaises(PermissionError):
+                    extractor.run_extractor(input_dir, output)
+            self.assertEqual(output.read_text(), 'previous results\n')
+
+    def test_finalist_and_rating_scans_report_io_errors(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            game = root / 'game.csa'
+            game.write_text('')
+            with patch.object(extractor, 'read_csa_header', side_effect=PermissionError('cannot read game')):
+                with self.assertRaises(PermissionError):
+                    extractor.collect_high_rating_players_from_headers(
+                        [game], thresholds=[1000], year_filter=None, date_filter=None, verbose=False)
+            with patch.object(Path, 'open', side_effect=PermissionError('cannot read game')):
+                with self.assertRaises(PermissionError):
+                    extractor.denryu_header_contains_final(game)
+
 
 if __name__ == '__main__':
     unittest.main()
