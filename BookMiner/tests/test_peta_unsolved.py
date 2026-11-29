@@ -681,6 +681,36 @@ class PetaUnsolvedTests(unittest.TestCase):
             [miner.MoveInfo(miner.flipped_move('3c3d'), 401, 0)], 2)
         self.assertTrue(miner.unsolved_normal_eval_exceeds(actual, 400, normal))
 
+    def test_normal_missing_move_does_not_change_unsolved_eval_cutoff(self):
+        board = miner.cshogi.Board()
+        board.push_usi('7g7f')
+        sfen = miner.trim_sfen(board.sfen())
+        flipped = miner.flipped_sfen(sfen)
+        normal = miner.Book()
+        normal.body[sfen] = miner.PositionInfo([miner.MoveInfo('none', 500, 0)], 2)
+        self.assertFalse(miner.unsolved_normal_eval_exceeds(sfen, 400, normal))
+        normal.body[flipped] = miner.PositionInfo([
+            miner.MoveInfo(miner.flipped_move('3c3d'), -500, 0)], 2)
+        self.assertTrue(miner.unsolved_normal_eval_exceeds(sfen, 400, normal))
+        normal.body[sfen].moveinfos.append(miner.MoveInfo('3c3d', 0, 0))
+        self.assertFalse(miner.unsolved_normal_eval_exceeds(sfen, 400, normal))
+
+    def test_unsolved_game_uses_playable_normal_eval_behind_none(self):
+        peta, normal = miner.Book(), miner.Book()
+        peta.body[miner.SFEN_START] = miner.PositionInfo([miner.MoveInfo('7g7f', 0, 0)], 1)
+        normal.body[miner.SFEN_START] = miner.PositionInfo([miner.MoveInfo('none', 500, 0)], 1)
+        with tempfile.TemporaryDirectory() as directory, patch.object(miner, 'peta_book', peta), \
+             patch.object(miner, 'BOOK_DIR', directory):
+            root = Path(directory)
+            (root / 'think_unsolved_sfens.txt').write_text('startpos\n')
+            miner.peta_unsolved((1,), eval_limit=400, normal_book=normal)
+            output = root / 'think_sfens.txt'
+            self.assertIn('startpos moves 7g7f', output.read_text())
+            normal.body[miner.flipped_sfen(miner.SFEN_START)] = miner.PositionInfo([
+                miner.MoveInfo(miner.flipped_move('7g7f'), -500, 0)], 1)
+            miner.peta_unsolved((1,), eval_limit=400, normal_book=normal)
+            self.assertEqual(output.read_text(), '')
+
     def test_invalid_later_game_preserves_previous_output(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(miner, 'peta_book', miner.Book()), \
              patch.object(miner, 'BOOK_DIR', directory):

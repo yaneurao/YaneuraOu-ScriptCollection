@@ -158,6 +158,20 @@ int main(int argc, char** argv)
             {{bookminer::flipped_move16(bookminer::move16_from_usi("3c3d")), 0, 0}});
         if (peta_cut_by_eval_limit(high, false, bookminer::StartSfenPly1, 400, &normal))
             throw std::runtime_error("playable flipped normal child did not bypass eval limit");
+        bookminer::BookStore unsolved_normal;
+        unsolved_normal.merge_position(child.sfen_with_ply(), 2,
+                                       {{bookminer::move16_from_usi("none"), 500, 0}});
+        if (unsolved_normal_eval_exceeds(child.sfen(), 400, &unsolved_normal))
+            throw std::runtime_error("unsolved cutoff used a missing normal move");
+        unsolved_normal.merge_position(bookminer::flipped_sfen(child.sfen()), 2,
+            {{bookminer::flipped_move16(bookminer::move16_from_usi("3c3d")), -500, 0}});
+        if (!unsolved_normal_eval_exceeds(child.sfen(), 400, &unsolved_normal))
+            throw std::runtime_error("unsolved cutoff missed the playable flipped normal move");
+        unsolved_normal.merge_position(child.sfen_with_ply(), 2,
+                                       {{bookminer::move16_from_usi("none"), 500, 0},
+                                        {bookminer::move16_from_usi("3c3d"), 0, 0}});
+        if (unsolved_normal_eval_exceeds(child.sfen(), 400, &unsolved_normal))
+            throw std::runtime_error("unsolved cutoff preferred a missing move over a playable move");
     }
     {
         const std::vector<PetaRootPosition> roots{{"startpos", bookminer::StartSfenPly1, std::nullopt}};

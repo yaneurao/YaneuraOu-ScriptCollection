@@ -3940,7 +3940,7 @@ def unsolved_normal_eval_exceeds(sfen:Sfen, eval_limit:int|None, normal_book:Boo
         check_peta_next_cancel(cancel)
         if waited and progress is not None:
             progress(-3)
-        position, _ = find_considered_book_position_with_flip(normal_book, sfen)
+        position, _ = find_playable_peta_position_with_flip(normal_book, sfen)
         if position is None:
             return False
         values = [move.eval for move in position.moveinfos if isinstance(move.eval, int)]

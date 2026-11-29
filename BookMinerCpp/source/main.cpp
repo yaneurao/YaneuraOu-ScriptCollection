@@ -2858,7 +2858,7 @@ bool unsolved_normal_eval_exceeds(const std::string& sfen, std::optional<int> ev
     const auto key = bookminer::PackedSfen::from_sfen(sfen);
     std::optional<bookminer::PositionInfo> normal;
     bool waited = false;
-    while (!normal_book->try_find_considered_position(key, normal))
+    while (!normal_book->try_find_playable_position(key, normal))
     {
         check_peta_next_cancel(cancelled);
         waited = true;
@@ -2868,8 +2868,8 @@ bool unsolved_normal_eval_exceeds(const std::string& sfen, std::optional<int> ev
     check_peta_next_cancel(cancelled);
     if (waited && progress) progress(-3);
     if (!normal) return false;
-    const auto best = get_best(*normal);
-    return best && std::abs(best->first) > *eval_limit;
+    const auto best = peta_next_best_eval(*normal);
+    return best && std::abs(*best) > *eval_limit;
 }
 
 bool unsolved_normal_cut_by_eval_limit(const std::string& sfen, const bookminer::PositionInfo* peta_position,
