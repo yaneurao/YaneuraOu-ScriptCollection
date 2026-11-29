@@ -1,6 +1,7 @@
 import io
 import os
 import struct
+import shutil
 from pathlib import Path
 import sys
 import tempfile
@@ -17,6 +18,29 @@ import shogidb2_kif_downloader as shogidb2
 
 
 class DownloadTemporaryTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('7z'), '7z unavailable')
+    def test_real_external_lha_extraction_with_japanese_filename(self):
+        try:
+            import lhafile
+        except ImportError:
+            self.skipTest('lhafile unavailable')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive, output, work = root / 'game.lzh', root / 'output', root / 'work'
+            output.mkdir()
+            work.mkdir()
+            name, data = '棋譜.csa'.encode('cp932'), b'game data'
+            header = struct.pack('<BB5sII4sBBB', 22 + len(name), 0, b'-lh0-',
+                                 len(data), len(data), bytes(4), 0, 0, len(name))
+            header += name + struct.pack('<H', lhafile.crc16(data))
+            header = header[:1] + bytes([sum(header[2:]) % 256]) + header[2:]
+            archive.write_bytes(header + data + b'\0')
+            members = wcsc.list_lha_members(archive)
+            result = wcsc.extract_lha_archive_with_external(
+                archive, output, work, False, None, expected_members=members)
+            self.assertEqual(result, (1, 1, 0))
+            self.assertEqual((output / '棋譜.csa').read_bytes(), data)
+
     def test_real_lhafile_lists_unsupported_compression_for_external_validation(self):
         try:
             import lhafile  # noqa: F401

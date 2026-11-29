@@ -787,8 +787,7 @@ def extract_lha_archive_with_external(
             safe_archive_member_path(staging_dir, member_name)
             try:
                 if stat.S_ISREG(source.stat().st_mode):
-                    output_name = "/".join(sanitize_archive_path_part(part)
-                                           for part in PurePosixPath(member_name).parts)
+                    output_name = normalize_external_lha_name(member_name)
                     destination = safe_archive_member_path(output_dir, output_name)
                     key = os.path.normcase(str(destination.resolve()))
                     if key in extracted_by_target:
@@ -948,6 +947,24 @@ def decode_lha_member_name(member_name: str) -> str:
 
     parts = PurePosixPath(decoded_name.replace("\\", "/")).parts
     return "/".join(sanitize_archive_path_part(part) for part in parts)
+
+
+def normalize_external_lha_name(member_name: str) -> str:
+    parts = PurePosixPath(member_name).parts
+    normalized = []
+    for part in parts:
+        # On POSIX, external tools can create CP932 byte names that Python
+        # represents with surrogate escapes rather than decoded characters.
+        if any("\udc80" <= char <= "\udcff" for char in part):
+            raw = os.fsencode(part)
+            for encoding in ("cp932", "shift_jis", "utf-8"):
+                try:
+                    part = raw.decode(encoding)
+                    break
+                except UnicodeDecodeError:
+                    continue
+        normalized.append(sanitize_archive_path_part(part))
+    return "/".join(normalized)
 
 
 def sanitize_archive_path_part(part: str) -> str:
