@@ -341,39 +341,39 @@ int Search::YaneuraOuWorker::reduction(bool i, Depth d, int mn) const {
 
 #context Search_fail_low_quiet_bonus // search() Step 21.
 
-        int bonusScale = -241@{-482,-230};
-        bonusScale -= (ss - 1)->statScore / 98@{98,216};
-        bonusScale += std::min(59@{0,118} * depth, 420@{0,440});
-        bonusScale += 186@{0,195} * ((ss - 1)->moveCount > 9@{0,18});
-        bonusScale += 142@{0,150} * (!ss->inCheck && bestValue <= ss->staticEval - 106@{0,212});
-        bonusScale += 159@{0,159} * (!(ss - 1)->inCheck && bestValue <= -(ss - 1)->staticEval - 68@{0,146});
+        int bonusScale = -235@{-482,-230};
+        bonusScale -= (ss - 1)->statScore / 109@{98,216};
+        bonusScale += std::min(59@{0,118} * depth, 431@{0,440});
+        bonusScale += 200@{0,200} * ((ss - 1)->moveCount > 8@{0,18});
+        bonusScale += 152@{0,152} * (!ss->inCheck && bestValue <= ss->staticEval - 111@{0,212});
+        bonusScale += 153@{0,159} * (!(ss - 1)->inCheck && bestValue <= -(ss - 1)->staticEval - 64@{0,146});
 
         bonusScale = std::max(bonusScale, 0);
 
         // scaledBonus ranges from 0 to roughly 2.3M, overflows happen for
         // multipliers larger than 900
         // scaledBonusはおよそ0〜230万で、900を超える乗数では桁あふれが起きる。
-        const int scaledBonus = std::min(150@{85,300} * depth - 85@{0,85}, 1337@{0,1337}) * bonusScale;
+        const int scaledBonus = std::min(148@{85,300} * depth - 83@{0,85}, 1217@{0,1337}) * bonusScale;
 
         update_continuation_histories(ss - 1, pos.piece_on(prevSq), prevSq,
-                                      scaledBonus * 263@{0,263} / 16384);
+                                      scaledBonus * 286@{0,286} / 16384);
 
-        mainHistory[~us][((ss - 1)->currentMove).raw()] << scaledBonus * 215@{0,430} / 32768;
+        mainHistory[~us][((ss - 1)->currentMove).raw()] << scaledBonus * 212@{0,430} / 32768;
 
         if (type_of(pos.piece_on(prevSq)) != PAWN && ((ss - 1)->currentMove).type_of() != PROMOTION)
-            sharedHistory.pawn_entry(pos)[pos.piece_on(prevSq)][prevSq] << scaledBonus * 324@{0,525} / 8192;
+            sharedHistory.pawn_entry(pos)[pos.piece_on(prevSq)][prevSq] << scaledBonus * 329@{0,525} / 8192;
 
 #context Search_fail_low_capture_bonus // search() Step 21.
 
-        captureHistory[pos.piece_on(prevSq)][prevSq][type_of(capturedPiece)] << 892@;
+        captureHistory[pos.piece_on(prevSq)][prevSq][type_of(capturedPiece)] << 847@;
 
 #context Search_correction_history_bonus // search() Step 21.
 
         auto bonus =
-          std::clamp(int(bestValue - ss->staticEval) * depth * (bestMove ? 12@ : 18@) / 128,
+          std::clamp(int(bestValue - ss->staticEval) * depth * (bestMove ? 12@ : 19@) / 128,
                      -CORRECTION_HISTORY_LIMIT / 4, CORRECTION_HISTORY_LIMIT / 4);
 
-        update_correction_history(pos, ss, *this, 1061@ * bonus / 1024);
+        update_correction_history(pos, ss, *this, 1057@ * bonus / 1024);
 
 #context QSearch_SEE_pruning // qsearch() Step 6.
 
@@ -531,7 +531,7 @@ using Eval::PieceValue;
 
 #context aspiration_window_growth
 
-                delta += 47@{43,94} * delta / 128;
+                delta += 49@{43,94} * delta / 128;
 
 #context Time_falling_eval
 
