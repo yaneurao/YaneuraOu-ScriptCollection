@@ -1,0 +1,43 @@
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+import kif_extractor_common as extractor
+
+
+class MultipleCsaGamesTest(unittest.TestCase):
+    def make_game(self, black, white, rating, value, move):
+        return (f"V2.2\nN+{black}\nN-{white}\n'black_rate: {rating}\n"
+                f"'white_rate: {rating + 10}\nPI\n+\n{move}\n'** {value}\n-3334FU\n%TORYO\n")
+
+    def test_second_game_is_not_filtered_out_by_first_game_header(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            records = root / 'records'
+            records.mkdir()
+            source = records / 'games.csa'
+            source.write_text(self.make_game('Other', 'First', 1000, 100, '+7776FU') + '/\n' +
+                              self.make_game('Alice', 'Second', 4000, -500, '+2726FU'))
+            players = root / 'players.txt'
+            players.write_text('Alice\n')
+            output = root / 'output.txt'
+            stats = extractor.run_extractor(records, output, either_player_list=players)
+            self.assertEqual(stats.selected, 1)
+            self.assertEqual(output.read_text().splitlines(), ['startpos moves 2g2f 3c3d'])
+
+    def test_ratings_and_eval_comments_belong_to_each_game(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'games.csa'
+            source.write_text(self.make_game('Other', 'First', 1000, 100, '+7776FU') + '/\n' +
+                              self.make_game('Alice', 'Second', 4000, -500, '+2726FU'))
+            first, second = extractor.parse_csa(source, include_eval_records=True)
+            self.assertEqual((first.black_rating, first.white_rating), (1000, 1010))
+            self.assertEqual((second.black_rating, second.white_rating), (4000, 4010))
+            self.assertEqual([r.value for r in first.eval_records], [100])
+            self.assertEqual([r.value for r in second.eval_records], [-500])
+
+
+if __name__ == '__main__':
+    unittest.main()

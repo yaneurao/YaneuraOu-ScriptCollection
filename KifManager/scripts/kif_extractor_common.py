@@ -1192,14 +1192,23 @@ def should_skip_by_csa_header(
         game_datetime = infer_game_datetime_from_path(path)
         game_date = header.game_date or (game_datetime.date() if game_datetime is not None else infer_game_date_from_path(path))
         if not date_filter_passes(game_date, date_filter, game_datetime):
+            if csa_has_multiple_games(path):
+                return False
             stats.skipped_date += 1
             return True
 
     if header.black and header.white and not player_filters_pass(header.black, header.white, player_filters):
+        if csa_has_multiple_games(path):
+            return False
         stats.skipped_name += 1
         return True
 
     return False
+
+
+def csa_has_multiple_games(path: Path) -> bool:
+    with path.open("rb") as file:
+        return any(line.strip() == b"/" for line in file)
 
 
 def collect_high_rating_players_from_headers(
@@ -1308,10 +1317,14 @@ def side_from_csa_move_line(line: str) -> int | None:
 
 
 def extract_csa_eval_records(path: Path) -> list[EvalRecord]:
+    return extract_csa_eval_records_from_lines(read_text(path).splitlines())
+
+
+def extract_csa_eval_records_from_lines(lines: Iterable[str]) -> list[EvalRecord]:
     records: list[EvalRecord] = []
     pending_eval: int | None = None
 
-    for raw_line in read_text(path).splitlines():
+    for raw_line in lines:
         line = raw_line.strip()
         if not line:
             continue
@@ -1375,12 +1388,24 @@ def parse_csa(
         raise ParseError("no CSA game found")
 
     records: list[GameRecord] = []
-    eval_records = extract_eval_records(path) if include_eval_records else []
-    game_date = infer_game_date_from_path(path)
-    header = read_csa_header(path)
-    if game_date is None:
-        game_date = header.game_date
-    for parsed in parsed_games:
+    sections = None
+    if len(parsed_games) > 1:
+        sections = [[]]
+        for line in read_text(path).splitlines():
+            if line.strip() == "/":
+                sections.append([])
+            else:
+                sections[-1].append(line)
+        if len(sections) < len(parsed_games):
+            raise ParseError("CSA game separators do not match parsed games")
+    for index, parsed in enumerate(parsed_games):
+        if sections is None:
+            header = read_csa_header(path)
+            eval_records = extract_eval_records(path) if include_eval_records else []
+        else:
+            header = scan_csa_header_lines(sections[index])
+            eval_records = extract_csa_eval_records_from_lines(sections[index]) if include_eval_records else []
+        game_date = infer_game_date_from_path(path) or header.game_date
         names = read_names(parsed.names, path, required=require_names)
         if not allow_non_startpos:
             ensure_startpos(parsed.sfen)
