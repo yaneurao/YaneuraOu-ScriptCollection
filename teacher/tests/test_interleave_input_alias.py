@@ -1,4 +1,5 @@
 import os
+import ntpath
 from pathlib import Path
 import subprocess
 import sys
@@ -12,6 +13,31 @@ import interleave_teacher_files as interleave
 
 
 class InterleaveInputAliasTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == 'nt', 'requires a Windows case-insensitive filesystem')
+    def test_force_keeps_output_when_source_name_changes_case(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'source', root / 'output'
+            source.mkdir()
+            original = source / 'a.hcpe3'
+            original.write_bytes(b'input')
+            command = [sys.executable, str(SCRIPT), '-s', str(source), '-o', str(output)]
+            first = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(first.returncode, 0, first.stderr)
+            temporary = source / 'renaming.hcpe3'
+            original.rename(temporary)
+            temporary.rename(source / 'A.hcpe3')
+            second = subprocess.run(command + ['--force'], capture_output=True, text=True)
+            self.assertEqual(second.returncode, 0, second.stderr)
+            self.assertEqual((output / '0001-A.hcpe3').read_bytes(), b'input')
+
+    def test_cleanup_uses_windows_case_insensitive_names(self):
+        old = Path('out/0001-a.hcpe3')
+        new = interleave.OutputItem(1, 1, Path('src/A.hcpe3'), Path('out/0001-A.hcpe3'))
+        obsolete = Path('out/0002-old.hcpe3')
+        with patch.object(interleave.os.path, 'normcase', side_effect=ntpath.normcase):
+            self.assertEqual(interleave.obsolete_manifest_outputs([old, obsolete], [new]), [obsolete])
+
     def test_missing_manifest_subdirectory_is_created(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -172,6 +172,12 @@ def prior_manifest_outputs(manifest_path: Path, output_dir: Path) -> list[Path]:
     return paths
 
 
+def obsolete_manifest_outputs(old_outputs: list[Path], items: list[OutputItem]) -> list[Path]:
+    # Windowsでは大小文字が違っても同じ出力ファイルになる。
+    current_names = {os.path.normcase(item.output_file.name) for item in items}
+    return [path for path in old_outputs if os.path.normcase(path.name) not in current_names]
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Copy .hcpe/.hcpe3 teacher files from source folders in round-robin order."
@@ -289,10 +295,8 @@ def main() -> None:
             print(f"{item.output_file} <- {item.input_file} ({size} bytes)")
         if not args.no_manifest:
             staged_manifest.replace(manifest_path)
-        current_names = {item.output_file.name for item in items}
-        for old_output in old_outputs:
-            if old_output.name not in current_names:
-                old_output.unlink(missing_ok=True)
+        for old_output in obsolete_manifest_outputs(old_outputs, items):
+            old_output.unlink(missing_ok=True)
 
     print("sources", len(sources))
     print("output_files", len(items))
