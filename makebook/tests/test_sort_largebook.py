@@ -19,6 +19,25 @@ import YaneuraOuBookLib as booklib
 
 
 class LargeBookSortTests(unittest.TestCase):
+    def test_changed_run_preserves_existing_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'input.db', root / 'output.db'
+            source.write_text(f'#YANEURAOU-DB2016 1.00\nsfen {cshogi.Board().sfen()}\n'
+                              '7g7f none 0 10 1\n')
+            output.write_bytes(b'previous')
+            original = sort_largebook.make_sorted_runs
+            def truncate_run(*args, **kwargs):
+                runs, stats = original(*args, **kwargs)
+                runs[0].write_text('# truncated\n')
+                return runs, stats
+            with patch.object(sort_largebook, 'make_sorted_runs', side_effect=truncate_run):
+                with self.assertRaisesRegex(ValueError, 'input file changed'):
+                    sort_largebook.sort_largebook(str(source), str(output), tmp_dir=str(root),
+                                                 chunk_positions=10, chunk_bytes=1024,
+                                                 max_open_runs=2, ignore_book_ply=False, keep_temp=False)
+            self.assertEqual(output.read_bytes(), b'previous')
+
     def test_unsorted_temporary_book_preserves_existing_sort_output(self):
         for duplicate in (False, True):
             with self.subTest(duplicate=duplicate), tempfile.TemporaryDirectory() as directory:

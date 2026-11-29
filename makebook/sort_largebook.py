@@ -17,6 +17,7 @@ from convert_db_to_ybb import (
     DEFAULT_MAX_OPEN_RUNS,
     convert_db_to_ybb,
 )
+from conversion_paths import require_unchanged_source, source_signature
 
 COMMON_LIB_DIR = Path(__file__).resolve().parents[1] / "CommonLib"
 if str(COMMON_LIB_DIR) not in sys.path:
@@ -99,6 +100,7 @@ def flush_run(
 def make_sorted_runs(
     src: str, work_dir: Path, *, chunk_positions: int, ignore_book_ply: bool,
     preserve_move_order: bool = False,
+    run_signatures: dict[Path, tuple[int, int, int, int]] | None = None,
 ) -> tuple[list[Path], SortStats]:
     chunk: dict[str, list[BookMove]] = {}
     runs: list[Path] = []
@@ -110,6 +112,8 @@ def make_sorted_runs(
         run_path = work_dir / f"run-{len(runs):06d}.db"
         path, positions, entries = flush_run(chunk, run_path, run_index=len(runs),
                                              preserve_move_order=preserve_move_order)
+        if run_signatures is not None:
+            run_signatures[path] = source_signature(path.stat())
         runs.append(path)
         stats.positions += positions
         stats.entries += entries
@@ -127,8 +131,11 @@ def make_sorted_runs(
 
 
 class BlockStream:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, signature: tuple[int, int, int, int] | None = None):
         self.path = path
+        self._signature = signature
+        if signature is not None:
+            require_unchanged_source(path, signature)
         self._blocks = read_yaneuraou_book_blocks(str(path))
         self._previous_sfen: str | None = None
 
@@ -136,6 +143,8 @@ class BlockStream:
         try:
             sfen, moves = next(self._blocks)
         except StopIteration:
+            if self._signature is not None:
+                require_unchanged_source(self.path, self._signature)
             return None
         if self._previous_sfen is not None and sfen <= self._previous_sfen:
             raise ValueError(f"temporary book is not strictly sorted: {self.path}")
@@ -174,11 +183,12 @@ def write_base_group(
     return positions, entries
 
 
-def merge_runs(runs: list[Path], dst: str, preserve_move_order: bool = False) -> tuple[int, int]:
+def merge_runs(runs: list[Path], dst: str, preserve_move_order: bool = False,
+               run_signatures: dict[Path, tuple[int, int, int, int]] | None = None) -> tuple[int, int]:
     with ExitStack() as stack:
         streams = []
         for path in runs:
-            stream = BlockStream(path)
+            stream = BlockStream(path, run_signatures.get(path) if run_signatures is not None else None)
             stack.callback(stream.close)
             streams.append(stream)
         return merge_open_streams(streams, dst, preserve_move_order)
@@ -230,7 +240,8 @@ def merge_open_streams(streams: list[BlockStream], dst: str,
 
 
 def merge_runs_bounded(runs: list[Path], dst: str, work_dir: Path, max_open_runs: int,
-                       preserve_move_order: bool = False) -> tuple[int, int]:
+                       preserve_move_order: bool = False,
+                       run_signatures: dict[Path, tuple[int, int, int, int]] | None = None) -> tuple[int, int]:
     """Merge in passes so the number of simultaneously open runs is bounded."""
     if max_open_runs < 2:
         raise ValueError("max_open_runs must be at least 2")
@@ -243,11 +254,13 @@ def merge_runs_bounded(runs: list[Path], dst: str, work_dir: Path, max_open_runs
                 next_runs.append(group[0])
                 continue
             path = work_dir / f'merge-{pass_number:04d}-{len(next_runs):06d}.db'
-            merge_runs(group, str(path), preserve_move_order)
+            merge_runs(group, str(path), preserve_move_order, run_signatures)
+            if run_signatures is not None:
+                run_signatures[path] = source_signature(path.stat())
             next_runs.append(path)
         runs = next_runs
         pass_number += 1
-    return merge_runs(runs, dst, preserve_move_order)
+    return merge_runs(runs, dst, preserve_move_order, run_signatures)
 
 
 def sort_largebook(
@@ -270,14 +283,15 @@ def sort_largebook(
     work_dir = Path(tempfile.mkdtemp(prefix="sort_largebook-", dir=tmp_root))
 
     try:
+        run_signatures: dict[Path, tuple[int, int, int, int]] = {}
         runs, run_stats = make_sorted_runs(
             src, work_dir, chunk_positions=chunk_positions, ignore_book_ply=ignore_book_ply,
-            preserve_move_order=preserve_move_order,
+            preserve_move_order=preserve_move_order, run_signatures=run_signatures,
         )
         if is_ybb_path(dst):
             output_db = str(work_dir / "sorted.db")
             positions, entries = merge_runs_bounded(runs, output_db, work_dir, max_open_runs,
-                                                    preserve_move_order)
+                                                    preserve_move_order, run_signatures)
             convert_db_to_ybb(
                 Path(output_db),
                 ybb_path_from_output(Path(dst)),
@@ -290,7 +304,7 @@ def sort_largebook(
         else:
             with atomic_db_output(dst) as output_db:
                 positions, entries = merge_runs_bounded(runs, output_db, work_dir, max_open_runs,
-                                                        preserve_move_order)
+                                                        preserve_move_order, run_signatures)
         print(f"runs      = {run_stats.runs}")
         print(f"positions = {positions}")
         print(f"entries   = {entries}")
