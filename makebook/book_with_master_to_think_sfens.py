@@ -106,13 +106,17 @@ class CompactBook:
         move_view = memoryview(raw_moves)
         index = -1
         for j, old in enumerate(order):
+            old = int(old)
             if starts[j]:
                 index += 1
                 self.offsets[index] = len(ordered_moves)
-                self.ply[index] = raw_ply[int(old)]
-                self.original_flip[index] = raw_flip[int(old)]
-            start = raw_offsets[int(old)]
-            ordered_moves.frombytes(move_view[start:start + raw_counts[int(old)]].tobytes())
+                self.ply[index] = raw_ply[old]
+                self.original_flip[index] = raw_flip[old]
+            elif raw_ply[old] < self.ply[index]:
+                self.ply[index] = raw_ply[old]
+                self.original_flip[index] = raw_flip[old]
+            start = raw_offsets[old]
+            ordered_moves.frombytes(move_view[start:start + raw_counts[old]].tobytes())
             if progress and (j + 1) % progress == 0:
                 print(f'  sorted {j + 1:,}/{blocks:,}', flush=True)
         self.offsets[unique] = len(ordered_moves)

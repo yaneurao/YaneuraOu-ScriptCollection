@@ -46,6 +46,21 @@ def run(master, source, output, mode='bidirectional'):
 
 
 class BookWithMasterTest(unittest.TestCase):
+    def test_unmatched_duplicate_position_uses_earliest_ply(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            master, source, output = root / 'master.db', root / 'source.db', root / 'out.txt'
+            write_db(master, [])
+            board = cshogi.Board()
+            board.push_usi('7g7f')
+            base = board.sfen().rsplit(' ', 1)[0]
+            write_db(source, [(base + ' 201', []), (base + ' 5', [])])
+            for mode in ('forward', 'bidirectional'):
+                with self.subTest(mode=mode):
+                    result = run(master, source, output, mode)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(output.read_text().strip(), 'sfen ' + base + ' 5')
+
     def test_cycle_with_downstream_leaf_connects_to_master(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
