@@ -21,6 +21,25 @@ from YaneuraOuBookLib import read_yaneuraou_book
 
 
 class PureYbbTests(unittest.TestCase):
+    def test_truncated_ybb_does_not_replace_existing_db(self):
+        for converter in (pure.convert_ybb_to_db, native_to_db.convert_ybb_to_db):
+            for location in ('index', 'moves'):
+                with self.subTest(converter=converter.__module__, location=location), \
+                        tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    source, output, work = root / 'input.ybb', root / 'output.db', root / 'work'
+                    work.mkdir()
+                    output.write_bytes(b'previous')
+                    header = pure.YBB_HEADER_STRUCT.pack(pure.YBB_MAGIC, 1, 0)
+                    if location == 'index':
+                        source.write_bytes(header + bytes(pure.YBB_INDEX_STRUCT.size - 1))
+                    else:
+                        index = pure.YBB_INDEX_STRUCT.pack(bytes(32), 0, 1, 1)
+                        source.write_bytes(header + index + bytes(pure.YBB_MOVE_STRUCT.size - 1))
+                    with self.assertRaises(ValueError):
+                        converter(source, output, work, 1, 1024, 2)
+                    self.assertEqual(output.read_bytes(), b'previous')
+
     def test_run_header_undercount_preserves_existing_final_output(self):
         cases = (
             ('ybb', native_to_ybb.write_ybb_run, native_to_ybb.write_final_ybb),
