@@ -1,4 +1,5 @@
 import io
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -15,6 +16,48 @@ import shogidb2_kif_downloader as shogidb2
 
 
 class DownloadTemporaryTests(unittest.TestCase):
+    def test_external_lha_scan_failure_preserves_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output, work = root / 'output', root / 'work'
+            output.mkdir()
+            work.mkdir()
+            existing = output / 'game.csa'
+            existing.write_bytes(b'previous')
+            def extract(*args, **kwargs):
+                (work / 'external-extract' / 'game.csa').write_bytes(b'new')
+                return Mock(returncode=0)
+            def failed_walk(path, onerror):
+                yield str(path), ['unreadable'], ['game.csa']
+                onerror(PermissionError('unreadable directory'))
+            with patch.object(wcsc, 'find_external_lha_extract_command', return_value=['fake']), \
+                 patch.object(wcsc.subprocess, 'run', side_effect=extract), \
+                 patch.object(os, 'walk', failed_walk):
+                with self.assertRaisesRegex(PermissionError, 'unreadable directory'):
+                    wcsc.extract_lha_archive_with_external(root / 'input.lzh', output, work, True, None)
+            self.assertEqual(existing.read_bytes(), b'previous')
+
+    def test_external_lha_rejects_link_outside_staging(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output, work = root / 'output', root / 'work'
+            output.mkdir()
+            work.mkdir()
+            outside = root / 'outside.csa'
+            outside.write_bytes(b'outside')
+            def extract(*args, **kwargs):
+                try:
+                    (work / 'external-extract' / 'game.csa').symlink_to(outside)
+                except OSError as exc:
+                    self.skipTest(f'symlinks unavailable: {exc}')
+                return Mock(returncode=0)
+            with patch.object(wcsc, 'find_external_lha_extract_command', return_value=['fake']), \
+                 patch.object(wcsc.subprocess, 'run', side_effect=extract):
+                with self.assertRaisesRegex(wcsc.DownloadError, '出力フォルダ外'):
+                    wcsc.extract_lha_archive_with_external(root / 'input.lzh', output, work, True, None)
+            self.assertEqual(list(output.iterdir()), [])
+            self.assertEqual(outside.read_bytes(), b'outside')
+
     def test_lha_unsupported_member_triggers_external_extractor_before_writing(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

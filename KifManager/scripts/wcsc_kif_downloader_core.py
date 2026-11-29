@@ -6,6 +6,7 @@ import io
 import os
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 import time
@@ -751,11 +752,24 @@ def extract_lha_archive_with_external(
         detail = (completed.stderr or completed.stdout).strip()
         raise DownloadError(f"外部展開コマンドが失敗しました: {detail}")
 
-    files = sorted(
-        path
-        for path in staging_dir.rglob("*")
-        if path.is_file() and not should_skip_archive_member(path.relative_to(staging_dir).as_posix())
-    )
+    def on_scan_error(error: OSError) -> None:
+        raise error
+
+    files = []
+    for directory, _dirs, names in os.walk(staging_dir, onerror=on_scan_error):
+        for name in names:
+            source = Path(directory) / name
+            member_name = source.relative_to(staging_dir).as_posix()
+            if should_skip_archive_member(member_name):
+                continue
+            safe_archive_member_path(staging_dir, member_name)
+            try:
+                if stat.S_ISREG(source.stat().st_mode):
+                    files.append(source)
+            except FileNotFoundError:
+                if not source.is_symlink():
+                    raise
+    files.sort()
     if log is not None:
         log(f"files        : {len(files)}\n")
         log(f"output       : {output_dir}\n")
