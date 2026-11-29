@@ -1251,7 +1251,7 @@ def scan_csa_header_lines(
             ):
                 break
             continue
-        if header.game_date is None:
+        if header.game_date is None and re.match(r"^\$START_TIME\s*:", line, re.IGNORECASE):
             header.game_datetime = find_datetime_in_text(line)
             header.game_date = (header.game_datetime.date() if header.game_datetime is not None
                                 else find_date_in_text(line))
