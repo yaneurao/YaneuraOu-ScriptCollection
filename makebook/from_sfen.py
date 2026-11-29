@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 import cshogi  # type: ignore
+from conversion_paths import require_distinct_files
 
 COMMON_LIB_DIR = Path(__file__).resolve().parents[1] / "CommonLib"
 if str(COMMON_LIB_DIR) not in sys.path:
@@ -103,6 +104,9 @@ def main() -> None:
         if len(args.args) != 4:
             raise SystemExit("usage: from_sfen.py bw black.sfen white.sfen output.db [--moves N]")
         black_file, white_file, dst = args.args[1], args.args[2], args.args[3]
+        for source in (black_file, white_file):
+            if source != "no_file":
+                require_distinct_files(Path(source), Path(dst))
         records: list[tuple[str, int, int]] = []
         if black_file != "no_file":
             records.extend(load_sfens(black_file, cshogi.BLACK))
@@ -111,6 +115,7 @@ def main() -> None:
     else:
         if len(args.args) != 2:
             raise SystemExit("usage: from_sfen.py input.sfen output.db [--moves N]")
+        require_distinct_files(Path(args.args[0]), Path(args.args[1]))
         records = load_sfens(args.args[0], COLOR_ANY)
         dst = args.args[1]
 
