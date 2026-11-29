@@ -151,6 +151,16 @@ int main(int argc, char** argv)
     const auto escaped_engines = bookminer::load_engine_settings(path);
     if (escaped_engines.size() != 1 || escaped_engines[0].nodes != 321)
         throw std::runtime_error("escaped engine field name was not decoded");
+    {
+        std::ofstream out(path);
+        out << R"([{path: 'real', nodes: 100, extra: {path: 'not-an-engine', nodes: 1}},
+                   {path: 'second', nodes: 200, tags: [{path: 'also-not-an-engine'}]}])";
+    }
+    const auto nested_engines = bookminer::load_engine_settings(path);
+    if (nested_engines.size() != 2 || nested_engines[0].path != "real"
+        || nested_engines[0].nodes != 100 || nested_engines[1].path != "second"
+        || nested_engines[1].nodes != 200)
+        throw std::runtime_error("nested objects affected engine selection");
     for (const char* name : {"nodes", "multi", "multipv", "multipv_delta"})
     {
         for (const char* value : {"-1", "1.5", "true", "12oops", "18446744073709551616"})

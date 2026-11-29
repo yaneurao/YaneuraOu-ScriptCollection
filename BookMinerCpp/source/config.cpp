@@ -149,15 +149,11 @@ void validate_document_shape(const std::string& text, char root)
         throw std::runtime_error("unterminated JSON5 document");
 }
 
-std::vector<std::string> leaf_object_blocks(const std::string& text)
+std::vector<std::string> engine_object_blocks(const std::string& text)
 {
-    struct Frame {
-        std::size_t start = 0;
-        int children = 0;
-    };
-
-    std::vector<Frame> stack;
     std::vector<std::string> blocks;
+    std::size_t start = 0;
+    int depth = 0;
     char string_delimiter = '\0';
     bool escaped = false;
 
@@ -188,20 +184,19 @@ std::vector<std::string> leaf_object_blocks(const std::string& text)
             continue;
         }
 
-        if (ch == '{')
+        if (ch == '{' || ch == '[')
         {
-            if (!stack.empty())
-                ++stack.back().children;
-            stack.push_back(Frame{i, 0});
+            if (ch == '{' && depth == 1)
+                start = i;
+            ++depth;
             continue;
         }
 
-        if (ch == '}' && !stack.empty())
+        if (ch == '}' || ch == ']')
         {
-            const Frame frame = stack.back();
-            stack.pop_back();
-            if (frame.children == 0 && i >= frame.start)
-                blocks.push_back(text.substr(frame.start, i - frame.start + 1));
+            --depth;
+            if (ch == '}' && depth == 1)
+                blocks.push_back(text.substr(start, i - start + 1));
         }
     }
 
@@ -476,7 +471,7 @@ std::vector<EngineConfig> load_engine_settings(const std::filesystem::path& path
     validate_document_shape(text, '[');
     std::vector<EngineConfig> engines;
 
-    for (const auto& object : leaf_object_blocks(text))
+    for (const auto& object : engine_object_blocks(text))
     {
         auto path_value = string_field(object, "path");
         if (!path_value.has_value())
