@@ -11,6 +11,19 @@ import kif_extractor_common as extractor
 
 
 class ExtractorScanErrorsTest(unittest.TestCase):
+    def test_other_active_extraction_is_not_scanned_as_input(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with zipfile.ZipFile(root / 'games.zip', 'w') as archive:
+                archive.writestr('game.csa', 'V2.2\nN+Alice\nN-Bob\nPI\n+\n+7776FU\n%TORYO\n')
+                archive.writestr('nested.zip', b'not an input archive')
+            with patch.object(Path, 'cwd', return_value=root):
+                with extractor.extracted_archive_roots(root, year_filter=None, verbose=False):
+                    stats = extractor.run_extractor(root, root / 'output.txt')
+            self.assertEqual(stats.scanned, 1)
+            self.assertEqual(stats.selected, 1)
+            self.assertEqual(stats.skipped_duplicate, 0)
+
     def test_archive_extraction_inside_input_is_not_scanned_twice(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

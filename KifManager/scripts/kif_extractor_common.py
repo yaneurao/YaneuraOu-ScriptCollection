@@ -50,6 +50,7 @@ WHITE_TO_MOVE_STARTING_SFEN = cshogi.STARTING_SFEN.replace(" b ", " w ", 1)
 FLOODGATE14_RATING_URL_FORMAT = "https://wdoor.c.u-tokyo.ac.jp/shogi/x/rating/players-floodgate14-{date}.html"
 FLOODGATE14_RATING_CACHE_DIR = Path("downloaded-kif/floodgate14-rating")
 FLOODGATE14_RATING_USER_AGENT = "YaneuraOu-KifManager-Floodgate14-Rating/1.0"
+ARCHIVE_WORKDIR_MARKER = ".kif-extractor-workdir"
 FLOODGATE14_RATING_LINE_RE = re.compile(
     r"^(?P<name>\S+)\s+(?P<rating>\d+(?:\.\d+)?)\s+\d+\s+\d+\s+\d+(?:\.\d+)?(?:\s|$)"
 )
@@ -301,6 +302,10 @@ def load_floodgate14_ratings(
     return parse_floodgate14_rating_text(text)
 
 
+def is_archive_workdir(path: Path) -> bool:
+    return path.name.startswith("kif-extractor-archives-") and (path / ARCHIVE_WORKDIR_MARKER).is_file()
+
+
 def iter_kifu_files(
     root: Path,
     *,
@@ -316,6 +321,8 @@ def iter_kifu_files(
         if path.is_dir():
             if exclude_dirs and path.resolve() in exclude_dirs:
                 continue
+            if is_archive_workdir(path):
+                continue
             # A dated folder can also contain a multi-game CSA with games
             # from other dates, so filtering must be done at file level.
             yield from iter_kifu_files(path, source_kind=source_kind, date_filter=date_filter, exclude_dirs=exclude_dirs)
@@ -330,7 +337,8 @@ def iter_kifu_files(
 
 def iter_archive_files(root: Path) -> Iterable[Path]:
     for path in root.rglob("*"):
-        if path.is_file() and path.suffix.lower() in ARCHIVE_SUFFIXES:
+        if (path.is_file() and path.suffix.lower() in ARCHIVE_SUFFIXES
+                and not any(is_archive_workdir(parent) for parent in path.parents)):
             yield path
 
 
@@ -401,6 +409,7 @@ def extracted_archive_roots(
     tmp_root_exists = tmp_root.exists()
     tmp_root.mkdir(parents=True, exist_ok=True)
     work_dir = Path(tempfile.mkdtemp(prefix="kif-extractor-archives-", dir=tmp_root))
+    (work_dir / ARCHIVE_WORKDIR_MARKER).touch()
 
     roots: list[Path] = []
     try:
