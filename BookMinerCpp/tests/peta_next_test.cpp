@@ -110,6 +110,19 @@ int main(int argc, char** argv)
         if (!candidate_best_moves_from_position(position, true, 0).empty())
             throw std::runtime_error("opponent flipped a missing move");
         bookminer::BookStore normal;
+        normal.merge_position(bookminer::StartSfenPly1, 1,
+                              {{bookminer::move16_from_usi("7g7f"), 500, 0}});
+        position.moves.front().depth = 10;
+        if (!unsolved_normal_cut_by_eval_limit(bookminer::StartSfen, &position, 400, &normal))
+            throw std::runtime_error("unsolved skipped normal cutoff for a missing peta move");
+        position.moves.push_back({bookminer::move16_from_usi("7g7f"), 0, 0});
+        if (!unsolved_normal_cut_by_eval_limit(bookminer::StartSfen, &position, 400, &normal))
+            throw std::runtime_error("unsolved used missing move depth instead of playable best depth");
+        position.moves.back().depth = 1;
+        if (unsolved_normal_cut_by_eval_limit(bookminer::StartSfen, &position, 400, &normal))
+            throw std::runtime_error("unsolved ignored the extended playable best move");
+        normal.clear();
+        position.moves = {{bookminer::move16_from_usi("none"), 100, 0}};
         for (const bool flipped : {false, true})
             if (!peta_cut_by_eval_limit(position, flipped, bookminer::StartSfenPly1, 50, &normal))
                 throw std::runtime_error("missing move prevented eval-limit cutoff");

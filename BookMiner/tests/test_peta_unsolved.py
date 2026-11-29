@@ -16,6 +16,40 @@ spec.loader.exec_module(miner)
 
 class PetaUnsolvedTests(unittest.TestCase):
 
+    def test_missing_peta_moves_do_not_hide_pv_or_normal_cutoff(self):
+        peta, normal = miner.Book(), miner.Book()
+        root = miner.SFEN_START
+        normal.body[root] = miner.PositionInfo([miner.MoveInfo('7g7f', 500, 0)], 1)
+        missing = miner.PositionInfo([miner.MoveInfo('none', 1000, 10)], 1)
+        self.assertTrue(miner.unsolved_normal_cut_by_eval_limit(root, missing, 400, normal))
+        missing.moveinfos.append(miner.MoveInfo('7g7f', 0, 0))
+        self.assertTrue(miner.unsolved_normal_cut_by_eval_limit(root, missing, 400, normal))
+        missing.moveinfos[-1].depth = 1
+        self.assertFalse(miner.unsolved_normal_cut_by_eval_limit(root, missing, 400, normal))
+        with patch.object(miner, 'peta_book', peta):
+            peta.body[root] = miner.PositionInfo([miner.MoveInfo('none', 1000, 10)], 1)
+            self.assertEqual(miner.peta_pv_leaf_position_cmd('startpos', miner.SFEN_START_PLY1, None, 200),
+                             'startpos')
+            self.assertIsNone(miner.peta_pv_leaf_position_cmd('startpos', miner.SFEN_START_PLY1, 'none', 200))
+            peta.body[root].moveinfos.append(miner.MoveInfo('7g7f', 0, 0))
+            self.assertEqual(miner.peta_pv_leaf_position_cmd('startpos', miner.SFEN_START_PLY1, None, 200),
+                             'startpos moves 7g7f')
+
+    def test_unsolved_game_uses_playable_peta_move_behind_none(self):
+        peta = miner.Book()
+        peta.body[miner.SFEN_START] = miner.PositionInfo([miner.MoveInfo('none', 1000, 0)], 1)
+        with tempfile.TemporaryDirectory() as directory, patch.object(miner, 'peta_book', peta), \
+             patch.object(miner, 'BOOK_DIR', directory):
+            root = Path(directory)
+            (root / 'think_unsolved_sfens.txt').write_text('startpos\n')
+            miner.peta_unsolved((1,), eval_limit=400, normal_book=miner.Book())
+            output = root / 'think_sfens.txt'
+            self.assertTrue(output.read_text().startswith('startpos,'))
+            peta.body[miner.flipped_sfen(miner.SFEN_START)] = miner.PositionInfo([
+                miner.MoveInfo(miner.flipped_move('7g7f'), 0, 0)], 1)
+            miner.peta_unsolved((1,), eval_limit=400, normal_book=miner.Book())
+            self.assertIn('startpos moves 7g7f', output.read_text())
+
     def test_bfs_ply_updates_distinct_flipped_position_and_marks_book_dirty(self):
         root = '9/4k4/9/9/9/9/9/9/4K4 b - 1'
         board = miner.cshogi.Board(root)

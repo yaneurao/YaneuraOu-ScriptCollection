@@ -3953,8 +3953,11 @@ def unsolved_normal_cut_by_eval_limit(sfen:Sfen, peta_position:PositionInfo|None
                                       eval_limit:int|None, normal_book:Book|None, cancel:Event|None = None,
                                       progress:Callable[[int], None]|None = None)->bool:
     # PV上ではpetaの最善手がdepth 0のときだけ通常DBの評価値を判定する。
-    if peta_position is not None and peta_position.moveinfos and unsolved_best_move(peta_position).depth != 0:
-        return False
+    if peta_position is not None:
+        playable = [move for move in peta_position.moveinfos
+                    if move.move not in ('none', 'None') and isinstance(move.eval, int)]
+        if playable and unsolved_best_move(PositionInfo(playable, peta_position.ply)).depth != 0:
+            return False
     return unsolved_normal_eval_exceeds(sfen, eval_limit, normal_book, cancel, progress)
 
 
@@ -3981,6 +3984,8 @@ def peta_pv_leaf_position_cmd(
         return None
 
     board = cshogi.Board(sfen_with_ply)
+    if first_move in ('none', 'None'):
+        return None
     if first_move is not None:
         checked_push_usi(board, first_move, context=position_cmd)
     next_sfen_with_ply = board.sfen()
@@ -4006,7 +4011,7 @@ def peta_pv_leaf_position_cmd(
             return None
         visited.add(current_sfen)
 
-        position_info, flipped_bookhit = find_peta_position_with_flip(peta_book, current_sfen)
+        position_info, flipped_bookhit = find_playable_peta_position_with_flip(peta_book, current_sfen)
         if unsolved_normal_cut_by_eval_limit(current_sfen, position_info, eval_limit, normal_book, cancel, progress):
             return None
         if position_info is None or not position_info.moveinfos:
@@ -4143,7 +4148,7 @@ def peta_unsolved(
                     skipped_by_ply += 1
                     break
 
-                position, flipped = find_peta_position_with_flip(peta_book, prefix_sfen)
+                position, flipped = find_playable_peta_position_with_flip(peta_book, prefix_sfen)
                 if position is None or not position.moveinfos:
                     missing_peta += 1
                     add_position_command_entry(think_sfens, unsolved_rebase_repeated_path(prefix_position_cmd, cancel, progress), book_extend_ply, eval_limit, max_book_ply)

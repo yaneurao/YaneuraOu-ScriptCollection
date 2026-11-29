@@ -2877,7 +2877,7 @@ bool unsolved_normal_cut_by_eval_limit(const std::string& sfen, const bookminer:
     const std::atomic<bool>* cancelled = nullptr, const std::function<void(int)>& progress = {})
 {
     // PV上ではpetaの最善手がdepth 0のときだけ通常DBの評価値を判定する。
-    if (peta_position && !peta_position->moves.empty() && unsolved_best_move(*peta_position).depth != 0)
+    if (has_playable_peta_move(peta_position) && unsolved_best_move(*peta_position).depth != 0)
         return false;
     return unsolved_normal_eval_exceeds(sfen, eval_limit, normal_book, cancelled, progress);
 }
