@@ -3,6 +3,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
@@ -13,6 +14,40 @@ import shogidb2_kif_downloader as shogidb2
 
 
 class DownloadTemporaryTests(unittest.TestCase):
+    def test_zip_distinct_paths_are_extracted(self):
+        for module in (denryu, wcsc):
+            with self.subTest(module=module.__name__), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                archive, output = root / 'games.zip', root / 'output'
+                output.mkdir()
+                with zipfile.ZipFile(archive, 'w') as file:
+                    file.writestr('first/a.csa', b'first')
+                    file.writestr('second/a.csa', b'second')
+                counts = module.extract_zip_archive(archive_path=archive, output_dir=output,
+                                                    overwrite=False, log=None)
+                self.assertEqual(counts, (2, 2, 0))
+                self.assertEqual((output / 'first' / 'a.csa').read_bytes(), b'first')
+                self.assertEqual((output / 'second' / 'a.csa').read_bytes(), b'second')
+
+    def test_zip_conflicting_or_invalid_paths_do_not_modify_outputs(self):
+        for module in (denryu, wcsc):
+            for second in ('a*.csa', '../outside.csa'):
+                with self.subTest(module=module.__name__, second=second), tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    archive, output = root / 'games.zip', root / 'output'
+                    output.mkdir()
+                    existing = output / 'a_.csa'
+                    existing.write_bytes(b'old')
+                    with zipfile.ZipFile(archive, 'w') as file:
+                        file.writestr('a?.csa', b'new first')
+                        file.writestr(second, b'new second')
+                    error_type = module.DenryuDownloadError if module is denryu else module.DownloadError
+                    with self.assertRaises(error_type):
+                        module.extract_zip_archive(archive_path=archive, output_dir=output,
+                                                   overwrite=True, log=None)
+                    self.assertEqual(existing.read_bytes(), b'old')
+                    self.assertEqual(list(output.iterdir()), [existing])
+
     def test_failed_archive_extraction_invalidates_old_success_marker(self):
         for module in (denryu, wcsc):
             for failure in ('download', 'extract'):

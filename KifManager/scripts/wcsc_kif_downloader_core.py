@@ -513,6 +513,15 @@ def extract_zip_archive(
             for info in archive.infolist()
             if not info.is_dir() and not should_skip_archive_member(decode_zip_member_name(info))
         ]
+        targets = []
+        seen = set()
+        for info, member_name in members:
+            destination = safe_archive_member_path(output_dir, member_name)
+            key = os.path.normcase(str(destination.resolve()))
+            if key in seen:
+                raise DownloadError(f"アーカイブ内の出力先が重複しています: {member_name}")
+            seen.add(key)
+            targets.append((info, member_name, destination))
         if log is not None:
             log("extractor   : zipfile\n")
             log(f"files        : {len(members)}\n")
@@ -520,10 +529,9 @@ def extract_zip_archive(
 
         downloaded = 0
         skipped = 0
-        for index, (info, member_name) in enumerate(members, 1):
+        for index, (info, member_name, destination) in enumerate(targets, 1):
             if stop_requested(should_stop):
                 break
-            destination = safe_archive_member_path(output_dir, member_name)
             existing_size = destination.stat().st_size if destination.exists() else None
             if existing_size == info.file_size and not overwrite:
                 skipped += 1
