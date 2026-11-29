@@ -154,7 +154,9 @@ ParsedMoveLine parse_book_move_line(const std::string& line, bool normalize_eval
         if (parts.size() >= 4)
         {
             int depth = 0;
-            if (parse_int(parts[3], depth) && depth >= 0)
+            if (!parse_int(parts[3], depth))
+                throw std::runtime_error("invalid depth: " + parts[3]);
+            if (depth >= 0)
                 parsed.depth = static_cast<std::uint16_t>(std::min(depth, static_cast<int>(std::numeric_limits<std::uint16_t>::max())));
         }
     }
@@ -272,6 +274,15 @@ YaneBinBookHeader read_ybb_header(std::istream& in, const std::filesystem::path&
     if (header.flags & ~YaneBinBookKnownFlags)
         throw std::runtime_error("unknown ybb flags: " + path.string());
     return header;
+}
+
+std::uint64_t checked_ybb_moves_base(std::uint64_t record_count, std::uint64_t file_size,
+                                     const std::filesystem::path& path)
+{
+    if (file_size < YaneBinBookHeaderSize
+        || record_count > (file_size - YaneBinBookHeaderSize) / YaneBinBookIndexRecordSize)
+        throw std::runtime_error("invalid ybb file size: " + path.string());
+    return YaneBinBookHeaderSize + record_count * YaneBinBookIndexRecordSize;
 }
 
 void write_ybb_header(std::ostream& out, std::uint64_t record_count, std::uint64_t flags, const std::filesystem::path& path)
@@ -794,11 +805,8 @@ void BookStore::load_yaneuraou_book(const std::filesystem::path& path, bool norm
         const std::uint64_t move_record_size = (header.flags & YaneBinBookFlagMoveDepth)
             ? YaneBinBookMoveDepthRecordSize
             : YaneBinBookMoveRecordSize;
-        const std::uint64_t expected_index_size = YaneBinBookHeaderSize + record_count * YaneBinBookIndexRecordSize;
         const std::uint64_t file_size = file_size_u64(path);
-        if (file_size < expected_index_size)
-            throw std::runtime_error("invalid ybb file size: " + path.string());
-        const std::uint64_t moves_base = expected_index_size;
+        const std::uint64_t moves_base = checked_ybb_moves_base(record_count, file_size, path);
         const std::uint64_t moves_size = file_size - moves_base;
 
         report_progress(progress, user, BookProgressKind::Start, 0, static_cast<std::size_t>(record_count), path);
@@ -944,6 +952,8 @@ void BookStore::load_yaneuraou_book(const std::filesystem::path& path, bool norm
         }
         else
         {
+            if (current_sfen.empty())
+                throw std::runtime_error("book move before first sfen: " + line);
             const auto parsed = parse_book_move_line(line, normalize_eval);
             if (parsed.eval.has_value())
                 current_moves.push_back(MoveInfo{parsed.move16, *parsed.eval, parsed.depth});
@@ -985,10 +995,8 @@ public:
         move_record_size_ = (flags_ & YaneBinBookFlagMoveDepth)
             ? YaneBinBookMoveDepthRecordSize
             : YaneBinBookMoveRecordSize;
-        moves_base_ = YaneBinBookHeaderSize + record_count_ * YaneBinBookIndexRecordSize;
         const std::uint64_t file_size = file_size_u64(path_);
-        if (file_size < moves_base_)
-            throw std::runtime_error("invalid ybb file size: " + path.string());
+        moves_base_ = checked_ybb_moves_base(record_count_, file_size, path_);
         moves_size_ = file_size - moves_base_;
     }
 

@@ -286,6 +286,65 @@ int main(int argc, char** argv)
         if (!failed || !existing || existing->moves.front().eval != 123)
             throw std::runtime_error("malformed import erased existing book");
     }
+    {
+        const auto path = dir / "overflow-index.ybb";
+        {
+            std::ofstream out(path, std::ios::binary);
+            const std::array<unsigned char, 32> header = {
+                'Y','A','N','E','-','B','I','N','B','O','O','K','-','V','1',0,
+                0,0,0,0,0,0,0,0x40, 0,0,0,0,0,0,0,0};
+            out.write(reinterpret_cast<const char*>(header.data()), header.size());
+        }
+        bool load_failed = false;
+        try { preserved.load_yaneuraou_book(path, false, nullptr, nullptr); }
+        catch (const std::runtime_error&) { load_failed = true; }
+        if (!load_failed || preserved.find_position_copy(bookminer::StartSfenPly1)->moves.front().eval != 123)
+            throw std::runtime_error("overflowing ybb index was accepted or existing book was erased");
+        bool probe_failed = false;
+        try { (void)bookminer::open_book_probe(path); }
+        catch (const std::runtime_error&) { probe_failed = true; }
+        if (!probe_failed) throw std::runtime_error("probe accepted overflowing ybb index");
+    }
+    {
+        const auto path = dir / "invalid-depth.db";
+        {
+            std::ofstream out(path);
+            out << bookminer::YaneuraOuBookHeaderV1 << "\nsfen " << bookminer::StartSfenPly1
+                << "\n7g7f none 30 not-a-depth\n";
+        }
+        bool failed = false;
+        try { preserved.load_yaneuraou_book(path, false, nullptr, nullptr); }
+        catch (const std::runtime_error& error) {
+            failed = std::string(error.what()).find("invalid depth") != std::string::npos;
+        }
+        auto existing = preserved.find_position_copy(bookminer::StartSfenPly1);
+        if (!failed || !existing || existing->moves.front().eval != 123)
+            throw std::runtime_error("invalid depth was accepted or existing book was erased");
+        bool probe_failed = false;
+        try {
+            auto probe = bookminer::open_book_probe(path, false);
+            (void)probe->find_position_copy(bookminer::StartSfenPly1);
+        } catch (const std::runtime_error& error) {
+            probe_failed = std::string(error.what()).find("invalid depth") != std::string::npos;
+        }
+        if (!probe_failed) throw std::runtime_error("probe accepted invalid depth");
+    }
+    {
+        const auto path = dir / "move-before-position.db";
+        {
+            std::ofstream out(path);
+            out << bookminer::YaneuraOuBookHeaderV1 << "\n2g2f none 10 0\nsfen "
+                << bookminer::StartSfenPly1 << "\n7g7f none 30 0\n";
+        }
+        bool failed = false;
+        try { preserved.load_yaneuraou_book(path, false, nullptr, nullptr); }
+        catch (const std::runtime_error& error) {
+            failed = std::string(error.what()).find("before first sfen") != std::string::npos;
+        }
+        const auto existing = preserved.find_position_copy(bookminer::StartSfenPly1);
+        if (!failed || !existing || existing->moves.size() != 1 || existing->moves.front().eval != 123)
+            throw std::runtime_error("orphan move was accepted or existing book was erased");
+    }
     const auto oversized = dir / "oversized.db";
     {
         std::ofstream out(oversized);
