@@ -561,4 +561,4 @@ python3 convert_from_apery.py input.bin output.ybb
 - `sort.py`
 - `convert_to_apery.py`
 
-`convert_from_apery.py` は、合法手生成順の差を避けるため、局面探索の合法手を USI 文字列順にソートしています。同じ順序にした旧やねうら王実装とは byte 単位で一致することを確認しています。
+`convert_from_apery.py` は、合法手生成順の差を避けるため、局面探索の合法手を USI 文字列順にソートしています。ponder は探索後に手数を除く局面で検索するため、異なる手順や循環で同じ局面に到達する場合にも補完されます。

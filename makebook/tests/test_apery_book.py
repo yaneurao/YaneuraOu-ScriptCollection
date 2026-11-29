@@ -1,3 +1,5 @@
+import contextlib
+import io
 import sys
 import tempfile
 import unittest
@@ -10,9 +12,40 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from convert_from_apery import convert_from_apery, read_apery_entries
 from convert_to_apery import convert_to_apery, usi_to_apery_move16
+from YaneuraOuBookLib import read_yaneuraou_book, trim_number
 
 
 class AperyBookTests(unittest.TestCase):
+    def test_ponder_follows_transpositions_and_cycles(self):
+        cases = (
+            ([['1g1f', '5a5b', '5i5h', '3c3d', '5h5i', '5b5a', '2g2f', '7c7d'],
+              ['2g2f', '3c3d', '1g1f', '7c7d']], ['2g2f', '3c3d'], '1g1f', '7c7d'),
+            ([['5i5h', '5a5b', '5h5i', '5b5a']],
+             ['5i5h', '5a5b', '5h5i'], '5b5a', '5i5h'),
+        )
+        for lines, parent_moves, selected_move, expected_ponder in cases:
+            with self.subTest(lines=lines), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source, output = root / 'book.bin', root / 'book.db'
+                entries = []
+                for line in lines:
+                    board = cshogi.Board()
+                    for move in line:
+                        self.assertIn(board.move_from_usi(move), board.legal_moves)
+                        entries.append((board.book_key(), usi_to_apery_move16(move), 1, 10))
+                        board.push_usi(move)
+                np.array(entries, dtype=cshogi.BookEntry).tofile(source)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    convert_from_apery(str(source), str(output), 0)
+                book = read_yaneuraou_book(str(output))
+                parent = cshogi.Board()
+                for move in parent_moves:
+                    parent.push_usi(move)
+                moves = next(moves for sfen, moves in book.items()
+                             if trim_number(sfen) == trim_number(parent.sfen()))
+                selected = next(move for move in moves if move.move == selected_move)
+                self.assertEqual(selected.ponder, expected_ponder)
+
     def test_changed_apery_input_preserves_existing_output(self):
         for change in ('append', 'truncate', 'replace'):
             with self.subTest(change=change), tempfile.TemporaryDirectory() as directory:

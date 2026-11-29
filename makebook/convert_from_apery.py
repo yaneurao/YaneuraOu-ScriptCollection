@@ -133,9 +133,6 @@ def convert_from_apery(src: str, dst: str, unreg_depth: int) -> None:
             f"# hash collisions detected = {collisions}"
         )
 
-    def find_current_position(board: cshogi.Board) -> list[BookMove]:
-        return book.get(board.sfen(), [])
-
     def search(board: cshogi.Board, unreg_depth_current: int) -> None:
         nonlocal collisions
 
@@ -182,17 +179,21 @@ def convert_from_apery(src: str, dst: str, unreg_depth: int) -> None:
 
         book[sfen] = sorted_book_moves(book[sfen])
 
-        for book_move in book[sfen]:
-            move = board_move_from_move16(board, book_move.move)
-            board.push(move)
-            child_moves = find_current_position(board)
-            if child_moves:
-                book_move.ponder = child_moves[0].move
-            board.pop()
-
     board = cshogi.Board()
     search(board, unreg_depth)
     report()
+
+    # Fill ponder after traversal, including transpositions at different plies
+    # and edges back to positions that were still being traversed.
+    positions = {BookLib.trim_number(sfen): moves for sfen, moves in book.items()}
+    for sfen, moves in book.items():
+        board.set_sfen(sfen)
+        for book_move in moves:
+            board.push(board_move_from_move16(board, book_move.move))
+            child_moves = positions.get(BookLib.trim_number(board.sfen()))
+            if child_moves:
+                book_move.ponder = child_moves[0].move
+            board.pop()
 
     write_yaneuraou_book(book, dst)
 
