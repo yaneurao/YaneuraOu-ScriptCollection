@@ -30,7 +30,6 @@ from CsaSafety import remove_pre_move_eval_comments
 
 SUPPORTED_SUFFIXES = {".csa", ".csv", ".kif", ".kifu"}
 ARCHIVE_SUFFIXES = {".zip", ".7z"}
-CSA_MOVE_RE = re.compile(r"^[+-]\d{4}[A-Z]{2}$")
 CSA_MOVE_LINE_RE = re.compile(r"^([+-])\d{4}[A-Z]{2}(?:$|[,\s])")
 CSA_BLACK_NAME_RE = re.compile(r"^N\+(.*)$")
 CSA_WHITE_NAME_RE = re.compile(r"^N-(.*)$")
@@ -1205,7 +1204,7 @@ def scan_csa_header_lines(
             require_date=require_date,
         ):
             break
-        if line.startswith("%") or CSA_MOVE_RE.match(line):
+        if line.startswith("%") or CSA_MOVE_LINE_RE.match(line):
             break
     return header
 

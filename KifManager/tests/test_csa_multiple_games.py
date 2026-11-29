@@ -9,6 +9,21 @@ import kif_extractor_common as extractor
 
 
 class MultipleCsaGamesTest(unittest.TestCase):
+    def test_header_scan_stops_at_move_with_inline_time(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'games.csa'
+            source.write_text("V2.2\nN+Alice\nN-Bob\nPI\n+\n+7776FU,T1\n"
+                              "'black_rate: 4000\n'white_rate: 4100\n%TORYO\n/\n"
+                              + self.make_game('Carol', 'Dave', 2000, 100, '+2726FU'))
+            headers = list(extractor.iter_csa_headers(source, require_date=False))
+            self.assertEqual(len(headers), 2)
+            self.assertEqual((headers[0].black, headers[0].white,
+                              headers[0].black_rating, headers[0].white_rating),
+                             ('Alice', 'Bob', None, None))
+            self.assertEqual((headers[1].black, headers[1].white,
+                              headers[1].black_rating, headers[1].white_rating),
+                             ('Carol', 'Dave', 2000, 2010))
+
     def test_post_move_eval_belongs_to_move_and_includes_last_move(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / 'game.csa'
