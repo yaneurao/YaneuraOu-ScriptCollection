@@ -12,6 +12,33 @@ from YaneuraOuBookLib import read_yaneuraou_book, write_ybb_book
 
 
 class LargeBookMergeTests(unittest.TestCase):
+    def test_equivalent_sfen_spellings_select_deeper_book(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            left, right = root / 'left.db', root / 'right.db'
+            sfen = cshogi.Board().sfen()
+            left.write_text(f'#YANEURAOU-DB2016 1.00\nsfen {sfen[:-1]}01\n'
+                            '7g7f none 10 10 1\n')
+            right.write_text(f'#YANEURAOU-DB2016 1.00\nsfen {sfen}\n'
+                             '2g2f none 20 20 1\n')
+            for extension in ('db', 'ybb'):
+                for ignore_ply in (False, True):
+                    with self.subTest(extension=extension, ignore_ply=ignore_ply):
+                        outputs = []
+                        for script in ('merge.py', 'merge_largebook.py'):
+                            output = root / f'{script}.{extension}'
+                            extra = ['--ignore-book-ply'] if ignore_ply else []
+                            if script == 'merge_largebook.py':
+                                extra += ['--tmp-dir', str(root), '--chunk-positions', '1']
+                            result = subprocess.run([sys.executable, str(ROOT / 'makebook' / script),
+                                                     str(left), str(right), str(output), *extra],
+                                                    capture_output=True, text=True)
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                            outputs.append(read_yaneuraou_book(str(output)))
+                        self.assertEqual(outputs[0], outputs[1])
+                        expected_sfen = f'{sfen[:-1]}0' if ignore_ply else sfen
+                        self.assertEqual([move.move for move in outputs[0][expected_sfen]], ['2g2f'])
+
     def test_db_and_ybb_inputs_match_standard_merge(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -10,7 +10,12 @@ from pathlib import Path
 COMMON_LIB_DIR = Path(__file__).resolve().parents[1] / "CommonLib"
 if str(COMMON_LIB_DIR) not in sys.path:
     sys.path.insert(0, str(COMMON_LIB_DIR))
-from YaneuraOuBookLib import BookMove, read_yaneuraou_book, write_yaneuraou_book
+from YaneuraOuBookLib import (
+    BookMove,
+    normalized_book_entries,
+    read_yaneuraou_book,
+    write_yaneuraou_book,
+)
 
 
 MERGE_SIDE_MODES = {"bw", "wb"}
@@ -119,8 +124,8 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
 
-    book1 = read_yaneuraou_book(args.src1, ignore_book_ply=args.ignore_book_ply)
-    book2 = read_yaneuraou_book(args.src2, ignore_book_ply=args.ignore_book_ply)
+    book1 = dict(normalized_book_entries(read_yaneuraou_book(args.src1, ignore_book_ply=args.ignore_book_ply)))
+    book2 = dict(normalized_book_entries(read_yaneuraou_book(args.src2, ignore_book_ply=args.ignore_book_ply)))
     if args.mode:
         side1, side2 = args.mode[0], args.mode[1]
         book1 = filter_book_by_side(book1, side1)

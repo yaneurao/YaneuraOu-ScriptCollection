@@ -650,7 +650,7 @@ def ybb_record_from_book_block(sfen: str, moves: list[BookMove]) -> tuple[bytes,
     board = cshogi.Board()
     board.set_sfen(sfen)
     packed_sfen = pack_sfen(board)
-    ply = sfen_ply(sfen) or 1
+    _, ply = trim_sfen_ply(sfen)
     if ply < 0 or ply > 65535:
         raise ValueError(f"ply is out of uint16 range: {ply}")
 
