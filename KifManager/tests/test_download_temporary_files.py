@@ -15,6 +15,31 @@ import shogidb2_kif_downloader as shogidb2
 
 
 class DownloadTemporaryTests(unittest.TestCase):
+    def test_lha_unsupported_member_triggers_external_extractor_before_writing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive, output, work = root / 'games.lzh', root / 'output', root / 'work'
+            archive.write_bytes(b'fake archive')
+            output.mkdir()
+            work.mkdir()
+            existing = output / 'game.csa'
+            existing.write_bytes(b'old')
+            entries = [SimpleNamespace(filename='game.csa', compress_type=b'-lh5-', file_size=3),
+                       SimpleNamespace(filename='other.csa', compress_type=b'-lh4-', file_size=3)]
+            fake_archive = SimpleNamespace(infolist=lambda: entries,
+                                           namelist=lambda: ['game.csa'])
+            fake_lha = SimpleNamespace(LhaFile=lambda stream: fake_archive,
+                                       Lhafile=SimpleNamespace(SUPPORTED_COMPRESS_TYPE=(b'-lh5-', b'-lhd-')))
+            with patch.object(wcsc, 'import_lhafile_module', return_value=fake_lha), \
+                 patch.object(wcsc, 'read_lha_member') as read, \
+                 patch.object(wcsc, 'extract_lha_archive_with_external', return_value=(2, 2, 0)) as external:
+                counts = wcsc.extract_lha_archive(archive_path=archive, output_dir=output,
+                                                   work_dir=work, overwrite=True, log=None)
+            self.assertEqual(counts, (2, 2, 0))
+            external.assert_called_once()
+            read.assert_not_called()
+            self.assertEqual(existing.read_bytes(), b'old')
+
     def test_lha_replaces_incomplete_existing_files_without_overwrite(self):
         for external in (False, True):
             with self.subTest(external=external), tempfile.TemporaryDirectory() as directory:

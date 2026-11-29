@@ -855,12 +855,16 @@ def import_lhafile_module():
 def list_lha_members(archive_path: Path) -> list[LhaMember]:
     lhafile = import_lhafile_module()
     archive = lhafile.LhaFile(io.BytesIO(archive_path.read_bytes()))
-    names = archive.namelist()
-    sizes = {info.filename: info.file_size for info in archive.infolist()}
+    supported = set(lhafile.Lhafile.SUPPORTED_COMPRESS_TYPE)
+    entries = [info for info in archive.infolist()
+               if not info.filename.endswith(("/", "\\")) and info.compress_type != b"-lhd-"]
+    for info in entries:
+        if info.compress_type not in supported:
+            raise DownloadError(f"unsupported LZH compression {info.compress_type!r}: {info.filename}")
     return [
-        LhaMember(archive_name=name, output_name=decode_lha_member_name(name), size=sizes.get(name))
-        for name in names
-        if not name.endswith(("/", "\\"))
+        LhaMember(archive_name=info.filename, output_name=decode_lha_member_name(info.filename),
+                  size=info.file_size)
+        for info in entries
     ]
 
 
