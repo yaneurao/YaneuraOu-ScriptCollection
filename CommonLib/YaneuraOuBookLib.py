@@ -483,9 +483,18 @@ class DbBookProbe(BookProbe):
                 insert_book_move(moves, BookMove(normalize_move(move), "none", int(eval_text), 0, 1))
             else:
                 fields = line.split()
-                if len(fields) >= 3 and fields[2] == "None":
+                if len(fields) < 3:
+                    raise ValueError(f"invalid move line: {line}")
+                if fields[2] == "None":
                     continue
-                insert_book_move(moves, parse_book_move(line))
+                try:
+                    value = int(fields[2])
+                    depth = int(fields[3]) if len(fields) >= 4 else 0
+                except ValueError as exc:
+                    raise ValueError(f"invalid move line: {line}") from exc
+                parsed = parse_book_move(line)
+                parsed.value, parsed.depth = value, depth
+                insert_book_move(moves, parsed)
         return moves
 
     def probe(self, sfen: str) -> list[BookMove] | None:

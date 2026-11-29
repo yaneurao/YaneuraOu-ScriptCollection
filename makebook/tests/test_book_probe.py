@@ -11,6 +11,16 @@ from YaneuraOuBookLib import DbBookProbe
 
 
 class DbBookProbeTests(unittest.TestCase):
+    def test_probe_rejects_invalid_move_values(self):
+        for line in ('7g7f none bad 1', '7g7f none 12bad 1',
+                     '7g7f none 10 bad', '7g7f none'):
+            with self.subTest(line=line), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / 'book.db'
+                path.write_text(f'#YANEURAOU-DB2016 1.00\nsfen {cshogi.Board().sfen()}\n{line}\n')
+                with DbBookProbe(path) as probe:
+                    with self.assertRaisesRegex(ValueError, 'invalid move line'):
+                        probe.probe(cshogi.Board().sfen())
+
     def test_probe_stops_at_the_next_distinct_position(self):
         first = cshogi.Board()
         second = cshogi.Board()
