@@ -167,6 +167,27 @@ class LargeBookSortTests(unittest.TestCase):
                         self.assertEqual(result.returncode, 0, result.stderr)
                         self.assertEqual(read_moves(output), expected)
 
+    def test_null_aliases_across_multiple_runs_keep_last_value(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'input.db'
+            sfen = cshogi.Board().sfen()
+            entries = [('0000', 30), ('null', 10), ('pass', 20), ('0000', 5)]
+            source.write_text('#YANEURAOU-DB2016 1.00\n' + ''.join(
+                f'sfen {sfen}\n{move} none {value} {value} 1\n' for move, value in entries))
+            for extension in ('db', 'ybb'):
+                with self.subTest(extension=extension):
+                    output = root / f'output.{extension}'
+                    result = subprocess.run([sys.executable, str(ROOT / 'makebook' / 'sort_largebook.py'),
+                                             str(source), str(output), '--tmp-dir', str(root),
+                                             '--chunk-positions', '1', '--max-open-runs', '2'],
+                                            capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    moves = booklib.read_yaneuraou_book(str(output))[sfen]
+                    self.assertEqual([(m.move, m.value, m.depth) for m in moves], [('null', 5, 5)])
+                    if extension == 'db':
+                        self.assertEqual(moves[0].move_count, 4)
+
     def test_equal_moves_keep_first_seen_order_across_merge_passes(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
