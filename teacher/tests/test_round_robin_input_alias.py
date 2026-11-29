@@ -26,6 +26,42 @@ def game_bytes():
 
 
 class RoundRobinInputAliasTests(unittest.TestCase):
+    def test_prefix_with_glob_metacharacters_is_literal(self):
+        for shuffle in (False, True):
+            with self.subTest(shuffle=shuffle), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source, output = root / 'source', root / 'output'
+                source.mkdir()
+                output.mkdir()
+                original = game_bytes()
+                (source / 'input.hcpe3').write_bytes(original)
+                command = [sys.executable, str(SCRIPT), '--source', str(source), '--output', str(output),
+                           '--prefix', 'mix[1]', '--no-progress']
+                if shuffle:
+                    command += ['--shuffle-positions', '--bucket-count', '2']
+                result = subprocess.run(command, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual((output / 'mix[1]-00001.hcpe3').read_bytes(), original)
+
+    def test_force_keeps_other_files_with_same_prefix(self):
+        for shuffle in (False, True):
+            with self.subTest(shuffle=shuffle), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source, output = root / 'source', root / 'output'
+                source.mkdir()
+                output.mkdir()
+                (source / 'input.hcpe3').write_bytes(game_bytes())
+                for name in ('mixed-backup.hcpe3', 'mixed-02.hcpe3'):
+                    (output / name).write_bytes(b'keep')
+                command = [sys.executable, str(SCRIPT), '--source', str(source),
+                           '--output', str(output), '--force', '--no-progress']
+                if shuffle:
+                    command += ['--shuffle-positions', '--bucket-count', '2']
+                result = subprocess.run(command, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                for name in ('mixed-backup.hcpe3', 'mixed-02.hcpe3'):
+                    self.assertEqual((output / name).read_bytes(), b'keep')
+
     def test_merge_read_failure_preserves_existing_outputs(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -606,6 +606,22 @@ def make_output_path(output_dir: Path, prefix: str, index: int, digits: int) -> 
     return output_dir / f"{prefix}-{index:0{digits}d}.hcpe3"
 
 
+def generated_output_files(output_dir: Path, prefix: str, digits: int, fmt: str) -> list[Path]:
+    """Find output names this configuration can generate, excluding other files."""
+    pattern = re.compile(rf"{re.escape(prefix)}-([0-9]+)\.{re.escape(fmt)}\Z")
+    result = []
+    for path in output_dir.iterdir():
+        if path.is_dir():
+            continue
+        match = pattern.fullmatch(path.name)
+        if match is None:
+            continue
+        number = int(match.group(1))
+        if number > 0 and match.group(1) == f"{number:0{digits}d}":
+            result.append(path)
+    return result
+
+
 def write_manifest_header(manifest, sources: list[SourceSpec]) -> None:
     columns = ["output", "bytes", "games"]
     for source_index, _ in enumerate(sources, start=1):
@@ -895,7 +911,7 @@ def run_shuffle_positions(args, sources: list[SourceSpec], progress: ProgressRep
             "manifest already exists; use --force to overwrite: " + str(manifest_path)
         )
 
-    existing_outputs = list(args.output.glob(f"{args.prefix}-*.{args.output_format}"))
+    existing_outputs = generated_output_files(args.output, args.prefix, args.digits, args.output_format)
     for output_file in existing_outputs:
         if output_file == manifest_path:
             continue
@@ -991,7 +1007,7 @@ def run_shuffle_positions(args, sources: list[SourceSpec], progress: ProgressRep
 
         if writer.outputs == 0:
             raise ValueError("no output files were written from the specified sources")
-        staged_outputs = sorted(staging_dir.glob(f"{args.prefix}-*.{args.output_format}"))
+        staged_outputs = sorted(generated_output_files(staging_dir, args.prefix, args.digits, args.output_format))
         output_names = {path.name for path in staged_outputs}
         for path in staged_outputs:
             path.replace(args.output / path.name)
@@ -1039,7 +1055,7 @@ def main() -> None:
         args.recursive,
     )
     if args.output.is_dir():
-        targets = list(args.output.glob(f"{args.prefix}-*.{args.output_format}"))
+        targets = generated_output_files(args.output, args.prefix, args.digits, args.output_format)
         if not args.no_manifest:
             manifest_path = args.output / f"{args.prefix}-manifest.tsv"
             if manifest_path.exists():
@@ -1104,7 +1120,7 @@ def main() -> None:
 
     args.output.mkdir(parents=True, exist_ok=True)
 
-    existing_outputs = list(args.output.glob(f"{args.prefix}-*.{args.output_format}"))
+    existing_outputs = generated_output_files(args.output, args.prefix, args.digits, args.output_format)
     staging = tempfile.TemporaryDirectory(prefix=".concat_hcpe3_output-", dir=args.output)
     staging_dir = Path(staging.name)
     manifest = None
@@ -1219,7 +1235,7 @@ def main() -> None:
         if manifest is not None:
             manifest.close()
             manifest = None
-        staged_outputs = sorted(staging_dir.glob(f"{args.prefix}-*.{args.output_format}"))
+        staged_outputs = sorted(generated_output_files(staging_dir, args.prefix, args.digits, args.output_format))
         output_names = {path.name for path in staged_outputs}
         for path in staged_outputs:
             path.replace(args.output / path.name)
