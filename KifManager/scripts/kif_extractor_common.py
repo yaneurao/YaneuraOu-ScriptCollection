@@ -312,9 +312,14 @@ def iter_kifu_files(
     source_kind: str | None = None,
     date_filter: DateFilter | None = None,
     exclude_dirs: frozenset[Path] = frozenset(),
+    _ancestors: frozenset[Path] = frozenset(),
 ) -> Iterable[Path]:
     # A failed scan must not be mistaken for an empty directory: callers
     # replace their output after scanning, so silently skipping loses data.
+    resolved_root = root.resolve()
+    if resolved_root in _ancestors:
+        return
+    ancestors = _ancestors | {resolved_root}
     children = list(root.iterdir())
 
     for path in children:
@@ -325,7 +330,8 @@ def iter_kifu_files(
                 continue
             # A dated folder can also contain a multi-game CSA with games
             # from other dates, so filtering must be done at file level.
-            yield from iter_kifu_files(path, source_kind=source_kind, date_filter=date_filter, exclude_dirs=exclude_dirs)
+            yield from iter_kifu_files(path, source_kind=source_kind, date_filter=date_filter,
+                                       exclude_dirs=exclude_dirs, _ancestors=ancestors)
             continue
 
         if not path.is_file() or path.suffix.lower() not in SUPPORTED_SUFFIXES:

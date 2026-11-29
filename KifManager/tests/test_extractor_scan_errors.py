@@ -11,6 +11,25 @@ import kif_extractor_common as extractor
 
 
 class ExtractorScanErrorsTest(unittest.TestCase):
+    def test_directory_symlink_cycle_is_skipped_but_other_links_are_followed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, external = root / 'input', root / 'external'
+            source.mkdir()
+            external.mkdir()
+            (source / 'local.csa').write_text('local')
+            (external / 'remote.csa').write_text('remote')
+            nested = source / 'nested'
+            nested.mkdir()
+            try:
+                (nested / 'cycle').symlink_to(source, target_is_directory=True)
+                (source / 'link').symlink_to(external, target_is_directory=True)
+            except OSError as exc:
+                self.skipTest(f'directory symlinks unavailable: {exc}')
+            found = list(extractor.iter_kifu_files(source))
+            self.assertCountEqual([path.resolve() for path in found],
+                                  [(source / 'local.csa').resolve(), (external / 'remote.csa').resolve()])
+
     def test_other_active_extraction_is_not_scanned_as_input(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
