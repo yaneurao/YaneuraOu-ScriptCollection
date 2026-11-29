@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 import zipfile
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
@@ -14,6 +15,52 @@ import shogidb2_kif_downloader as shogidb2
 
 
 class DownloadTemporaryTests(unittest.TestCase):
+    def test_7z_duplicate_and_missing_members_preserve_existing_output(self):
+        for module in (denryu, wcsc):
+            for duplicate in (False, True):
+                with self.subTest(module=module.__name__, duplicate=duplicate), tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    output, work = root / 'output', root / 'work'
+                    output.mkdir()
+                    work.mkdir()
+                    existing = output / 'game.csa'
+                    existing.write_bytes(b'old')
+                    entries = [SimpleNamespace(filename='game.csa', is_file=True)]
+                    if duplicate:
+                        entries.append(SimpleNamespace(filename='game.csa', is_file=True))
+                    class Archive:
+                        def __init__(self, *args, **kwargs): pass
+                        def __enter__(self): return self
+                        def __exit__(self, *args): pass
+                        def list(self): return entries
+                        def extractall(self, **kwargs): pass
+                    fake_py7zr = SimpleNamespace(SevenZipFile=Archive)
+                    error_type = module.DenryuDownloadError if module is denryu else module.DownloadError
+                    with patch.dict(sys.modules, {'py7zr': fake_py7zr}):
+                        with self.assertRaises(error_type):
+                            module.extract_7z_archive(root / 'input.7z', output, work, True, None)
+                    self.assertEqual(existing.read_bytes(), b'old')
+                    self.assertEqual(list(output.iterdir()), [existing])
+
+    def test_real_7z_distinct_members_are_extracted(self):
+        try:
+            import py7zr
+        except ImportError:
+            self.skipTest('py7zr unavailable')
+        for module in (denryu, wcsc):
+            with self.subTest(module=module.__name__), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                output, work = root / 'output', root / 'work'
+                output.mkdir()
+                work.mkdir()
+                source = root / 'source.csa'
+                source.write_bytes(b'game')
+                archive = root / 'games.7z'
+                with py7zr.SevenZipFile(archive, 'w') as file:
+                    file.write(source, arcname='nested/game.csa')
+                self.assertEqual(module.extract_7z_archive(archive, output, work, False, None), (1, 1, 0))
+                self.assertEqual((output / 'nested' / 'game.csa').read_bytes(), b'game')
+
     def test_lha_publish_failure_preserves_existing_output(self):
         for external in (False, True):
             with self.subTest(external=external), tempfile.TemporaryDirectory() as directory:

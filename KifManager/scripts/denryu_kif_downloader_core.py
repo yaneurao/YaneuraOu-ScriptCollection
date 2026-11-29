@@ -891,15 +891,23 @@ def extract_7z_archive(
             for info in archive.list()
             if getattr(info, "is_file", False) and not should_skip_archive_member(info.filename)
         ]
+        sources = []
+        seen = set()
         for name in file_names:
-            safe_archive_member_path(staging_dir, name)
+            source = safe_archive_member_path(staging_dir, name)
+            destination = safe_archive_member_path(output_dir, name)
+            key = os.path.normcase(str(destination.resolve()))
+            if key in seen:
+                raise DenryuDownloadError(f"アーカイブ内の出力先が重複しています: {name}")
+            seen.add(key)
+            sources.append((name, source))
         archive.extractall(path=staging_dir)
 
-    files = sorted(
-        path
-        for path in staging_dir.rglob("*")
-        if path.is_file() and not should_skip_archive_member(path.relative_to(staging_dir).as_posix())
-    )
+    for name, source in sources:
+        safe_archive_member_path(staging_dir, name)
+        if not source.is_file():
+            raise DenryuDownloadError(f"アーカイブの項目を展開できませんでした: {name}")
+    files = sorted(source for _, source in sources)
     if log is not None:
         log("extractor: py7zr\n")
         log(f"files    : {len(files)}\n")
