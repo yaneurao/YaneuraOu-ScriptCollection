@@ -39,6 +39,18 @@ void replace_book_file(const std::filesystem::path& source, const std::filesyste
 namespace {
 
 constexpr std::uint16_t MoveNone = 0;
+
+void validate_ybb_move16(std::uint16_t move)
+{
+    if (move == 0 || move == 129 || move == 258 || move == 387)
+        return;
+    const auto to = move & 0x7f;
+    const auto from = (move >> 7) & 0x7f;
+    const bool drop = (move & 0x4000) != 0;
+    if (to >= 81 || (drop && ((move & 0x8000) != 0 || from < 1 || from > 7))
+        || (!drop && (from >= 81 || from == to)))
+        throw std::runtime_error("invalid ybb move: " + std::to_string(move));
+}
 constexpr std::array<char, 16> YaneBinBookMagic = {
     'Y', 'A', 'N', 'E', '-', 'B', 'I', 'N',
     'B', 'O', 'O', 'K', '-', 'V', '1', '\0',
@@ -859,6 +871,7 @@ void BookStore::load_yaneuraou_book(const std::filesystem::path& path, bool norm
             {
                 MoveInfo move;
                 move.move16 = read_u16_le(moves_in, path);
+                validate_ybb_move16(move.move16);
                 move.eval = static_cast<std::int16_t>(read_u16_le(moves_in, path));
                 if (header.flags & YaneBinBookFlagMoveDepth)
                     move.depth = read_u16_le(moves_in, path);
@@ -1058,6 +1071,7 @@ public:
         {
             MoveInfo move;
             move.move16 = read_u16_le(file_, path_);
+            validate_ybb_move16(move.move16);
             move.eval = static_cast<std::int16_t>(read_u16_le(file_, path_));
             if (flags_ & YaneBinBookFlagMoveDepth)
                 move.depth = read_u16_le(file_, path_);

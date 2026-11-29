@@ -434,6 +434,29 @@ class PureYbbTests(unittest.TestCase):
                 self.assertEqual(pure.move16_to_usi(encoded), usi)
             board.push(rng.choice(moves))
 
+    def test_malformed_ybb_move_is_rejected_before_decoding(self):
+        invalid_moves = (0x4000, 0x4000 | (8 << 7), 0xc000 | (1 << 7), 127, 81 << 7)
+        for invalid_move in invalid_moves:
+            with self.subTest(move=invalid_move), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source = root / 'input.ybb'
+                source.write_bytes(booklib.YBB_HEADER_STRUCT.pack(booklib.YBB_MAGIC, 1, booklib.YBB_FLAG_MOVE_DEPTH)
+                                   + booklib.YBB_INDEX_STRUCT.pack(booklib.pack_sfen(cshogi.Board()), 0, 1, 1)
+                                   + booklib.YBB_MOVE_DEPTH_STRUCT.pack(invalid_move, 10, 1))
+                with self.assertRaises(ValueError):
+                    list(booklib.read_yaneuraou_book_blocks(str(source)))
+                with booklib.open_book_probe(source) as probe:
+                    with self.assertRaises(ValueError):
+                        probe.probe(cshogi.Board().sfen())
+                for module in (pure, native_to_db):
+                    output = root / f'{module.__name__}.db'
+                    output.write_bytes(b'previous')
+                    work = root / f'{module.__name__}-work'
+                    work.mkdir()
+                    with self.assertRaises(ValueError):
+                        module.convert_ybb_to_db(source, output, work, 10, 1024, 2)
+                    self.assertEqual(output.read_bytes(), b'previous')
+
     def test_same_square_ybb_move_is_rejected_without_replacing_db(self):
         square = pure.square_from_usi('7g')
         invalid_move = square | (square << 7)

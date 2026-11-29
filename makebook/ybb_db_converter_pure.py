@@ -636,8 +636,8 @@ def move16_to_usi(move16: int) -> str:
     to_square = move16 & 0x7F
     if move16 & MOVE_DROP:
         piece_type = (move16 >> 7) & 0x7F
-        if not (PAWN <= piece_type < KING):
-            return "none"
+        if move16 & MOVE_PROMOTE or not (PAWN <= piece_type < KING):
+            raise ValueError(f"invalid ybb move: {move16}")
         return f"{PIECE_TO_CHAR[piece_type]}*{square_to_usi(to_square)}"
     from_square = (move16 >> 7) & 0x7F
     if from_square == to_square:

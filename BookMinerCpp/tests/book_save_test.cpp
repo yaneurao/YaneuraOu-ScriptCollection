@@ -102,6 +102,31 @@ int main(int argc, char** argv)
         if (!rejected) throw std::runtime_error(std::string("malformed position move was accepted: ") + text);
     }
     {
+        for (const std::uint16_t bad : {std::uint16_t(0x4000), std::uint16_t(0x4400),
+                                        std::uint16_t(0xc080), std::uint16_t(127),
+                                        std::uint16_t(81 << 7), std::uint16_t(7740)})
+        {
+            const auto path = dir / ("invalid-move-" + std::to_string(bad) + ".ybb");
+            bookminer::BookStore source;
+            source.merge_position(bookminer::StartSfenPly1, 1,
+                                  {{bookminer::move16_from_usi("7g7f"), 10, 1}});
+            source.save_yaneuraou_book(path, std::nullopt, nullptr, nullptr);
+            {
+                std::fstream file(path, std::ios::binary | std::ios::in | std::ios::out);
+                file.seekp(-6, std::ios::end);
+                const char bytes[2] = {static_cast<char>(bad & 255), static_cast<char>(bad >> 8)};
+                file.write(bytes, 2);
+            }
+            bool load_rejected = false, probe_rejected = false;
+            try { bookminer::BookStore loaded; loaded.load_yaneuraou_book(path, false, nullptr, nullptr); }
+            catch (const std::runtime_error&) { load_rejected = true; }
+            try { auto probe = bookminer::open_book_probe(path); (void)probe->find_position_copy(bookminer::StartSfenPly1); }
+            catch (const std::runtime_error&) { probe_rejected = true; }
+            if (!load_rejected || !probe_rejected)
+                throw std::runtime_error("malformed ybb move was accepted");
+        }
+    }
+    {
         const auto input = dir / "comma.db";
         { std::ofstream out(input); out << "#YANEURAOU-DB2016 1.00\nsfen " << bookminer::StartSfenPly1
             << "\n7g7f, 100, 9\n2g2f,-5\n1g1f, None, 2\n"; }
