@@ -4,6 +4,7 @@ import re
 import traceback
 import copy
 import math
+import io
 from dataclasses import dataclass, field
 from ParamLib import *
 
@@ -406,23 +407,38 @@ def replace_context(filename:str, context:list[str], modified:list[str], target_
         f.write(new_text)
 
 
-def validate_context_replacements(patches, target_dir:str):
-    """Simulate patches in order before changing any source file."""
+def validate_source_operations(operations, target_dir:str):
+    """Simulate replacements and marker insertions in order before writing."""
     contents = {}
-    for filename, context, modified, _prefix in patches:
+    for kind, filename, target, modified in operations:
         path = os.path.abspath(get_target_path(filename, target_dir))
         key = os.path.normcase(path)
         if key not in contents:
             with open(path, 'r', encoding='utf-8') as f:
                 contents[key] = f.read()
         filetext = contents[key]
-        matches = list(re.finditer(make_context_pattern(context), filetext, flags=re.MULTILINE | re.DOTALL))
+        if kind == 'add':
+            lines = io.StringIO(filetext).readlines()
+            for index, line in enumerate(lines):
+                if target in line:
+                    lines[index + 1:index + 1] = modified
+                    contents[key] = ''.join(lines)
+                    break
+            else:
+                raise Exception(f"Error : marker not found, marker = {target} , file path = {filename}")
+            continue
+        matches = list(re.finditer(make_context_pattern(target), filetext, flags=re.MULTILINE | re.DOTALL))
         if len(matches) != 1:
             print('target context : ')
-            print(context)
+            print(target)
             raise Exception(f"Error : replaced count = {len(matches)} , file = {path}")
         match = matches[0]
         contents[key] = filetext[:match.start()] + ''.join(modified) + filetext[match.end():]
+
+
+def validate_context_replacements(patches, target_dir:str):
+    validate_source_operations([('replace', filename, context, modified)
+                                for filename, context, modified, _prefix in patches], target_dir)
 
 
 def add_content(filename:str, marker : str, lines: list[str], target_dir:str):
@@ -675,12 +691,8 @@ def tune_parameters(tune_file:str, params_file : str, target_dir:str):
         # content blockで使われている`@`を列挙する。
         check_params(tune_block)
 
-    # これでパラメーターファイルは確定したので、これを書き出す。
-    write_parameters(params_file, params)
-
-    # このあと、sourceコードにpatchを当てにいく。
-
-    #  add blockをparseして、ソースコードの追加場所を探し、そこに追加する。
+    # すべての操作を準備し、照合・挿入位置を検証してから書き出す。
+    operations = []
     for tune_block in tune_blocks:
         filename      = tune_block.setblock['file']
         content_block = get_context_block(tune_block)
@@ -702,19 +714,19 @@ def tune_parameters(tune_file:str, params_file : str, target_dir:str):
             if block_name:
                 print(f"add block, prefix = {prefix} , name = {block_name}")
                 # block_nameをマーカーとして、その次の行に追加する
-                add_content(filename, block_name, modified_block2, target_dir)
+                operations.append(('add', filename, block_name, modified_block2))
             else:
                 # context block名
                 prefix = content_block.params[0] if content_block.params else ""
                 print(f"replace block, prefix = {prefix}")
 
                 # contextが合致する箇所を探す。
-                replace_context(filename, context, modified_block2, target_dir)
+                operations.append(('replace', filename, context, modified_block2))
                 replaced = True
 
         if not replaced:
             print(f"modified block, prefix = {prefix}")
-            replace_context(filename, context, modified_block, target_dir)
+            operations.append(('replace', filename, context, modified_block))
 
         # あと、ここで得られた変数を追加する。
         #  "int myValue;"" みたいな文字列と、
@@ -736,9 +748,17 @@ def tune_parameters(tune_file:str, params_file : str, target_dir:str):
         # `#set tune`と`#set declare`で指定されたところに追加する。
 
         if 'declaration' in tune_block.setblock:
-            add_content(filename, tune_block.setblock['declaration'], tune_params_to_declare, target_dir)
+            operations.append(('add', filename, tune_block.setblock['declaration'], tune_params_to_declare))
         if 'options' in tune_block.setblock:
-            add_content(filename, tune_block.setblock['options']    , tune_params_to_options, target_dir)
+            operations.append(('add', filename, tune_block.setblock['options'], tune_params_to_options))
+
+    validate_source_operations(operations, target_dir)
+    write_parameters(params_file, params)
+    for kind, filename, target, lines in operations:
+        if kind == 'add':
+            add_content(filename, target, lines, target_dir)
+        else:
+            replace_context(filename, target, lines, target_dir)
 
     print("end tune_parameters()")
 

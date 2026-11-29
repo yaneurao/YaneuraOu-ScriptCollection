@@ -159,6 +159,23 @@ class ParameterSafetyTests(unittest.TestCase):
             tune.apply_parameters(str(config), str(params), d)
             self.assertEqual(source.read_text().strip(), 'int x = 8; int y = 9;')
 
+    def test_tune_missing_later_marker_keeps_sources_and_params(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            source = root / 'x.cpp'
+            original_source = 'int x = 6;\nint y = 7;\n'
+            source.write_text(original_source)
+            config = root / 'x.tune'
+            config.write_text('#set file x.cpp\n#context X\nint x = 6@;\n'
+                              '#context Y\nint y = 7@;\n#add MISSING_MARKER\nint extra = 1;\n')
+            params = root / 'x.params'
+            original_params = 'X_1,int,8,0,20,1,0.002\nY_1,int,9,0,20,1,0.002\n'
+            params.write_text(original_params)
+            with self.assertRaisesRegex(Exception, 'marker not found'):
+                tune.tune_parameters(str(config), str(params), d)
+            self.assertEqual(source.read_text(), original_source)
+            self.assertEqual(params.read_text(), original_params)
+
     def test_api_uses_requested_target_even_if_global_points_elsewhere(self):
         for command in (tune.apply_parameters, tune.tune_parameters):
             with self.subTest(command=command.__name__), tempfile.TemporaryDirectory() as d:
