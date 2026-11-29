@@ -19,6 +19,25 @@ import YaneuraOuBookLib as booklib
 
 
 class LargeBookSortTests(unittest.TestCase):
+    def test_move_count_overflow_matches_uint64_across_merge_passes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'input.db'
+            sfen = cshogi.Board().sfen()
+            source.write_text(f'#YANEURAOU-DB2016 1.00\nsfen {sfen}\n7g7f none 10 10 -1\n'
+                              f'sfen {sfen}\n7g7f none 20 20 2\n'
+                              f'sfen {sfen}\n7g7f none 30 30 3\n')
+            for script, chunk in (('sort.py', None), ('sort_largebook.py', 1),
+                                  ('sort_largebook.py', 100)):
+                with self.subTest(script=script, chunk=chunk):
+                    output = root / f'{script}-{chunk}.db'
+                    extra = [] if chunk is None else ['--tmp-dir', str(root), '--chunk-positions', str(chunk),
+                                                       '--max-open-runs', '2']
+                    result = subprocess.run([sys.executable, str(ROOT / 'makebook' / script),
+                                             str(source), str(output), *extra], capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn('7g7f none 30 30 4', output.read_text())
+
     def test_interleaved_equivalent_sfens_keep_last_move_value(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

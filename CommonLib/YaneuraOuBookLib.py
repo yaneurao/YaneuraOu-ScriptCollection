@@ -178,7 +178,7 @@ def parse_book_move(line: str) -> BookMove:
 def insert_book_move(moves: list[BookMove], new_move: BookMove) -> None:
     for i, old in enumerate(moves):
         if old.move == new_move.move:
-            new_move.move_count = as_u64_from_s64(new_move.move_count) + old.move_count
+            new_move.move_count = as_u64_from_s64(new_move.move_count + old.move_count)
             moves[i] = new_move
             return
     moves.append(new_move)
