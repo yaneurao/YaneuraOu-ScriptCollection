@@ -224,18 +224,26 @@ def input_search(book, edges, progress):
         roots.append(i)
     del incoming
     leaves = array('I')
-    scan = cycles = 0
+    cycles = 0
+    finish_order = None
     while True:
         if qread == qwrite:
-            while scan < n and parents[scan] != EMPTY:
-                scan += 1
-            if scan == n:
+            if qwrite == n:
                 break
-            parents[scan] = scan
-            orientation[scan] = book.original_flip[scan]
-            queue[qwrite] = scan
+            if finish_order is None:
+                # Reverse DFS finish order puts every upstream component before
+                # components reachable from it, including components with cycles.
+                finish_order = unvisited_finish_order(book, edges, parents)
+            while finish_order and parents[finish_order[-1]] != EMPTY:
+                finish_order.pop()
+            if not finish_order:
+                break
+            seed = finish_order.pop()
+            parents[seed] = seed
+            orientation[seed] = book.original_flip[seed]
+            queue[qwrite] = seed
             qwrite += 1
-            roots.append(scan)
+            roots.append(seed)
             cycles += 1
         node = int(queue[qread]); qread += 1
         child_count = 0
@@ -257,6 +265,38 @@ def input_search(book, edges, progress):
             print(f'  input traversed={qread:,}/{n:,}', flush=True)
     print(f'  input roots={len(roots):,}, cycle seeds={cycles:,}, leaves={len(leaves):,}', flush=True)
     return roots, leaves, parents, parent_move, orientation
+
+
+def unvisited_finish_order(book, edges, parents):
+    """Return DFS finish order for nodes not already reached from roots."""
+    seen = np.zeros(len(book), dtype=np.bool_)
+    finished = array('I')
+    stack_nodes = array('I')
+    stack_edges = array('I')
+    for start in range(len(book)):
+        if parents[start] != EMPTY or seen[start]:
+            continue
+        seen[start] = True
+        stack_nodes.append(start)
+        stack_edges.append(int(book.offsets[start]))
+        while stack_nodes:
+            node = stack_nodes[-1]
+            edge = stack_edges[-1]
+            if edge >= int(book.offsets[node + 1]):
+                finished.append(node)
+                stack_nodes.pop()
+                stack_edges.pop()
+                continue
+            stack_edges[-1] = edge + 1
+            encoded = int(edges[edge])
+            if encoded == int(EMPTY):
+                continue
+            child = encoded & MASK
+            if parents[child] == EMPTY and not seen[child]:
+                seen[child] = True
+                stack_nodes.append(child)
+                stack_edges.append(int(book.offsets[child]))
+    return finished
 
 
 def reverse_index(book, edges, total_nodes):

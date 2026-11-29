@@ -46,6 +46,50 @@ def run(master, source, output, mode='bidirectional'):
 
 
 class BookWithMasterTest(unittest.TestCase):
+    def test_cycle_with_downstream_leaf_connects_to_master(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            master, source, output = root / 'master.db', root / 'source.db', root / 'out.txt'
+            prefix = ['7g7f', '3c3d']
+            cycle = ['5i6h', '5a6b', '6h5i', '6b5a']
+            master_entries = [(position([]), [prefix[0]]),
+                              (position(prefix[:1]), [prefix[1]])]
+            master_entries.extend((position(prefix + cycle[:i]), [move])
+                                  for i, move in enumerate(cycle))
+            write_db(master, master_entries)
+            entries = []
+            for i, move in enumerate(cycle):
+                moves = [move, '9i9h'] if i == 0 else [move]
+                entries.append((position(prefix + cycle[:i]), moves))
+            entries.append((position(prefix + ['9i9h']), []))
+            write_db(source, entries)
+            for mode in ('forward', 'bidirectional'):
+                with self.subTest(mode=mode):
+                    result = run(master, source, output, mode)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    lines = output.read_text().splitlines()
+                    self.assertEqual(len(lines), 1)
+                    self.assertTrue(lines[0].startswith('startpos moves '), lines)
+                    self.assertEqual(normalize_sfen_key(decode_position_string(lines[0])),
+                                     normalize_sfen_key(position(prefix + ['9i9h'])))
+
+    def test_cycle_seed_is_upstream_of_its_leaf(self):
+        class Book:
+            offsets = np.array([0, 0, 1, 3], dtype=np.uint32)
+            moves = np.array([1, 2, 3], dtype=np.uint16)
+            original_flip = np.zeros(3, dtype=np.bool_)
+
+            def __len__(self):
+                return 3
+
+        # Node 0 is a leaf, nodes 1 and 2 form a cycle, and 2 reaches 0.
+        # All nodes have incoming edges, so the graph has no ordinary root.
+        edges = np.array([2, 1, 0], dtype=np.uint32)
+        roots, leaves, parents, _, _ = compact.input_search(Book(), edges, 0)
+        self.assertEqual(list(roots), [1])
+        self.assertEqual(list(leaves), [0])
+        self.assertEqual(parents.tolist(), [2, 1, 1])
+
     def test_promotion_legality_and_optional_nonpromotion(self):
         board = cshogi.Board()
         with self.assertRaisesRegex(ValueError, 'illegal move'):
