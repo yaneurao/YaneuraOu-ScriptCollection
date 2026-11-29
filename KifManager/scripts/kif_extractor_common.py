@@ -9,6 +9,7 @@ import itertools
 import os
 import re
 import shutil
+import stat
 import sys
 import tempfile
 import time
@@ -308,6 +309,16 @@ def is_archive_workdir(path: Path) -> bool:
     return path.name.startswith("kif-extractor-archives-") and (path / ARCHIVE_WORKDIR_MARKER).is_file()
 
 
+def input_entry_mode(path: Path) -> int | None:
+    """Return the target's mode, ignoring only dangling symlinks."""
+    try:
+        return path.stat().st_mode
+    except FileNotFoundError:
+        if path.is_symlink():
+            return None
+        raise
+
+
 def iter_kifu_files(
     root: Path,
     *,
@@ -326,7 +337,10 @@ def iter_kifu_files(
     children = list(root.iterdir())
 
     for path in children:
-        if path.is_dir():
+        mode = input_entry_mode(path)
+        if mode is None:
+            continue
+        if stat.S_ISDIR(mode):
             if exclude_dirs and path.resolve() in exclude_dirs:
                 continue
             if is_archive_workdir(path):
@@ -338,7 +352,7 @@ def iter_kifu_files(
                                        protected_output=protected_output)
             continue
 
-        if not path.is_file() or path.suffix.lower() not in SUPPORTED_SUFFIXES:
+        if not stat.S_ISREG(mode) or path.suffix.lower() not in SUPPORTED_SUFFIXES:
             continue
         if protected_output is not None and path.is_symlink() and os.path.samefile(path, protected_output):
             raise ValueError(f"output must not be a kifu or archive input: {protected_output}")
@@ -353,9 +367,12 @@ def iter_archive_files(root: Path, *, _ancestors: frozenset[Path] = frozenset())
         return
     ancestors = _ancestors | {resolved_root}
     for path in root.iterdir():
-        if path.is_dir():
+        mode = input_entry_mode(path)
+        if mode is None:
+            continue
+        if stat.S_ISDIR(mode):
             yield from iter_archive_files(path, _ancestors=ancestors)
-        elif path.is_file() and path.suffix.lower() in ARCHIVE_SUFFIXES:
+        elif stat.S_ISREG(mode) and path.suffix.lower() in ARCHIVE_SUFFIXES:
             yield path
 
 

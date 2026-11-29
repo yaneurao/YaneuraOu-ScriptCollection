@@ -12,6 +12,32 @@ import kif_extractor_common as extractor
 
 
 class ExtractorScanErrorsTest(unittest.TestCase):
+    def test_entry_stat_error_preserves_previous_output(self):
+        for entry_type in ('directory', 'csa', 'archive'):
+            with self.subTest(entry_type=entry_type), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source, output = root / 'source', root / 'output.txt'
+                source.mkdir()
+                (source / 'game.csa').write_text('V2.2\nN+Alice\nN-Bob\nPI\n+\n+7776FU\n%TORYO\n')
+                blocked = source / {'directory': 'subdir', 'csa': 'blocked.csa', 'archive': 'blocked.zip'}[entry_type]
+                if entry_type == 'directory':
+                    blocked.mkdir()
+                else:
+                    blocked.write_bytes(b'blocked')
+                output.write_text('previous\n')
+                original_stat = Path.stat
+                def failing_stat(path, *args, **kwargs):
+                    if path == blocked:
+                        raise PermissionError('cannot stat input')
+                    return original_stat(path, *args, **kwargs)
+                with patch.object(Path, 'stat', failing_stat):
+                    for scan in (extractor.iter_kifu_files, extractor.iter_archive_files):
+                        with self.assertRaisesRegex(PermissionError, 'cannot stat input'):
+                            list(scan(source))
+                    with self.assertRaisesRegex(PermissionError, 'cannot stat input'):
+                        extractor.run_extractor(source, output)
+                self.assertEqual(output.read_text(), 'previous\n')
+
     def test_denryu_dr7_prd_folder_identifies_finalists(self):
         self.assertIsNone(extractor.infer_denryu_event_key(Path('dr7_tsec7') / 'game.csa'))
         with tempfile.TemporaryDirectory() as directory:
