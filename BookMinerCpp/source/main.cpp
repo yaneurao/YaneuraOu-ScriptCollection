@@ -2196,6 +2196,8 @@ bool peta_cut_by_eval_limit(const bookminer::PositionInfo& position, bool flippe
         [](const auto& a, const auto& b) { return a.eval < b.eval; });
     if (std::abs(static_cast<int>(best->eval)) <= *limit) return false;
     if (!normal_position && best->depth != 0) return false;
+    // A missing move has no child to probe in the normal book.
+    if (best->move16 == bookminer::move16_from_usi("none")) return true;
     if (normal_book)
     {
         const auto move16 = flipped ? bookminer::flipped_move16(best->move16) : best->move16;

@@ -107,6 +107,10 @@ int main(int argc, char** argv)
         position.moves = {{bookminer::move16_from_usi("none"), 100, 0}};
         if (!candidate_best_moves_from_position(position, true, 0).empty())
             throw std::runtime_error("opponent flipped a missing move");
+        bookminer::BookStore normal;
+        for (const bool flipped : {false, true})
+            if (!peta_cut_by_eval_limit(position, flipped, bookminer::StartSfenPly1, 50, &normal))
+                throw std::runtime_error("missing move prevented eval-limit cutoff");
     }
     {
         bookminer::PositionInfo position;
