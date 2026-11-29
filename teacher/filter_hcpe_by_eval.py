@@ -11,8 +11,10 @@ import sys
 from pathlib import Path
 try:
     from .atomic_output import atomic_binary_output, validate_directory_outputs
+    from .input_files import discover_files
 except ImportError:
     from atomic_output import atomic_binary_output, validate_directory_outputs
+    from input_files import discover_files
 
 
 HCPE_RECORD_SIZE = 38
@@ -77,8 +79,7 @@ def filter_hcpe_by_eval(
 
 
 def iter_source_files(source_dir: Path, recursive: bool) -> list[Path]:
-    pattern = "**/*" if recursive else "*"
-    return sorted(path for path in source_dir.glob(pattern) if path.is_file())
+    return sorted(discover_files(source_dir, "*", recursive))
 
 
 def filter_hcpe_directory(

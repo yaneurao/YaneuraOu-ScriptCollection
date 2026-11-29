@@ -12,6 +12,29 @@ from filter_hcpe_by_eval import filter_hcpe_by_eval
 
 
 class FilterInputAliasTests(unittest.TestCase):
+    def test_recursive_scan_error_preserves_existing_output(self):
+        from filter_drawn_games import filter_directory
+        from filter_hcpe_by_eval import filter_hcpe_directory
+        for filter_fn in (filter_directory, filter_hcpe_directory):
+            with self.subTest(filter=filter_fn.__name__), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source, dest = root / 'source', root / 'dest'
+                source.mkdir()
+                dest.mkdir()
+                (source / 'x.hcpe').write_bytes(bytes(38))
+                output = dest / 'x.hcpe'
+                output.write_bytes(b'previous')
+                def failed_walk(path, onerror):
+                    yield str(source), ['unreadable'], ['x.hcpe']
+                    onerror(PermissionError('unreadable directory'))
+                with patch.object(os, 'walk', failed_walk):
+                    with self.assertRaisesRegex(PermissionError, 'unreadable'):
+                        if filter_fn is filter_directory:
+                            filter_fn(source, dest, 10, True)
+                        else:
+                            filter_fn(source, dest, 25000, 10, True)
+                self.assertEqual(output.read_bytes(), b'previous')
+
     def test_directory_filter_accepts_distinct_outputs(self):
         from filter_drawn_games import filter_directory
         from filter_hcpe_by_eval import filter_hcpe_directory
