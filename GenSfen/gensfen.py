@@ -773,6 +773,11 @@ def user_input(argv=None):
                     shared.pause_event.set()     # resume にする
                     print_log("Resumed")
 
+        except EOFError:
+            print_log("Input closed; stopping generation.")
+            if not shared.pause_event.is_set():
+                shared.pause_event.set()
+            break
         except Exception as e:
             print_log(f"Exception :{type(e).__name__}{e}\n{traceback.format_exc()}")
 

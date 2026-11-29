@@ -6,17 +6,33 @@ import sys
 import threading
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, mock_open, patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'CommonLib'))
 sys.path.insert(0, str(ROOT / 'GenSfen'))
 from YaneShogiLib import Engine, EngineConnectionError, SFEN_START_PLY1, usi_mate_to_yaneuraou_eval
-from gensfen import ShogiMatch, SharedState, repetition_game_result
+from gensfen import ShogiMatch, SharedState, repetition_game_result, user_input
 import cshogi
 
 
 class EngineScoreTest(unittest.TestCase):
+    def test_closed_input_stops_interactive_generation(self):
+        shared = Mock()
+        shared.pause_event.is_set.return_value = False
+        matcher = Mock()
+        with patch('gensfen.enable_print_log'), patch('gensfen.print_log'), \
+             patch('gensfen.Path.exists', return_value=True), \
+             patch('builtins.open', mock_open(read_data='{}')), \
+             patch('gensfen.SharedState', return_value=shared), \
+             patch('gensfen.GameMatcher', return_value=matcher), \
+             patch('builtins.input', side_effect=[EOFError, 'q']) as read:
+            user_input([])
+        self.assertEqual(read.call_count, 1)
+        shared.pause_event.set.assert_called_once()
+        matcher.wait_all_threads.assert_called_once()
+        shared.teacher_writer.close.assert_called_once()
+
     def test_second_occurrence_is_a_draw_by_design(self):
         board = cshogi.Board('4k4/9/9/9/9/9/9/9/4K4 b - 1')
         for move in ('5i6i', '5a6a', '6i5i', '6a5a'):
