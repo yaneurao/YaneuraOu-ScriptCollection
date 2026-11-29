@@ -12,6 +12,9 @@
 #include "bitboard.h"
 #include "movegen.h"
 #include "position.h"
+#if __has_include("extra/sfen_packer.h")
+#include "extra/sfen_packer.h"
+#endif
 #include "types.h"
 #include "usi.h"
 #ifdef BOOKMINER_YANEURAOU_ATTACKS

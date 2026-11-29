@@ -2258,7 +2258,7 @@ std::vector<std::string> peta_next_for_turn(
         }
 
         const int effective_diff = root_eval_diff.value_or(peta_eval_diff);
-        current_positions.set_root(position_command, PetaNextNode{sfen_with_ply, root_best->first, effective_diff, std::nullopt, peta_root_ancestors(position_command)});
+        current_positions.set_root(position_command, PetaNextNode{sfen_with_ply, root_best->first, effective_diff, std::nullopt, peta_root_ancestors(position_command), {}});
         log_line("root sfen : " + sfen_with_ply + " , root_best = " + std::to_string(root_best->first)
                  + " , eval_diff = " + std::to_string(effective_diff));
     }
@@ -2656,7 +2656,7 @@ std::vector<std::string> peta_rejoin_for_turn(
         }
 
         const int effective_diff = root_eval_diff.value_or(peta_eval_diff);
-        current_positions.set_root(position_command, PetaNextNode{sfen_with_ply, root_best->first, effective_diff, std::nullopt, peta_root_ancestors(position_command)});
+        current_positions.set_root(position_command, PetaNextNode{sfen_with_ply, root_best->first, effective_diff, std::nullopt, peta_root_ancestors(position_command), {}});
         log_line("root sfen : " + sfen_with_ply + " , root_best = " + std::to_string(root_best->first)
                  + " , eval_diff = " + std::to_string(effective_diff));
     }
