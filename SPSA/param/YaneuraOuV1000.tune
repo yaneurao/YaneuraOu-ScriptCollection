@@ -184,40 +184,40 @@
 #context Search_Decrease_reduction_for_PvNodes_1 // search() Step 16.
 
 		if (ss->ttPv)
-            r -= 3023@ + PvNode * 1004@ + (ttData.value > alpha) * 885@
-               + (ttData.depth >= depth) * (816@ + cutNode * 940@);
+            r -= 3188@ + PvNode * 986@ + (ttData.value > alpha) * 889@
+               + (ttData.depth >= depth) * (834@ + cutNode * 933@);
 
 #context Search_Decrease_reduction_for_PvNodes_2
 
-        r += 697@;
+        r += 696@;
 
-        r -= moveCount * 65;
+        r -= moveCount * 70;
 
 #context Search_Decrease_reduction_for_PvNodes_3
 
-		r -= moveCount * 65@;
-        r -= std::abs(correctionValue) / 26310@{64,51200};
+		r -= moveCount * 70@;
+        r -= std::abs(correctionValue) / 25622@{64,51200};
 
 #context Search_Decrease_reduction_for_PvNodes_4
 
         if (cutNode)
-            r += 4026@ + 933@ * !ttData.move;
+            r += 4267@ + 1031@ * !ttData.move;
 
 #context Search_Decrease_reduction_for_PvNodes_5
 
         if (ttCapture)
-            r += 1079@;
+            r += 1057@;
 
 #context Search_Decrease_reduction_for_PvNodes_6a
 
         if ((ss + 1)->cutoffCnt > 1)
-            r += 264@ + 1095@ * ((ss + 1)->cutoffCnt > 2) + 1138@ * allNode;
+            r += 257@ + 1061@ * ((ss + 1)->cutoffCnt > 2) + 1154@ * allNode;
 
 
 #context Search_Decrease_reduction_for_PvNodes_7
 
         else if (move == ttData.move)
-            r -= 2179@;
+            r -= 1909@;
 
 #context Search_Decrease_reduction_for_PvNodes_8
 
@@ -227,13 +227,13 @@
 
 #context Search_Decrease_reduction_for_PvNodes_9
 
-        r -= ss->statScore * 439@ / 4096;
+        r -= ss->statScore * 429@ / 4096;
 
 #context Search_quiet_stat_score
 
             ss->statScore =
-              (2252@main{0,2252} * mainHistory[us][move.raw()] + 1126@continuation0{0,1200} * (*contHist[0])[movedPiece][move.to_sq()]
-               + 1093@continuation1{0,1160} * (*contHist[1])[movedPiece][move.to_sq()])
+              (2236@main{0,2252} * mainHistory[us][move.raw()] + 1160@continuation0{0,1200} * (*contHist[0])[movedPiece][move.to_sq()]
+               + 1082@continuation1{0,1160} * (*contHist[1])[movedPiece][move.to_sq()])
               / 1024;
 
 #context Search_Post_LMR_continuation_history_updates // search() Step 17.
@@ -330,7 +330,7 @@ int Search::YaneuraOuWorker::reduction(bool i, Depth d, int mn) const {
 #context Search_All_node_reduction_scale
 
         if (allNode)
-            r += r * 276@{0,552} / (256 * depth + 268);
+            r += r * 268@{0,552} / (256 * depth + 286);
 
 #context Search_LMR_research_thresholds // search() Step 17.
 
