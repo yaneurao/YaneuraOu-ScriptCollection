@@ -447,13 +447,18 @@ def write_merged_leafs(
     black: list[LeafOutput],
     white: list[LeafOutput],
     attr: str,
-) -> None:
+) -> int:
+    seen = set()
     with open(output_path, 'w', encoding='utf-8') as fbw:
         for lb, lw in zip_longest(black, white, fillvalue=None):
-            if lb is not None:
-                fbw.write(getattr(lb, attr) + '\n')
-            if lw is not None:
-                fbw.write(getattr(lw, attr) + '\n')
+            for leaf in (lb, lw):
+                if leaf is None:
+                    continue
+                value = getattr(leaf, attr)
+                if value not in seen:
+                    seen.add(value)
+                    fbw.write(value + '\n')
+    return len(seen)
 
 
 def write_outputs(outputs: dict[str, list[LeafOutput]], out_dir: str, verbose: bool = True) -> dict[str, str]:
@@ -482,16 +487,16 @@ def write_outputs(outputs: dict[str, list[LeafOutput]], out_dir: str, verbose: b
         bw_path = os.path.join(out_dir, "think_sfens.txt")
         b = outputs.get('black', [])
         w = outputs.get('white', [])
-        write_merged_leafs(bw_path, b, w, "position_cmd")
+        merged_count = write_merged_leafs(bw_path, b, w, "position_cmd")
         paths["merged_path"] = bw_path
         if verbose:
-            print(f"write {bw_path}, {len(b) + len(w)} leaf position commands (merged)")
+            print(f"write {bw_path}, {merged_count} leaf position commands (merged)")
 
         bw_sfen_path = os.path.join(out_dir, "think_sfens-sfen.txt")
-        write_merged_leafs(bw_sfen_path, b, w, "sfen_with_ply")
+        merged_sfen_count = write_merged_leafs(bw_sfen_path, b, w, "sfen_with_ply")
         paths["merged_sfen_path"] = bw_sfen_path
         if verbose:
-            print(f"write {bw_sfen_path}, {len(b) + len(w)} leaf sfens (merged)")
+            print(f"write {bw_sfen_path}, {merged_sfen_count} leaf sfens (merged)")
 
     return paths
 

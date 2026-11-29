@@ -145,6 +145,8 @@ PetaNext> w
 - `think_sfens-white-sfen.txt` — 後手定跡用 leaf の ply付きSFEN一覧
 - `think_sfens-sfen.txt` — 上記 2 つのSFENファイルを 1 行ずつ交互にマージしたもの（両方出力した時のみ作成）
 
+マージ後のファイルでは、完全に同じ行を1回だけ出力する。
+
 デフォルトの `think_sfens*.txt` は、BookMiner の `t` コマンドに渡しやすい手順形式です。`*-sfen.txt` は各行が ply 付き SFEN (`<board> <turn> <hand> <ply>`) です。
 
 ## 派生スクリプトを書く時の参考

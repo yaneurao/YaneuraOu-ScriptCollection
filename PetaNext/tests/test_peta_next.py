@@ -8,7 +8,7 @@ import cshogi
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from peta_next import (MoveInfo, PositionInfo, RootPosition, peta_next_one_turn, read_peta_book,
-                       read_root_positions, load_roots)
+                       read_root_positions, load_roots, LeafOutput, write_outputs)
 
 
 def sfen_after(moves):
@@ -23,6 +23,19 @@ def key(sfen):
 
 
 class PetaNextSearchTests(unittest.TestCase):
+    def test_merged_outputs_remove_identical_lines_and_keep_order(self):
+        a = LeafOutput('startpos moves 7g7f', sfen_after(['7g7f']))
+        b = LeafOutput('startpos moves 2g2f', sfen_after(['2g2f']))
+        c = LeafOutput('startpos moves 7g7f 3c3d', sfen_after(['7g7f', '3c3d']))
+        with tempfile.TemporaryDirectory() as directory:
+            paths = write_outputs({'black': [a, c], 'white': [a, b]}, directory, verbose=False)
+            self.assertEqual(Path(paths['merged_path']).read_text().splitlines(),
+                             [a.position_cmd, c.position_cmd, b.position_cmd])
+            self.assertEqual(Path(paths['merged_sfen_path']).read_text().splitlines(),
+                             [a.sfen_with_ply, c.sfen_with_ply, b.sfen_with_ply])
+            self.assertEqual(len(Path(paths['black_path']).read_text().splitlines()), 2)
+            self.assertEqual(len(Path(paths['white_path']).read_text().splitlines()), 2)
+
     def test_empty_explicit_root_file_does_not_use_startpos(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'roots.txt'
