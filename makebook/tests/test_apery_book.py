@@ -18,6 +18,32 @@ from YaneuraOuBookLib import read_yaneuraou_book, trim_number
 
 
 class AperyBookTests(unittest.TestCase):
+    def test_shorter_transposition_through_unregistered_position(self):
+        long_line = ['1g1f', '5a5b', '5i5h', '3c3d', '5h5i', '5b5a', '2g2f', '7c7d', '9g9f']
+        short_line = ['2g2f', '3c3d', '1g1f', '7c7d', '9g9f']
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'book.bin', root / 'book.db'
+            entries = []
+            for line in (long_line, short_line):
+                board = cshogi.Board()
+                for index, move in enumerate(line):
+                    if line != short_line or index != 1:
+                        entries.append((board.book_key(), usi_to_apery_move16(move), 1, 10))
+                    board.push_usi(move)
+            np.array(entries, dtype=cshogi.BookEntry).tofile(source)
+            with contextlib.redirect_stdout(io.StringIO()):
+                convert_from_apery(str(source), str(output), 1)
+            book = read_yaneuraou_book(str(output))
+            board = cshogi.Board()
+            for move in short_line[:3]:
+                board.push_usi(move)
+            self.assertIn(board.sfen(), book)
+            self.assertEqual(book[board.sfen()][0].move, '7c7d')
+            board.push_usi('7c7d')
+            self.assertIn(board.sfen(), book)
+            self.assertEqual(book[board.sfen()][0].move, '9g9f')
+
     def test_unregistered_position_depth_controls_discovery(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
