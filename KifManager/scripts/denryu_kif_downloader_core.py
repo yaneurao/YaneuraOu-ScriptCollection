@@ -765,6 +765,8 @@ def download_denryu_from_archive(
         bytes_written = download_to_file(archive_url, archive_path, limiter, timeout, should_stop, remote_bytes)
         if stop_requested(should_stop):
             return DenryuDownloadStats(key, "archive", source_url, archive_url, output_dir, 0, 0, 0)
+        if Path(archive_filename).suffix.lower() in SIZE_CHECK_ARCHIVE_SUFFIXES:
+            archive_size_marker_path(output_dir, archive_filename).unlink(missing_ok=True)
         found, downloaded, skipped = extract_archive(
             archive_path=archive_path,
             output_dir=output_dir,

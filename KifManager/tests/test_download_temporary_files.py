@@ -13,6 +13,68 @@ import shogidb2_kif_downloader as shogidb2
 
 
 class DownloadTemporaryTests(unittest.TestCase):
+    def test_failed_archive_extraction_invalidates_old_success_marker(self):
+        for module in (denryu, wcsc):
+            for failure in ('download', 'extract'):
+                with self.subTest(module=module.__name__, failure=failure), tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    output = root / 'output'
+                    output.mkdir()
+                    marker = module.archive_size_marker_path(output, 'games.zip')
+                    marker.write_text('100')
+                    url_name = 'find_archive_url' if module is denryu else 'fetch_wcsc_archive_url'
+                    download_error = OSError('download failed') if failure == 'download' else None
+                    with patch.object(Path, 'cwd', return_value=root), \
+                         patch.object(module, url_name, return_value='https://example.test/games.zip'), \
+                         patch.object(module, 'fetch_archive_content_length', return_value=100), \
+                         patch.object(module, 'download_to_file', return_value=100, side_effect=download_error), \
+                         patch.object(module, 'extract_archive', side_effect=OSError('extract failed')):
+                        with self.assertRaises(OSError):
+                            if module is denryu:
+                                module.download_denryu_from_archive(
+                                    key='event', source_url='https://example.test', explicit_archive_url='',
+                                    output_dir=output, limiter=Mock(), overwrite=True, timeout=1, log=None)
+                            else:
+                                module.download_wcsc_archive_from_index(
+                                    normalized_name='event', output_dir=output, limiter=Mock(),
+                                    overwrite=True, timeout=1, log=None)
+                    self.assertEqual(marker.exists(), failure == 'download')
+                    if marker.exists():
+                        self.assertEqual(marker.read_text(), '100')
+
+    def test_archive_success_marker_is_written_only_after_completed_extraction(self):
+        for module in (denryu, wcsc):
+            for cancelled in (False, True):
+                with self.subTest(module=module.__name__, cancelled=cancelled), tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    output = root / 'output'
+                    output.mkdir()
+                    marker = module.archive_size_marker_path(output, 'games.zip')
+                    marker.write_text('100')
+                    stopped = False
+                    def extract(**kwargs):
+                        nonlocal stopped
+                        stopped = cancelled
+                        return 1, 1, 0
+                    url_name = 'find_archive_url' if module is denryu else 'fetch_wcsc_archive_url'
+                    with patch.object(Path, 'cwd', return_value=root), \
+                         patch.object(module, url_name, return_value='https://example.test/games.zip'), \
+                         patch.object(module, 'fetch_archive_content_length', return_value=100), \
+                         patch.object(module, 'download_to_file', return_value=100), \
+                         patch.object(module, 'extract_archive', side_effect=extract):
+                        if module is denryu:
+                            module.download_denryu_from_archive(
+                                key='event', source_url='https://example.test', explicit_archive_url='',
+                                output_dir=output, limiter=Mock(), overwrite=True, timeout=1, log=None,
+                                should_stop=lambda: stopped)
+                        else:
+                            module.download_wcsc_archive_from_index(
+                                normalized_name='event', output_dir=output, limiter=Mock(),
+                                overwrite=True, timeout=1, log=None, should_stop=lambda: stopped)
+                    self.assertEqual(marker.exists(), not cancelled)
+                    if marker.exists():
+                        self.assertEqual(marker.read_text(), '100')
+
     def test_stop_during_final_read_preserves_existing_output(self):
         for module in (floodgate, denryu, wcsc):
             with self.subTest(module=module.__name__), tempfile.TemporaryDirectory() as directory:
