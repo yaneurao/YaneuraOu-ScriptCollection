@@ -66,15 +66,25 @@ def parse_optional_float(value: object) -> float | None:
         return None
 
 
-def read_header_ratings(path: Path) -> tuple[float | None, float | None]:
+def read_header_ratings(path: Path) -> list[tuple[float | None, float | None]]:
+    """Read each game's rating comments, including multi-game CSA files."""
+    results = []
     black_rating: float | None = None
     white_rating: float | None = None
+    in_moves = False
 
     with path.open("rb") as f:
         for raw_line in f:
             line = raw_line.decode("utf-8", errors="ignore").strip()
+            if line == "/":
+                results.append((black_rating, white_rating))
+                black_rating, white_rating = None, None
+                in_moves = False
+                continue
             if CSA_MOVE_RE.match(line):
-                break
+                in_moves = True
+            if in_moves:
+                continue
 
             match = CSA_BLACK_RATE_RE.match(line)
             if match:
@@ -85,10 +95,11 @@ def read_header_ratings(path: Path) -> tuple[float | None, float | None]:
             if match:
                 white_rating = parse_optional_float(match.group(1))
 
-    return black_rating, white_rating
+    results.append((black_rating, white_rating))
+    return results
 
 
-def get_game_ratings(kif: object, path: Path) -> tuple[float | None, float | None]:
+def get_game_ratings(kif: object, fallback: tuple[float | None, float | None]) -> tuple[float | None, float | None]:
     ratings = getattr(kif, "ratings", None)
     if ratings is not None and len(ratings) >= 2:
         black_rating = parse_optional_float(ratings[0])
@@ -100,7 +111,7 @@ def get_game_ratings(kif: object, path: Path) -> tuple[float | None, float | Non
         ):
             return black_rating, white_rating
 
-    return read_header_ratings(path)
+    return fallback
 
 
 def collect_csa_files(input_path: Path, recursive: bool) -> list[Path]:
@@ -296,7 +307,8 @@ def main() -> None:
                 print(f"skip parse error: {path}: {exc}", file=sys.stderr)
                 continue
 
-            for kif in games:
+            header_ratings = read_header_ratings(path) if args.filter_rating > 0 else []
+            for game_index, kif in enumerate(games):
                 stats.games += 1
 
                 if getattr(kif, "endgame", None) not in endgames:
@@ -308,7 +320,8 @@ def main() -> None:
                     continue
 
                 if args.filter_rating > 0:
-                    black_rating, white_rating = get_game_ratings(kif, path)
+                    fallback = header_ratings[game_index] if game_index < len(header_ratings) else (None, None)
+                    black_rating, white_rating = get_game_ratings(kif, fallback)
                     if black_rating is None or white_rating is None:
                         stats.skipped_missing_rating += 1
                         continue

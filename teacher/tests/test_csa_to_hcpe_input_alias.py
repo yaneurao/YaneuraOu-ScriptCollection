@@ -14,6 +14,23 @@ sys.path.insert(0, str(SCRIPT.parent))
 
 
 class CsaInputAliasTests(unittest.TestCase):
+    def test_rating_filter_uses_each_game_header_in_multigame_file(self):
+        for first, second in ((4000, 1000), (1000, 4000), (4000, None)):
+            with self.subTest(first=first, second=second), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source, output = root / 'games.csa', root / 'out.hcpe'
+                def game(rating):
+                    ratings = '' if rating is None else f"'black_rate: {rating}\n'white_rate: {rating}\n"
+                    return f'V2.2\nN+Black\nN-White\nPI\n+\n{ratings}+7776FU\n%TORYO\n'
+                source.write_text(game(first) + '/\n' + game(second))
+                result = subprocess.run([sys.executable, str(SCRIPT), str(source), str(output),
+                                         '--filter-rating', '3800', '--filter-moves', '0'],
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn('games 2', result.stdout)
+                self.assertIn('output_games 1', result.stdout)
+                self.assertEqual(output.stat().st_size, 38)
+
     def test_rating_filter_reads_comments_after_side_to_move(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
