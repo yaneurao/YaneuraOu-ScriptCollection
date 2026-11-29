@@ -96,6 +96,54 @@ class ParameterSafetyTests(unittest.TestCase):
                     tune.apply_parameters(str(root / 'x.tune'), str(root / 'x.params'), d)
             self.assertEqual(source.read_text(), 'int x = 6;\n')
 
+    def test_tune_rejects_explicit_and_context_name_collision_before_writing(self):
+        for explicit_name in ('X_1', 'x_1'):
+            with self.subTest(name=explicit_name), tempfile.TemporaryDirectory() as d:
+                root = Path(d)
+                source = root / 'x.cpp'
+                source.write_text('int x = 6;\n')
+                config = root / 'x.tune'
+                config.write_text(f'#param {explicit_name} int 6 0 20 1 0.002\n'
+                                  '#set file x.cpp\n#context X\nint x = 6@;\n')
+                params = root / 'x.params'
+                with patch.object(tune, 'target_dir', str(root), create=True):
+                    with self.assertRaisesRegex(ValueError, '#param.*#context'):
+                        tune.tune_parameters(str(config), str(params), d)
+                self.assertEqual(source.read_text(), 'int x = 6;\n')
+                self.assertFalse(params.exists())
+
+    def test_apply_missing_later_parameter_does_not_change_earlier_context(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            source = root / 'x.cpp'
+            original = 'int x = 6;\nint y = 7;\n'
+            source.write_text(original)
+            config = root / 'x.tune'
+            config.write_text('#set file x.cpp\n#context X\nint x = 6@;\n'
+                              '#context Y\nint y = 7@;\n')
+            params = root / 'x.params'
+            params.write_text('X_1,int,8,0,20,1,0.002\n')
+            with patch.object(tune, 'target_dir', str(root), create=True):
+                with self.assertRaisesRegex(Exception, 'Y_1'):
+                    tune.apply_parameters(str(config), str(params), d)
+            self.assertEqual(source.read_text(), original)
+
+    def test_explicit_options_validate_duplicates_and_values(self):
+        for directives in (
+                '#param X int 5 0 10 1 0.1\n#param x int 5 0 10 1 0.1\n',
+                '#param X int nan 0 10 1 0.1\n',
+                '#param X int 5 10 0 1 0.1\n',
+                '#param X int 11 0 10 1 0.1\n',
+                '#param X int 5 0 10 0 0.1\n',
+                '#param X int 5 0 10 1 -0.1\n'):
+            with self.subTest(directives=directives), tempfile.TemporaryDirectory() as d:
+                root = Path(d)
+                config, params = root / 'x.tune', root / 'x.params'
+                config.write_text(directives)
+                with self.assertRaises(ValueError):
+                    tune.tune_parameters(str(config), str(params), d)
+                self.assertFalse(params.exists())
+
     def test_rejects_duplicate_and_nonfinite_parameters(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / 'x.params'

@@ -164,6 +164,7 @@ def read_explicit_params(tune_file:str, blocks:list[Block] | None = None)->list[
         blocks = parse_tune_file(tune_file)
 
     result : list[Entry] = []
+    names = set()
     for block in blocks:
         if block.type != "param":
             continue
@@ -175,8 +176,20 @@ def read_explicit_params(tune_file:str, blocks:list[Block] | None = None)->list[
         if type_ not in ("int", "float"):
             raise Exception(f"Error : unsupported param type, type = {type_}, name = {name}")
 
-        result.append(Entry(name, type_, float(value), float(min_), float(max_),
-                            float(step), float(delta), "", False))
+        key = name.casefold()
+        if not name or key in names:
+            raise ValueError(f"#param の名前が空欄または重複: {name}")
+        names.add(key)
+        entry = Entry(name, type_, float(value), float(min_), float(max_),
+                      float(step), float(delta), "", False)
+        numbers = (entry.v, entry.min, entry.max, entry.step, entry.delta)
+        if (not all(math.isfinite(number) for number in numbers)
+                or entry.min >= entry.max or not entry.min <= entry.v <= entry.max
+                or entry.step <= 0 or entry.delta < 0):
+            raise ValueError(f"#param {name}: 初期値・範囲・摂動幅・更新係数が不正です")
+        if entry.type == 'int' and not entry.min <= round_parameter_int(entry.v) <= entry.max:
+            raise ValueError(f"#param {name}: 整数に丸めた初期値が範囲外です")
+        result.append(entry)
 
     return result
 
@@ -261,6 +274,21 @@ def collect_parameter_ranges(tune_blocks)->dict:
         prefix = block.params[0] if block.params else ""
         parse_content_block(block, prefix, ranges)
     return ranges
+
+
+def validate_parameter_definitions(tune_blocks:list[TuneBlock], explicit_params:list[Entry])->set[str]:
+    """Reject USI option names that would also be generated from a context."""
+    used = set()
+    for block in tune_blocks:
+        context = get_context_block(block)
+        prefix = context.params[0] if context.params else ""
+        if prefix:
+            used.update(parse_content_block(context, prefix)[2])
+    used_keys = {name.casefold() for name in used}
+    overlap = sorted(p.name for p in explicit_params if p.name.casefold() in used_keys)
+    if overlap:
+        raise ValueError("#param と #context の両方に定義されたパラメーター: " + ", ".join(overlap))
+    return used
 
 
 def validate_parameter_range(param:Entry, bounds:tuple):
@@ -451,22 +479,18 @@ def apply_parameters(tune_file:str , params_file : str, target_dir:str):
     tune_blocks = read_tune_file(tune_file, blocks)
     validate_tune_sync(tune_blocks)
     parameter_ranges = collect_parameter_ranges(tune_blocks)
-    explicit = {p.name for p in read_explicit_params(tune_file, blocks)}
-    used = set()
-    for block in tune_blocks:
-        context = get_context_block(block)
-        prefix = context.params[0] if context.params else ""
-        if prefix:
-            used.update(parse_content_block(context, prefix)[2])
-    overlap = sorted(explicit & used)
-    if overlap:
-        raise ValueError("#param と #context の両方に定義されたパラメーター: " + ", ".join(overlap))
+    explicit_params = read_explicit_params(tune_file, blocks)
+    explicit = {p.name for p in explicit_params}
+    used = validate_parameter_definitions(tune_blocks, explicit_params)
     skipped = sorted(p.name for p in params if not p.not_used and p.name in explicit)
     if skipped:
         print("#param は静的applyの対象外: " + ", ".join(skipped))
     extra = sorted(p.name for p in params if not p.not_used and p.name not in used and p.name not in explicit)
     if extra:
         raise ValueError(".tune に対応する箇所がなくapplyされないパラメーター: " + ", ".join(extra))
+    missing = sorted(used - {p.name for p in params})
+    if missing:
+        raise ValueError(f"{params_file} に必要なパラメーターがありません: " + ", ".join(missing))
 
     # apply先を一部だけ書き換えてから失敗しないよう、先に全範囲を検査する。
     for param in params:
@@ -552,11 +576,13 @@ def tune_parameters(tune_file:str, params_file : str, target_dir:str):
     tune_blocks = read_tune_file(tune_file, blocks)
     validate_tune_sync(tune_blocks)
     parameter_ranges = collect_parameter_ranges(tune_blocks)
+    explicit_params = read_explicit_params(tune_file, blocks)
+    validate_parameter_definitions(tune_blocks, explicit_params)
 
     # `#param`で明示された、既存USI option用のパラメーターを追加する。
     # これはソースコード上の`@`置換とは独立しており、tune対象エンジンへ
     # `setoption name ... value ...`を送るためだけに使う。
-    for explicit_param in read_explicit_params(tune_file, blocks):
+    for explicit_param in explicit_params:
         result = next((p for p in params if p.name == explicit_param.name), None)
         if result is None:
             params.append(explicit_param)
