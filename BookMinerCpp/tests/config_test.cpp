@@ -15,6 +15,24 @@ int main(int argc, char** argv)
     if (defaults.consecutive_node_ratio != 0.8) throw std::runtime_error("node ratio default changed");
     if (defaults.peta_shock_engine_path != "YO-MATERIAL.exe" || defaults.peta_shock_threads != 4)
         throw std::runtime_error("peta shock defaults changed");
+    { std::ofstream out(path, std::ios::binary); out << "{// comment\rmax_book_ply: 123}"; }
+    if (bookminer::load_book_miner_settings({path}).max_book_ply != 123)
+        throw std::runtime_error("CR-terminated JSON5 comment was not handled");
+    for (const char* invalid : {"{max_book_ply: 200", "{max_book_ply: 200]", "[]", "{} trailing",
+                                "{note: 'unfinished}", "{max_book_ply: 200 /* unfinished"})
+    {
+        { std::ofstream out(path); out << invalid; }
+        try { (void)bookminer::load_book_miner_settings({path}); }
+        catch (const std::exception&) { continue; }
+        throw std::runtime_error(std::string("invalid settings document accepted: ") + invalid);
+    }
+    for (const char* invalid : {"[{path: 'engine'}", "{path: 'engine'}", "[] extra", "[/*unfinished"})
+    {
+        { std::ofstream out(path); out << invalid; }
+        try { (void)bookminer::load_engine_settings(path); }
+        catch (const std::exception&) { continue; }
+        throw std::runtime_error(std::string("invalid engine settings document accepted: ") + invalid);
+    }
     {
         std::ofstream out(path);
         out << R"({memo: ' max_book_ply: 7, peta_shock_threads: 99', nested: {max_book_ply: 3}, max_book_ply: 180, peta_shock_threads: 4})";
@@ -22,6 +40,19 @@ int main(int argc, char** argv)
     const auto guarded = bookminer::load_book_miner_settings({path});
     if (guarded.max_book_ply != 180 || guarded.peta_shock_threads != 4)
         throw std::runtime_error("nested fields or string contents were mistaken for top-level settings");
+    {
+        std::ofstream out(path);
+        out << "{max_book_ply: 100, 'max_book_ply': 200}";
+    }
+    try
+    {
+        (void)bookminer::load_book_miner_settings({path});
+        throw std::runtime_error("duplicate BookMiner setting accepted");
+    }
+    catch (const std::runtime_error& error)
+    {
+        if (std::string(error.what()).find("duplicate setting: max_book_ply") == std::string::npos) throw;
+    }
     {
         std::ofstream out(path);
         out << "{auto_save_interval_seconds: 0x78, max_book_ply: +200}";
@@ -119,5 +150,15 @@ int main(int argc, char** argv)
         try { (void)bookminer::load_engine_settings(path); }
         catch (const std::exception&) { continue; }
         throw std::runtime_error(std::string("zero engine integer accepted for ") + name);
+    }
+    { std::ofstream out(path); out << "[{path: 'engine', nodes: 100, nodes: 200}]"; }
+    try
+    {
+        (void)bookminer::load_engine_settings(path);
+        throw std::runtime_error("duplicate engine setting accepted");
+    }
+    catch (const std::runtime_error& error)
+    {
+        if (std::string(error.what()).find("duplicate setting: nodes") == std::string::npos) throw;
     }
 }

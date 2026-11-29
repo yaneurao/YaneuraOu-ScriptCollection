@@ -40,7 +40,7 @@ std::string strip_json5_comments(const std::string& text)
 
         if (line_comment)
         {
-            if (ch == '\n')
+            if (ch == '\n' || ch == '\r')
             {
                 line_comment = false;
                 out += ch;
@@ -100,7 +100,53 @@ std::string strip_json5_comments(const std::string& text)
         out += ch;
     }
 
+    if (block_comment)
+        throw std::runtime_error("unterminated JSON5 block comment");
+    if (string_delimiter)
+        throw std::runtime_error("unterminated JSON5 string");
     return out;
+}
+
+void validate_document_shape(const std::string& text, char root)
+{
+    std::size_t pos = 0;
+    if (text.size() >= 3 && static_cast<unsigned char>(text[0]) == 0xef
+        && static_cast<unsigned char>(text[1]) == 0xbb && static_cast<unsigned char>(text[2]) == 0xbf)
+        pos = 3;
+    while (pos < text.size() && std::isspace(static_cast<unsigned char>(text[pos]))) ++pos;
+    if (pos == text.size() || text[pos] != root)
+        throw std::runtime_error("invalid JSON5 root type");
+    std::vector<char> stack{root};
+    ++pos;
+    char quote = '\0';
+    bool escaped = false;
+    for (; pos < text.size(); ++pos)
+    {
+        const char ch = text[pos];
+        if (quote)
+        {
+            if (escaped) { escaped = false; continue; }
+            if (ch == '\\') { escaped = true; continue; }
+            if (ch == quote) quote = '\0';
+            continue;
+        }
+        if (stack.empty())
+        {
+            if (!std::isspace(static_cast<unsigned char>(ch)))
+                throw std::runtime_error("unexpected text after JSON5 root");
+            continue;
+        }
+        if (ch == '"' || ch == '\'') { quote = ch; continue; }
+        if (ch == '{' || ch == '[') { stack.push_back(ch); continue; }
+        if (ch == '}' || ch == ']')
+        {
+            if ((ch == '}' && stack.back() != '{') || (ch == ']' && stack.back() != '['))
+                throw std::runtime_error("mismatched JSON5 brackets");
+            stack.pop_back();
+        }
+    }
+    if (quote || !stack.empty())
+        throw std::runtime_error("unterminated JSON5 document");
 }
 
 std::vector<std::string> leaf_object_blocks(const std::string& text)
@@ -165,6 +211,7 @@ std::vector<std::string> leaf_object_blocks(const std::string& text)
 std::optional<std::size_t> field_value_position(const std::string& object, const std::string& name)
 {
     int depth = 0;
+    std::optional<std::size_t> found;
     for (std::size_t pos = 0; pos < object.size();)
     {
         const char ch = object[pos];
@@ -205,9 +252,11 @@ std::optional<std::size_t> field_value_position(const std::string& object, const
         if (value >= object.size() || object[value] != ':') continue;
         ++value;
         while (value < object.size() && std::isspace(static_cast<unsigned char>(object[value]))) ++value;
-        return value;
+        if (found)
+            throw std::runtime_error("duplicate setting: " + name);
+        found = value;
     }
-    return std::nullopt;
+    return found;
 }
 
 unsigned parse_hex_escape(const std::string& text, std::size_t& pos, int digits, const std::string& name)
@@ -390,6 +439,7 @@ std::vector<EngineConfig> load_engine_settings(const std::filesystem::path& path
         return {};
 
     const std::string text = strip_json5_comments(read_text_file(path));
+    validate_document_shape(text, '[');
     std::vector<EngineConfig> engines;
 
     for (const auto& object : leaf_object_blocks(text))
@@ -435,6 +485,7 @@ BookMinerSettings load_book_miner_settings(const std::vector<std::filesystem::pa
         return settings;
 
     const std::string text = strip_json5_comments(read_text_file(selected));
+    validate_document_shape(text, '{');
 
     const auto apply_positive_int = [&](const std::string& name, int& target) {
         if (auto value = positive_u32_field(text, name))
