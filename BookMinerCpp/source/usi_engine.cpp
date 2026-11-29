@@ -646,7 +646,11 @@ std::vector<std::unique_ptr<UsiEngine>> initialize_engines(
 {
     int total = 0;
     for (const auto& config : configs)
-        total += std::max(1, config.multi);
+    {
+        if (config.multi < 0 || config.multi > std::numeric_limits<int>::max() - total)
+            throw std::runtime_error("invalid total engine count");
+        total += config.multi;
+    }
 
     log("[EngineInitStart] 0/" + std::to_string(total));
 
@@ -673,7 +677,7 @@ std::vector<std::unique_ptr<UsiEngine>> initialize_engines(
     int id = 0;
     for (const auto& config : configs)
     {
-        for (int i = 0; i < std::max(1, config.multi); ++i)
+        for (int i = 0; i < config.multi; ++i)
         {
             log("  engine " + std::to_string(id + 1) + " , start .. path = " + config.path);
             auto engine = std::make_unique<UsiEngine>(id, config, app_dir);

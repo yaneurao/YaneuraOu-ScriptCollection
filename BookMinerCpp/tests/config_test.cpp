@@ -178,13 +178,17 @@ int main(int argc, char** argv)
         catch (const std::exception&) { continue; }
         throw std::runtime_error(std::string("oversized engine integer accepted for ") + name);
     }
-    for (const char* name : {"nodes", "multi", "multipv"})
+    for (const char* name : {"nodes", "multipv"})
     {
         { std::ofstream out(path); out << "[{path: 'engine', " << name << ": 0}]"; }
         try { (void)bookminer::load_engine_settings(path); }
         catch (const std::exception&) { continue; }
         throw std::runtime_error(std::string("zero engine integer accepted for ") + name);
     }
+    { std::ofstream out(path); out << "[{path: 'disabled', multi: 0}]"; }
+    const auto disabled = bookminer::load_engine_settings(path);
+    if (disabled.size() != 1 || disabled[0].multi != 0)
+        throw std::runtime_error("disabled engine setting was not retained");
     { std::ofstream out(path); out << "[{path: 'engine', nodes: 100, nodes: 200}]"; }
     try
     {

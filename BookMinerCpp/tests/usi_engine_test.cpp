@@ -1,6 +1,7 @@
 #include "usi_engine.h"
 #include "sfen_position.h"
 #include <iostream>
+#include <limits>
 #include <chrono>
 #include <thread>
 #include <stdexcept>
@@ -23,6 +24,24 @@ ParsedPositionCommand parse_position_command(const std::string&) { return {}; }
 }
 
 int main(int argc, char** argv) {
+    if (argc == 3 && std::string(argv[2]) == "--count-overflow-check") {
+        bookminer::EngineConfig config;
+        config.path = argv[1];
+        config.multi = std::numeric_limits<int>::max();
+        try {
+            (void)bookminer::initialize_engines({config, config}, ".", [](const std::string&) {});
+        } catch (const std::exception& error) {
+            return std::string(error.what()).find("invalid total engine count") != std::string::npos ? 0 : 1;
+        }
+        return 1;
+    }
+    if (argc == 3 && std::string(argv[2]) == "--disabled-check") {
+        bookminer::EngineConfig config;
+        config.path = argv[1];
+        config.multi = 0;
+        auto engines = bookminer::initialize_engines({config}, ".", [](const std::string&) {});
+        return engines.empty() ? 0 : 1;
+    }
     if (argc == 4 && std::string(argv[3]) == "--inherit-check") {
         bookminer::EngineConfig first, second;
         first.path = argv[1];

@@ -116,6 +116,8 @@ C++版のカレントフォルダは Python 版と同じ `BookMiner/` です。�
 ```
 
 `multipv` と `multipv_delta` は C++版でも設定できます。
+
+`multi: 0` としたエンジンは起動しません。設定を残したまま一時的に無効化できます。
 省略した場合は Python 版に合わせた既定値を使います。
 
 ## book_miner_settings.json5

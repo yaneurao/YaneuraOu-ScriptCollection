@@ -483,7 +483,7 @@ std::vector<EngineConfig> load_engine_settings(const std::filesystem::path& path
 
         if (auto value = unsigned_integer_field(object, "nodes", 1, std::numeric_limits<std::uint64_t>::max()))
             config.nodes = *value;
-        if (auto value = unsigned_integer_field(object, "multi", 1, std::numeric_limits<int>::max()))
+        if (auto value = unsigned_integer_field(object, "multi", 0, std::numeric_limits<int>::max()))
             config.multi = static_cast<int>(*value);
         if (auto value = unsigned_integer_field(object, "multipv", 1, std::numeric_limits<int>::max()))
             config.multipv = static_cast<int>(*value);

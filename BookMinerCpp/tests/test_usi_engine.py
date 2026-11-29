@@ -10,6 +10,18 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @unittest.skipIf(os.name == 'nt', 'The test mock uses a POSIX executable script')
 class EngineProtocolTest(unittest.TestCase):
+    def test_engine_count_overflow_is_rejected_before_starting(self):
+        missing = Path(self.tmp.name) / 'missing-engine'
+        result = subprocess.run([str(self.exe), str(missing), '--count-overflow-check'],
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_zero_multi_does_not_start_engine(self):
+        missing = Path(self.tmp.name) / 'disabled-missing-engine'
+        result = subprocess.run([str(self.exe), str(missing), '--disabled-check'],
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
