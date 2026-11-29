@@ -614,6 +614,8 @@ def usi_to_move16(usi: str) -> int:
             raise ValueError(f"invalid drop move: {usi}")
         return to_square + (piece_type << 7) + MOVE_DROP
     from_square = square_from_usi(usi[0:2])
+    if from_square == to_square:
+        raise ValueError(f"invalid usi move: {usi}")
     move = to_square + (from_square << 7)
     if len(usi) == 5 and usi[4] == "+":
         move += MOVE_PROMOTE

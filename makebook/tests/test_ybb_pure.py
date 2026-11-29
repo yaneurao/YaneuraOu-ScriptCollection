@@ -434,6 +434,25 @@ class PureYbbTests(unittest.TestCase):
                 self.assertEqual(pure.move16_to_usi(encoded), usi)
             board.push(rng.choice(moves))
 
+    def test_same_square_moves_are_rejected_without_replacing_ybb(self):
+        for move in ('7g7g', '1a1a', '2a2a+'):
+            with self.subTest(move=move), tempfile.TemporaryDirectory() as directory:
+                with self.assertRaisesRegex(ValueError, 'invalid usi move'):
+                    pure.usi_to_move16(move)
+                root = Path(directory)
+                source = root / 'input.db'
+                source.write_text(f'#YANEURAOU-DB2016 1.00\nsfen {cshogi.Board().sfen()}\n'
+                                  f'{move} none 10 1 1\n')
+                for module in (pure, native_to_ybb):
+                    with self.subTest(converter=module.__name__):
+                        output = root / f'{module.__name__}.ybb'
+                        output.write_bytes(b'previous')
+                        work = root / f'{module.__name__}-work'
+                        work.mkdir()
+                        with self.assertRaises(ValueError):
+                            module.convert_db_to_ybb(source, output, work, 10, 1024, 2, True)
+                        self.assertEqual(output.read_bytes(), b'previous')
+
     def test_drop_with_trailing_characters_is_invalid(self):
         for move in ('P*5e+', 'P*5efoo'):
             with self.subTest(move=move), self.assertRaises(ValueError):
