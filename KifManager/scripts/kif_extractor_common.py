@@ -1396,7 +1396,9 @@ def extract_csa_eval_records_from_lines(lines: Iterable[str]) -> list[EvalRecord
     return records
 
 
-def extract_kif_eval_records_with_ply(text: str) -> list[tuple[int, EvalRecord]]:
+def extract_kif_eval_records_with_ply(
+    text: str, *, initial_side: int = cshogi.BLACK, first_move_number: int | None = None,
+) -> list[tuple[int, EvalRecord]]:
     records: list[tuple[int, EvalRecord]] = []
     current_ply: int | None = None
 
@@ -1405,14 +1407,16 @@ def extract_kif_eval_records_with_ply(text: str) -> list[tuple[int, EvalRecord]]
         move_match = KIF_MOVE_LINE_RE.match(line)
         if move_match:
             current_ply = int(move_match.group(1))
+            if first_move_number is None:
+                first_move_number = current_ply
             value = parse_eval_from_comment(line)
             if value is not None:
-                side = cshogi.BLACK if current_ply % 2 == 1 else cshogi.WHITE
+                side = initial_side ^ ((current_ply - first_move_number) & 1)
                 records.append((current_ply, EvalRecord(side, value)))
             continue
         value = parse_eval_from_comment(line)
         if value is not None and current_ply is not None:
-            side = cshogi.BLACK if current_ply % 2 == 1 else cshogi.WHITE
+            side = initial_side ^ ((current_ply - first_move_number) & 1)
             records.append((current_ply, EvalRecord(side, value)))
     return records
 
@@ -1500,7 +1504,13 @@ def parse_kif(
     if not raw_moves:
         raise ParseError("no moves found")
 
-    main_evals = extract_kif_eval_records_with_ply(mainline_text) if include_eval_records else []
+    first_move = next(KIF_MOVE_LINE_RE.match(line) for line in mainline_text.splitlines()
+                      if KIF_MOVE_LINE_RE.match(line))
+    first_move_number = int(first_move.group(1))
+    initial_side = cshogi.Board(initial_sfen).turn
+    main_evals = (extract_kif_eval_records_with_ply(
+        mainline_text, initial_side=initial_side, first_move_number=first_move_number)
+        if include_eval_records else [])
     lines: list[tuple[list[int], list[tuple[int, EvalRecord]]]] = [(list(raw_moves), main_evals)]
     # 変化の手数が増えれば直前の変化の子、同じか減れば親へ戻る。
     branch_stack = [(0, list(raw_moves), main_evals)]
@@ -1524,7 +1534,8 @@ def parse_kif(
         if not continuation:
             raise ParseError(f"KIF variation has no moves at {start_ply}")
         branch_evals = ([item for item in parent_evals if item[0] < start_ply]
-                        + extract_kif_eval_records_with_ply(variation)) if include_eval_records else []
+                        + extract_kif_eval_records_with_ply(
+                            variation, initial_side=initial_side, first_move_number=first_move_number)) if include_eval_records else []
         branch_moves = prefix + continuation
         lines.append((branch_moves, branch_evals))
         branch_stack.append((start_ply, branch_moves, branch_evals))

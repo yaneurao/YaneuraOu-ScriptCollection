@@ -67,6 +67,21 @@ class KifVariationsTest(unittest.TestCase):
             '10 ７六歩(77)\n11 ３四歩(33)\n', extractor.cshogi.STARTING_SFEN)
         self.assertEqual(extractor.moves_to_usi(moves), ['7g7f', '3c3d'])
 
+    def test_evaluation_sides_follow_board_turn_when_numbering_starts_later(self):
+        with tempfile.TemporaryDirectory() as d:
+            source = Path(d) / 'game.kif'
+            source.write_text('手合割：平手\n10 ７六歩(77)\n** 100\n'
+                              '11 ３四歩(33)\n** -100\n', encoding='utf-8')
+            game = extractor.parse_kif(source, include_eval_records=True, require_names=False)[0]
+            self.assertEqual([(record.side, record.value) for record in game.eval_records],
+                             [(extractor.cshogi.BLACK, 100), (extractor.cshogi.WHITE, -100)])
+
+    def test_evaluation_sides_follow_white_to_move_initial_position(self):
+        records = extractor.extract_kif_eval_records_with_ply(
+            '1 ３四歩(33)\n** 100\n2 ７六歩(77)\n** -100\n', initial_side=extractor.cshogi.WHITE)
+        self.assertEqual([(record.side, record.value) for _, record in records],
+                         [(extractor.cshogi.WHITE, 100), (extractor.cshogi.BLACK, -100)])
+
 
 if __name__ == '__main__':
     unittest.main()
