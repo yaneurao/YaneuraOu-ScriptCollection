@@ -16,6 +16,23 @@ spec.loader.exec_module(miner)
 
 
 class PetaNextFallbackTest(unittest.TestCase):
+    def test_opponent_does_not_play_missing_moves(self):
+        sfen = miner.SFEN_START
+        flipped = miner.flipped_sfen(sfen)
+        absent = miner.BookLib.BookMove('none', 'none', 100, 0, 1)
+        valid = miner.BookLib.BookMove(miner.flipped_move('7g7f'), 'none', 0, 1, 1)
+
+        class Probe:
+            def probe(self, key):
+                return [absent, valid] if key == flipped else None
+
+        self.assertEqual(miner.candidate_best_moves_for_probe(Probe(), sfen, 0), [('7g7f', 0)])
+        self.assertEqual(miner.candidate_best_moves_from_moveinfos(
+            [miner.MoveInfo('none', 100, 0), miner.MoveInfo('7g7f', 0, 1)], False, 0),
+            [('7g7f', 0)])
+        self.assertEqual(miner.candidate_best_moves_from_moveinfos(
+            [miner.MoveInfo('none', 100, 0)], True, 0), [])
+
     def test_refutation_waits_for_normal_book_update(self):
         source = miner.Book()
         source.body[miner.SFEN_START] = miner.PositionInfo([

@@ -4188,6 +4188,8 @@ def collect_opponent_book_paths()->list[str]:
 
 
 def candidate_best_moves_from_moveinfos(moveinfos:list[MoveInfo], flipped_bookhit:bool, eval_diff:int)->list[tuple[MoveStr, int]]:
+    # "none" denotes the absence of a move, not a candidate to play.
+    moveinfos = [moveinfo for moveinfo in moveinfos if moveinfo.move not in ('none', 'None', '0000')]
     if not moveinfos:
         return []
 
@@ -4235,6 +4237,7 @@ def candidate_best_moves_for_probe(probe:BookLib.BookProbe, sfen:Sfen, eval_diff
 
     # YBB probes may contain repeated moves; the last value is authoritative.
     book_moves = list({move.move: move for move in book_moves}.values())
+    book_moves = [move for move in book_moves if move.move not in ('none', 'None', '0000')]
 
     best_eval : int | None = None
     for book_move in book_moves:
