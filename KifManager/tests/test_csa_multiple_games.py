@@ -9,6 +9,25 @@ import kif_extractor_common as extractor
 
 
 class MultipleCsaGamesTest(unittest.TestCase):
+    def test_post_move_eval_belongs_to_move_and_includes_last_move(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'game.csa'
+            source.write_text("V2.2\nN+Alice\nN-Bob\nPI\n+\n"
+                              "+7776FU\nT1\n'** 500 -3334FU\n"
+                              "-3334FU\nT1\n'** 0 +2726FU\n"
+                              "+2726FU\nT1\n'** -500 -8384FU\n%TORYO\n")
+            game = extractor.parse_csa(source, include_eval_records=True)[0]
+            self.assertEqual([(record.side, record.value) for record in game.eval_records],
+                             [(extractor.cshogi.BLACK, 500), (extractor.cshogi.WHITE, 0),
+                              (extractor.cshogi.BLACK, -500)])
+            self.assertTrue(extractor.reversal_passes(game, 300))
+
+    def test_latest_eval_of_a_move_wins_and_result_comment_is_ignored(self):
+        records = extractor.extract_csa_eval_records_from_lines([
+            "'** 10", '+7776FU', "'** 20", "'** 30", '%TORYO', "'** -999"])
+        self.assertEqual([(record.side, record.value) for record in records],
+                         [(extractor.cshogi.BLACK, 30)])
+
     def test_floodgate_rating_collection_includes_later_games(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

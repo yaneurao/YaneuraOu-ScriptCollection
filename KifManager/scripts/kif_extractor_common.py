@@ -1374,24 +1374,36 @@ def extract_csa_eval_records(path: Path) -> list[EvalRecord]:
 def extract_csa_eval_records_from_lines(lines: Iterable[str]) -> list[EvalRecord]:
     records: list[EvalRecord] = []
     pending_eval: int | None = None
+    last_side: int | None = None
+    last_record: int | None = None
 
     for raw_line in lines:
         line = raw_line.strip()
         if not line:
             continue
+        if line.startswith('%') or line == '/':
+            break
 
         side = side_from_csa_move_line(line)
         value = parse_eval_from_comment(line)
         if side is not None:
-            if value is not None:
-                records.append(EvalRecord(side, value))
-            elif pending_eval is not None:
-                records.append(EvalRecord(side, pending_eval))
+            last_side = side
+            last_record = None
+            score = value if value is not None else pending_eval
+            if score is not None:
+                records.append(EvalRecord(side, score))
+                last_record = len(records) - 1
             pending_eval = None
             continue
 
         if value is not None:
-            pending_eval = value
+            if last_side is None:
+                pending_eval = value
+            elif last_record is None:
+                records.append(EvalRecord(last_side, value))
+                last_record = len(records) - 1
+            else:
+                records[last_record] = EvalRecord(last_side, value)
 
     return records
 
