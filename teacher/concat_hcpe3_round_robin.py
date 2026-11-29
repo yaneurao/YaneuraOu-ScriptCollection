@@ -777,6 +777,7 @@ class PositionSplitWriter:
         digits: int,
         manifest,
         output_format: str = 'hcpe3',
+        final_output_dir: Path | None = None,
     ):
         self.output_dir = output_dir
         self.prefix = prefix
@@ -785,6 +786,7 @@ class PositionSplitWriter:
         self.digits = digits
         self.manifest = manifest
         self.output_format = output_format
+        self.final_output_dir = final_output_dir or output_dir
         self.output = None
         self.stats = None
         self.output_index = 0
@@ -809,7 +811,7 @@ class PositionSplitWriter:
                 '.' + self.output_format
             )
             self.output = output_file.open("wb")
-            self.stats = PositionOutputStats(output_file=output_file)
+            self.stats = PositionOutputStats(output_file=self.final_output_dir / output_file.name)
 
         self.output.write(record)
         self.stats.add(len(record))
@@ -893,18 +895,19 @@ def run_shuffle_positions(args, sources: list[SourceSpec], progress: ProgressRep
             "manifest already exists; use --force to overwrite: " + str(manifest_path)
         )
 
-    for output_file in args.output.glob(f"{args.prefix}-*.{args.output_format}"):
+    existing_outputs = list(args.output.glob(f"{args.prefix}-*.{args.output_format}"))
+    for output_file in existing_outputs:
         if output_file == manifest_path:
             continue
         if not args.force:
             raise FileExistsError(
                 "output already exists; use --force to overwrite: " + str(output_file)
             )
-        output_file.unlink()
 
     tmp_root = args.tmp_dir if args.tmp_dir is not None else args.output
     tmp_root.mkdir(parents=True, exist_ok=True)
     work_dir = Path(tempfile.mkdtemp(prefix=".concat_hcpe3_shuffle-", dir=tmp_root))
+    staging_dir = None
     bucket_files = {}
     total_games = sum(source.games for source in sources)
     written_positions = 0
@@ -932,11 +935,6 @@ def run_shuffle_positions(args, sources: list[SourceSpec], progress: ProgressRep
             out.close()
         bucket_files = {}
 
-        manifest = None
-        if not args.no_manifest:
-            manifest = manifest_path.open("w", encoding="utf-8", newline="")
-            write_position_manifest_header(manifest)
-
         split_targets = None
         if args.split is not None:
             if args.split > written_positions:
@@ -950,15 +948,22 @@ def run_shuffle_positions(args, sources: list[SourceSpec], progress: ProgressRep
                 for output_pos in range(args.split)
             ]
 
+        staging_dir = Path(tempfile.mkdtemp(prefix=".concat_hcpe3_output-", dir=args.output))
+        manifest = None
+        if not args.no_manifest:
+            manifest = (staging_dir / manifest_path.name).open("w", encoding="utf-8", newline="")
+            write_position_manifest_header(manifest)
+
         rng = np.random.default_rng(args.seed)
         writer = PositionSplitWriter(
-            args.output,
+            staging_dir,
             args.prefix,
             None if split_targets is not None else args.positions,
             split_targets,
             args.digits,
             manifest,
             args.output_format,
+            args.output,
         )
         shuffled_positions = 0
         try:
@@ -986,9 +991,20 @@ def run_shuffle_positions(args, sources: list[SourceSpec], progress: ProgressRep
 
         if writer.outputs == 0:
             raise ValueError("no output files were written from the specified sources")
+        staged_outputs = sorted(staging_dir.glob(f"{args.prefix}-*.{args.output_format}"))
+        output_names = {path.name for path in staged_outputs}
+        for path in staged_outputs:
+            path.replace(args.output / path.name)
+        if not args.no_manifest:
+            (staging_dir / manifest_path.name).replace(manifest_path)
+        for old_output in existing_outputs:
+            if old_output.name not in output_names:
+                old_output.unlink()
         print("outputs", writer.outputs)
         print("positions", shuffled_positions)
     finally:
+        if staging_dir is not None:
+            shutil.rmtree(staging_dir, ignore_errors=True)
         for out in bucket_files.values():
             out.close()
         if not args.keep_temp:

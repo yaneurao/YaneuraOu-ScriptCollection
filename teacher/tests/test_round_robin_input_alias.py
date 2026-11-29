@@ -4,12 +4,15 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import cshogi
 import numpy as np
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'concat_hcpe3_round_robin.py'
 sys.path.insert(0, str(SCRIPT.parents[1] / 'CommonLib'))
 from TeacherFormatLib import HCPE3_HEADER, MOVE_INFO
+sys.path.insert(0, str(SCRIPT.parent))
+import concat_hcpe3_round_robin as merger
 
 
 def game_bytes():
@@ -23,6 +26,71 @@ def game_bytes():
 
 
 class RoundRobinInputAliasTests(unittest.TestCase):
+    def test_shuffle_write_failure_preserves_previous_outputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'source', root / 'output'
+            source.mkdir()
+            output.mkdir()
+            (source / 'input.hcpe3').write_bytes(game_bytes())
+            old = output / 'mixed-00001.hcpe3'
+            old.write_bytes(b'previous output')
+            manifest = output / 'mixed-manifest.tsv'
+            manifest.write_text('previous manifest', encoding='utf-8')
+            argv = [str(SCRIPT), '--source', str(source), '--output', str(output),
+                    '--shuffle-positions', '--bucket-count', '2', '--force', '--no-progress']
+            with patch.object(sys, 'argv', argv), \
+                 patch.object(merger.PositionSplitWriter, 'write', side_effect=OSError('disk full')):
+                with self.assertRaisesRegex(OSError, 'disk full'):
+                    merger.main()
+            self.assertEqual(old.read_bytes(), b'previous output')
+            self.assertEqual(manifest.read_text(encoding='utf-8'), 'previous manifest')
+            self.assertEqual(set(output.iterdir()), {old, manifest})
+
+    def test_shuffle_invalid_split_preserves_outputs_and_manifest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'source', root / 'output'
+            source.mkdir()
+            output.mkdir()
+            (source / 'input.hcpe3').write_bytes(game_bytes())
+            old = output / 'mixed-00001.hcpe3'
+            old.write_bytes(b'previous output')
+            manifest = output / 'mixed-manifest.tsv'
+            manifest.write_text('previous manifest', encoding='utf-8')
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), '--source', str(source), '--output', str(output),
+                 '--shuffle-positions', '--bucket-count', '2', '--split', '2', '--force',
+                 '--no-progress'], capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('--split cannot be greater', result.stderr)
+            self.assertEqual(old.read_bytes(), b'previous output')
+            self.assertEqual(manifest.read_text(encoding='utf-8'), 'previous manifest')
+            self.assertEqual(set(output.iterdir()), {old, manifest})
+
+    def test_shuffle_success_replaces_old_outputs_and_records_final_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'source', root / 'output'
+            source.mkdir()
+            output.mkdir()
+            original = game_bytes()
+            (source / 'input.hcpe3').write_bytes(original)
+            (output / 'mixed-00001.hcpe3').write_bytes(b'previous output')
+            obsolete = output / 'mixed-00002.hcpe3'
+            obsolete.write_bytes(b'obsolete')
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), '--source', str(source), '--output', str(output),
+                 '--shuffle-positions', '--bucket-count', '2', '--force', '--no-progress'],
+                capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            final = output / 'mixed-00001.hcpe3'
+            self.assertEqual(final.read_bytes(), original)
+            self.assertFalse(obsolete.exists())
+            manifest = (output / 'mixed-manifest.tsv').read_text(encoding='utf-8')
+            self.assertIn(str(final), manifest)
+            self.assertNotIn('.concat_hcpe3_output-', manifest)
+
     def test_invalid_split_does_not_truncate_existing_manifest(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
