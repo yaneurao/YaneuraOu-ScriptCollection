@@ -10,6 +10,23 @@ import kif_extractor_common as extractor
 
 
 class MultipleCsaGamesTest(unittest.TestCase):
+    def test_hikiwake_is_included_by_drawing_player_filter(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            game = ("V2.2\nN+Alice\nN-Bob\n'black_rate: 4000\n'white_rate: 1000\n"
+                    'PI\n+\n+7776FU\n')
+            (root / 'draw.csa').write_text(game + '%HIKIWAKE\n')
+            (root / 'interrupted.csa').write_text(game.replace('+7776FU', '+2726FU') + '%CHUDAN\n')
+            parsed = extractor.parse_csa(root / 'draw.csa')[0]
+            self.assertTrue(parsed.draw)
+            self.assertIsNone(parsed.winner)
+            self.assertFalse(extractor.parse_csa(root / 'interrupted.csa')[0].draw)
+            output = root / 'output.txt'
+            stats = extractor.run_extractor(root, output, source_kind='floodgate',
+                                            drawing_player_min_rating=3800)
+            self.assertEqual(stats.selected, 1)
+            self.assertEqual(output.read_text().splitlines(), ['startpos moves 7g7f'])
+
     def test_unsupported_initial_position_does_not_hide_other_games(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -1765,7 +1765,7 @@ def csa_winner_side(value: object) -> int | None:
 
 
 def csa_is_draw(endgame: object, win: object) -> bool:
-    return win == cshogi.DRAW and endgame in {"%SENNICHITE", "%JISHOGI"}
+    return win == cshogi.DRAW and endgame in {"%SENNICHITE", "%JISHOGI", "%HIKIWAKE"}
 
 
 def parse_games(
