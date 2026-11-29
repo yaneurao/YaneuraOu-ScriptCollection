@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,6 +20,7 @@ if str(COMMON_LIB_DIR) not in sys.path:
     sys.path.insert(0, str(COMMON_LIB_DIR))
 from YaneuraOuBookLib import (
     BookMove,
+    cleanup_work_dir,
     is_ybb_path,
     read_yaneuraou_book_blocks,
     trim_number,
@@ -230,7 +230,7 @@ def merge_largebook(
             print(f"temp      = {work_dir}")
     finally:
         if not keep_temp:
-            shutil.rmtree(work_dir, ignore_errors=True)
+            cleanup_work_dir(work_dir, tmp_root, True)
 
 
 def main() -> None:

@@ -19,6 +19,26 @@ import YaneuraOuBookLib as booklib
 
 
 class LargeBookSortTests(unittest.TestCase):
+    def test_cleanup_failure_reports_retained_work_without_losing_output(self):
+        for action in ('sort', 'merge'):
+            with self.subTest(action=action), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source, output = root / 'input.db', root / 'output.db'
+                source.write_text(f'#YANEURAOU-DB2016 1.00\nsfen {cshogi.Board().sfen()}\n'
+                                  '7g7f none 0 10 1\n')
+                options = dict(tmp_dir=str(root), chunk_positions=10, chunk_bytes=1024,
+                               max_open_runs=2, ignore_book_ply=False, keep_temp=False)
+                log = io.StringIO()
+                with patch('shutil.rmtree', side_effect=PermissionError('file locked')), \
+                     contextlib.redirect_stdout(log):
+                    if action == 'sort':
+                        sort_largebook.sort_largebook(str(source), str(output), **options)
+                    else:
+                        merge_largebook.merge_largebook(str(source), str(source), str(output), mode='', **options)
+                self.assertIn('warning: failed to remove temporary directory', log.getvalue())
+                self.assertIn('file locked', log.getvalue())
+                self.assertIn('7g7f', output.read_text())
+
     def test_invalid_limits_are_rejected_before_creating_work(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
