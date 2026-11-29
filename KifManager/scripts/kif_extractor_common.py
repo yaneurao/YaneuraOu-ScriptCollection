@@ -1104,13 +1104,9 @@ def read_csa_header(
 def iter_csa_headers(path: Path, *, require_date: bool = True) -> Iterable[CsaHeader]:
     """Read each game's header while skipping its move lines without decoding them."""
     with path.open("rb") as file:
-        while True:
-            yield scan_csa_header_lines(decode_lines(file), require_date=require_date)
-            for line in file:
-                if line.strip() == b"/":
-                    break
-            else:
-                return
+        for is_separator, section in itertools.groupby(file, key=lambda line: line.strip() == b"/"):
+            if not is_separator:
+                yield scan_csa_header_lines(decode_lines(section), require_date=require_date)
 
 
 def decode_lines(lines: Iterable[bytes]) -> Iterable[str]:
@@ -1153,6 +1149,8 @@ def scan_csa_header_lines(
         line = raw_line.strip()
         if not line:
             continue
+        if line == "/":
+            break
         if match := CSA_BLACK_NAME_RE.match(line):
             header.black = match.group(1).strip()
             if csa_header_has_required_fields(

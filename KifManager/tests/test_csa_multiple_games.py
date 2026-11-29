@@ -9,6 +9,21 @@ import kif_extractor_common as extractor
 
 
 class MultipleCsaGamesTest(unittest.TestCase):
+    def test_header_scan_keeps_game_boundaries_when_a_game_has_no_moves(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'games.csa'
+            source.write_text("V2.2\nN+EmptyA\nN-EmptyB\nPI\n+\n/\n"
+                              + self.make_game('Alice', 'Bob', 4000, 10, '+7776FU') + '/\n'
+                              + self.make_game('Carol', 'Dave', 4500, 20, '+2726FU'))
+            headers = list(extractor.iter_csa_headers(source, require_date=False))
+            self.assertEqual([(h.black, h.white, h.black_rating) for h in headers], [
+                ('EmptyA', 'EmptyB', None), ('Alice', 'Bob', 4000), ('Carol', 'Dave', 4500)])
+            first = extractor.read_csa_header(source, require_date=False)
+            self.assertEqual((first.black, first.white, first.black_rating), ('EmptyA', 'EmptyB', None))
+            ratings = extractor.collect_high_rating_players_from_headers(
+                [source], thresholds=[3800], year_filter=None, date_filter=None, verbose=False)
+            self.assertEqual(ratings[3800], {'alice', 'bob', 'carol', 'dave'})
+
     def test_header_scan_stops_at_move_with_inline_time(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / 'games.csa'
