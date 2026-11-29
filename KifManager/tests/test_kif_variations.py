@@ -50,6 +50,23 @@ class KifVariationsTest(unittest.TestCase):
             with self.assertRaisesRegex(extractor.ParseError, 'missing parent'):
                 extractor.parse_kif(source, require_names=False)
 
+    def test_missing_move_number_is_not_silently_renumbered(self):
+        for content in (
+            '手合割：平手\n1 ７六歩(77)\n3 ３四歩(33)\n',
+            '手合割：平手\n1 ７六歩(77)\n2 ３四歩(33)\n'
+            '変化：2手\n2 ８四歩(83)\n4 ２六歩(27)\n',
+        ):
+            with self.subTest(content=content), tempfile.TemporaryDirectory() as d:
+                source = Path(d) / 'game.kif'
+                source.write_text(content, encoding='utf-8')
+                with self.assertRaisesRegex(extractor.ParseError, 'move number'):
+                    extractor.parse_kif(source, require_names=False)
+
+    def test_move_numbers_can_begin_later_if_consecutive(self):
+        moves = extractor.parse_kif_moves_with_board(
+            '10 ７六歩(77)\n11 ３四歩(33)\n', extractor.cshogi.STARTING_SFEN)
+        self.assertEqual(extractor.moves_to_usi(moves), ['7g7f', '3c3d'])
+
 
 if __name__ == '__main__':
     unittest.main()

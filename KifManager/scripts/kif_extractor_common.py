@@ -1509,9 +1509,15 @@ def parse_kif_moves_with_board(text: str, sfen: str, *, prefix: Sequence[int] = 
     for move in prefix:
         board.push(move)
     moves: list[int] = []
+    previous_move_number: int | None = None
     for line in normalize_kif_move_notation(text).splitlines():
-        if not KIF_MOVE_LINE_RE.match(line):
+        match = KIF_MOVE_LINE_RE.match(line)
+        if not match:
             continue
+        move_number = int(match.group(1))
+        if previous_move_number is not None and move_number != previous_move_number + 1:
+            raise ParseError(f"non-consecutive KIF move number: expected {previous_move_number + 1}, got {move_number}")
+        previous_move_number = move_number
 
         try:
             move, result, comment = KIF.Parser.parse_move_str(line.strip(), board)
