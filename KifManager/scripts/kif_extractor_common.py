@@ -746,7 +746,8 @@ def year_filter_passes(path: Path, year_filter: YearFilter) -> bool:
     if ((year_filter.start_year is not None and year < year_filter.start_year)
             or (year_filter.end_year is not None and year > year_filter.end_year)):
         return (year_filter.source_kind == "floodgate" and path.suffix.lower() in {".csa", ".csv"}
-                and path.is_file() and csa_has_multiple_games(path))
+                and path.is_file() and (infer_game_date_from_path(path) is None
+                                        or csa_has_multiple_games(path)))
     return True
 
 
