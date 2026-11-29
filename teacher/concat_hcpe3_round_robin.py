@@ -1104,9 +1104,12 @@ def main() -> None:
 
     args.output.mkdir(parents=True, exist_ok=True)
 
+    existing_outputs = list(args.output.glob(f"{args.prefix}-*.{args.output_format}"))
+    staging = tempfile.TemporaryDirectory(prefix=".concat_hcpe3_output-", dir=args.output)
+    staging_dir = Path(staging.name)
     manifest = None
     if not args.no_manifest:
-        manifest = manifest_path.open("w", encoding="utf-8", newline="")
+        manifest = (staging_dir / manifest_path.name).open("w", encoding="utf-8", newline="")
         write_manifest_header(manifest, sources)
 
     source_used_games = [0 for _ in sources]
@@ -1138,7 +1141,7 @@ def main() -> None:
             raise FileExistsError(
                 "output already exists; use --force to overwrite: " + str(output_file)
             )
-        output = output_file.open("wb")
+        output = (staging_dir / output_file.name).open("wb")
         output_stats = OutputStats(
             output_file=output_file,
             source_stats=[SourceOutputStats() for _ in sources],
@@ -1211,13 +1214,28 @@ def main() -> None:
             )
 
         finish_output()
+        if outputs == 0:
+            raise ValueError("no output files were written from the specified sources")
+        if manifest is not None:
+            manifest.close()
+            manifest = None
+        staged_outputs = sorted(staging_dir.glob(f"{args.prefix}-*.{args.output_format}"))
+        output_names = {path.name for path in staged_outputs}
+        for path in staged_outputs:
+            path.replace(args.output / path.name)
+        if not args.no_manifest:
+            (staging_dir / manifest_path.name).replace(manifest_path)
+        if args.force:
+            for old_output in existing_outputs:
+                if old_output.name not in output_names:
+                    old_output.unlink()
     finally:
+        if output is not None:
+            output.close()
         if manifest is not None:
             manifest.close()
         open_readers.close_all()
-
-    if outputs == 0:
-        raise ValueError("no output files were written from the specified sources")
+        staging.cleanup()
 
     for i, source in enumerate(sources, start=1):
         print(

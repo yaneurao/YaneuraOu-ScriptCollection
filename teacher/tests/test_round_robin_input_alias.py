@@ -26,6 +26,57 @@ def game_bytes():
 
 
 class RoundRobinInputAliasTests(unittest.TestCase):
+    def test_merge_read_failure_preserves_existing_outputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'source', root / 'output'
+            source.mkdir()
+            output.mkdir()
+            (source / 'input.hcpe3').write_bytes(game_bytes() * 2)
+            first = output / 'mixed-00001.hcpe3'
+            second = output / 'mixed-00002.hcpe3'
+            manifest = output / 'mixed-manifest.tsv'
+            first.write_bytes(b'previous first')
+            second.write_bytes(b'previous second')
+            manifest.write_text('previous manifest', encoding='utf-8')
+            argv = [str(SCRIPT), '--source', str(source), '--output', str(output),
+                    '--split', '2', '--force', '--no-progress']
+            read_next = merger.InputFileReader.next_game
+            def fail_second(reader, game_index, cache):
+                if game_index == 2:
+                    raise OSError('read failure')
+                return read_next(reader, game_index, cache)
+            with patch.object(sys, 'argv', argv), \
+                 patch.object(merger.InputFileReader, 'next_game', fail_second):
+                with self.assertRaisesRegex(OSError, 'read failure'):
+                    merger.main()
+            self.assertEqual(first.read_bytes(), b'previous first')
+            self.assertEqual(second.read_bytes(), b'previous second')
+            self.assertEqual(manifest.read_text(encoding='utf-8'), 'previous manifest')
+            self.assertEqual(set(output.iterdir()), {first, second, manifest})
+
+    def test_merge_force_removes_obsolete_parts_after_success(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'source', root / 'output'
+            source.mkdir()
+            output.mkdir()
+            original = game_bytes()
+            (source / 'input.hcpe3').write_bytes(original)
+            old = output / 'mixed-00001.hcpe3'
+            old.write_bytes(b'old')
+            obsolete = output / 'mixed-00002.hcpe3'
+            obsolete.write_bytes(b'obsolete')
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), '--source', str(source), '--output', str(output),
+                 '--force', '--no-progress'], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(old.read_bytes(), original)
+            self.assertFalse(obsolete.exists())
+            manifest = (output / 'mixed-manifest.tsv').read_text(encoding='utf-8')
+            self.assertIn(str(old), manifest)
+            self.assertNotIn('.concat_hcpe3_output-', manifest)
+
     def test_shuffle_write_failure_preserves_previous_outputs(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
