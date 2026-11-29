@@ -99,6 +99,17 @@ int main(int argc, char** argv)
     }
     {
         bookminer::PositionInfo position;
+        position.moves = {{bookminer::move16_from_usi("none"), 100, 0},
+                          {bookminer::move16_from_usi("7g7f"), 0, 1}};
+        const auto moves = candidate_best_moves_from_position(position, false, 0);
+        if (moves.size() != 1 || moves[0].move != "7g7f")
+            throw std::runtime_error("opponent treated a missing move as a candidate");
+        position.moves = {{bookminer::move16_from_usi("none"), 100, 0}};
+        if (!candidate_best_moves_from_position(position, true, 0).empty())
+            throw std::runtime_error("opponent flipped a missing move");
+    }
+    {
+        bookminer::PositionInfo position;
         position.moves = {{bookminer::move16_from_usi("7g7f"), -100, 10},
                           {bookminer::move16_from_usi("2g2f"), -200, 10}};
         const auto moves = candidate_best_moves_from_position(position, false, std::numeric_limits<int>::max());

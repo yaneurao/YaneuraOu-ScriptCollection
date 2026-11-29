@@ -3277,8 +3277,11 @@ std::vector<CandidateBookMove> candidate_best_moves_from_position(
 
     int best_eval = std::numeric_limits<int>::min();
     bool has_best = false;
+    const auto no_move = bookminer::move16_from_usi("none");
     for (const auto& moveinfo : position.moves)
     {
+        if (moveinfo.move16 == no_move)
+            continue;
         best_eval = std::max(best_eval, static_cast<int>(moveinfo.eval));
         has_best = true;
     }
@@ -3289,6 +3292,8 @@ std::vector<CandidateBookMove> candidate_best_moves_from_position(
     const std::int64_t eval_low = static_cast<std::int64_t>(best_eval) - eval_diff;
     for (const auto& moveinfo : position.moves)
     {
+        if (moveinfo.move16 == no_move)
+            continue;
         const int eval = static_cast<int>(moveinfo.eval);
         if (eval < eval_low)
             continue;
