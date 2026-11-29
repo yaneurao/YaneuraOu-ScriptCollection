@@ -9,6 +9,23 @@ import kif_extractor_common as extractor
 
 
 class FloodgateDateBoundaryTest(unittest.TestCase):
+    def test_empty_game_does_not_shift_later_dates_and_ratings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'floodgate+20250101120000.csa'
+            def game(year, black, white, rating, move):
+                return (f'V2.2\nN+{black}\nN-{white}\n$START_TIME:{year}/01/02 10:00:00\n'
+                        f"'black_rate: {rating}\n'white_rate: {rating}\nPI\n+\n{move}\n-3334FU\n%TORYO\n")
+            empty = 'V2.2\nN+EmptyA\nN-EmptyB\nPI\n+\n'
+            source.write_text(empty + '/\n' + game(2025, 'OldA', 'OldB', 4000, '+7776FU')
+                              + '/\n' + empty + '/\n' + game(2026, 'Alice', 'Bob', 4000, '+2726FU')
+                              + '/\n' + game(2026, 'LowA', 'LowB', 1000, '+9796FU'))
+            output = root / 'output.txt'
+            stats = extractor.run_extractor(root, output, source_kind='floodgate',
+                start_date='2026-01-02', end_date='2026-01-02', min_rating=3800, require_rating=True)
+            self.assertEqual(stats.selected, 1)
+            self.assertEqual(output.read_text().splitlines(), ['startpos moves 2g2f 3c3d'])
+
     def test_rating_collection_uses_same_single_game_date_as_extraction(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
