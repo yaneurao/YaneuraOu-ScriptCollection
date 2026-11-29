@@ -16,6 +16,34 @@ int main(int argc, char** argv)
     if (argc != 2) return 2;
     const std::filesystem::path dir(argv[1]);
     std::filesystem::create_directories(dir);
+    for (const char* name : {"snapshot.db", "snapshot.ybb"})
+    {
+        bookminer::BookStore book;
+        const auto first = bookminer::move16_from_usi("7g7f");
+        const auto second = bookminer::move16_from_usi("2g2f");
+        book.merge_position(bookminer::StartSfenPly1, 1, {{first, 20, 0}});
+        const auto revision = book.revision();
+        struct Context { bookminer::BookStore* book; std::uint16_t move; bool updated = false; };
+        Context context{&book, second};
+        auto progress = [](bookminer::BookProgressKind kind, std::size_t, std::optional<std::size_t>,
+                           const std::filesystem::path&, void* user) {
+            auto& state = *static_cast<Context*>(user);
+            if (kind == bookminer::BookProgressKind::Start && !state.updated)
+            {
+                state.updated = true;
+                state.book->merge_position(bookminer::StartSfenPly1, 1, {{state.move, 10, 0}});
+            }
+        };
+        book.save_yaneuraou_book(dir / name, std::nullopt, progress, &context);
+        bookminer::BookStore restored;
+        restored.load_yaneuraou_book(dir / name, false, nullptr, nullptr);
+        const auto saved = restored.find_position_copy(bookminer::StartSfenPly1);
+        const auto current = book.find_position_copy(bookminer::StartSfenPly1);
+        if (!context.updated || book.revision() == revision || !saved || !current
+            || saved->moves.size() != 1 || saved->moves.front().move16 != first
+            || current->moves.size() != 2)
+            throw std::runtime_error("book update during save changed the saved snapshot");
+    }
     {
         const auto original = std::filesystem::current_path();
         std::filesystem::current_path(dir);
