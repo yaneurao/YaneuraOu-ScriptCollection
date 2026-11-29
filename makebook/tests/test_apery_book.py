@@ -1,6 +1,7 @@
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import cshogi
@@ -35,6 +36,22 @@ class AperyBookTests(unittest.TestCase):
             self.assertEqual(len(entries), 1)
             self.assertEqual(int(entries[0]['fromToPro']), usi_to_apery_move16('7g7f'))
             self.assertEqual(int(entries[0]['score']), 12)
+
+    def test_write_failure_preserves_existing_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'book.db'
+            output = Path(directory) / 'book.bin'
+            source.write_text(f'#YANEURAOU-DB2016 1.00\nsfen {cshogi.Board().sfen()}\n'
+                              '7g7f none 12 1 1\n')
+            output.write_bytes(b'old data')
+            def fail_during_write(*args):
+                self.assertTrue(list(Path(directory).glob('.book.bin.*.tmp')))
+                raise OSError('disk full')
+            with patch('convert_to_apery.struct.pack', side_effect=fail_during_write):
+                with self.assertRaises(OSError):
+                    convert_to_apery(str(source), str(output))
+            self.assertEqual(output.read_bytes(), b'old data')
+            self.assertEqual({p.name for p in Path(directory).iterdir()}, {'book.db', 'book.bin'})
 
     def test_truncated_record_is_not_silently_ignored(self):
         with tempfile.TemporaryDirectory() as directory:

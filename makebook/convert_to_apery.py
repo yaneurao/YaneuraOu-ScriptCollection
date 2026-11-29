@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import argparse
+import os
 import struct
 import sys
+import tempfile
 from pathlib import Path
 
 import cshogi  # type: ignore
@@ -83,19 +85,26 @@ def convert_to_apery(src: str, dst: str) -> None:
 
     keyed_entries.sort(key=lambda item: item[0])
 
-    with open(dst, "wb") as f:
-        for key, moves in keyed_entries:
-            for move in BookLib.sorted_book_moves(moves):
-                count = min(move.move_count, UINT16_MAX)
-                f.write(
-                    struct.pack(
-                        "<QHHi",
-                        key,
-                        usi_to_apery_move16(move.move) & UINT16_MAX,
-                        count,
-                        move.value,
+    destination = Path(dst)
+    fd, name = tempfile.mkstemp(prefix=f".{destination.name}.", suffix=".tmp", dir=destination.parent)
+    temporary = Path(name)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            for key, moves in keyed_entries:
+                for move in BookLib.sorted_book_moves(moves):
+                    count = min(move.move_count, UINT16_MAX)
+                    f.write(
+                        struct.pack(
+                            "<QHHi",
+                            key,
+                            usi_to_apery_move16(move.move) & UINT16_MAX,
+                            count,
+                            move.value,
+                        )
                     )
-                )
+        os.replace(temporary, destination)
+    finally:
+        temporary.unlink(missing_ok=True)
 
     print(f"positions = {len(keyed_entries)}")
     print(f"entries   = {sum(len(moves) for _, moves in keyed_entries)}")
