@@ -108,7 +108,8 @@ class LargeBookSortTests(unittest.TestCase):
             source = root / 'input.db'
             sfen = cshogi.Board().sfen()
             for bad_move in ('7g7f none abc 1 1', '7g7f none 12x 1 1',
-                             '7g7f none 10 invalid 1', '7g7f none'):
+                             '7g7f none 10 invalid 1', '7g7f none',
+                             '7g7f none 10 1 abc', '7g7f none 10 1 12x'):
                 with self.subTest(move=bad_move):
                     source.write_text(f'#YANEURAOU-DB2016 1.00\nsfen {sfen}\n{bad_move}\n')
                     with self.assertRaisesRegex(ValueError, 'invalid move line'):

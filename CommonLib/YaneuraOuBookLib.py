@@ -171,7 +171,10 @@ def parse_book_move(line: str) -> BookMove:
     ponder = normalize_move(tokens[1] if len(tokens) > 1 else "")
     value = c_atoll(tokens[2], 0) if len(tokens) > 2 else 0
     depth = c_atoll(tokens[3], 0) if len(tokens) > 3 else 0
-    move_count = c_atoll(tokens[4], 1) if len(tokens) > 4 else 1
+    try:
+        move_count = int(tokens[4]) if len(tokens) > 4 else 1
+    except ValueError as exc:
+        raise ValueError(f"invalid move line: {line}") from exc
     return BookMove(move, ponder, value, depth, as_u64_from_s64(move_count))
 
 
