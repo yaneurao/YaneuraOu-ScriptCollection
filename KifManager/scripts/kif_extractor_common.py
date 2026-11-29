@@ -1641,7 +1641,7 @@ def parse_kif(
         last_move_number=first_move_number + len(raw_moves) - 1)
         if include_eval_records else [])
     lines: list[tuple[list[int], list[tuple[int, EvalRecord]]]] = [(list(raw_moves), main_evals)]
-    # 変化の手数が増えれば直前の変化の子、同じか減れば親へ戻る。
+    # 手数が増えても直前の変化が短ければ、開始手数に届く親まで戻る。
     branch_stack = [(0, list(raw_moves), main_evals)]
     for index, header in enumerate(headers):
         start_ply = int(header.group(1))
@@ -1653,10 +1653,11 @@ def parse_kif(
                            if KIF_MOVE_LINE_RE.match(line)), None)
         if first_move is None or int(first_move.group(1)) != start_ply:
             raise ParseError(f"KIF variation has no move at {start_ply}")
-        while len(branch_stack) > 1 and branch_stack[-1][0] >= start_ply:
+        prefix_count = start_ply - first_move_number
+        while len(branch_stack) > 1 and (
+                branch_stack[-1][0] >= start_ply or len(branch_stack[-1][1]) < prefix_count):
             branch_stack.pop()
         _, parent_moves, parent_evals = branch_stack[-1]
-        prefix_count = start_ply - first_move_number
         if prefix_count < 0 or len(parent_moves) < prefix_count:
             raise ParseError(f"missing parent for KIF variation at {start_ply}")
         prefix = parent_moves[:prefix_count]
