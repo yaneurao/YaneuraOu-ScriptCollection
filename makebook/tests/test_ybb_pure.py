@@ -19,6 +19,34 @@ from YaneuraOuBookLib import read_yaneuraou_book
 
 
 class PureYbbTests(unittest.TestCase):
+    def test_ybb_conversion_rejects_input_output_aliases(self):
+        converters = (
+            ('to_ybb', pure.convert_db_to_ybb),
+            ('to_ybb', native_to_ybb.convert_db_to_ybb),
+            ('to_db', pure.convert_ybb_to_db),
+            ('to_db', native_to_db.convert_ybb_to_db),
+        )
+        for direction, converter in converters:
+            for kind in ('same', 'hardlink', 'symlink'):
+                with self.subTest(direction=direction, converter=converter, kind=kind), tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    source = root / 'source.ybb'
+                    source.write_bytes(b'original input')
+                    output = source if kind == 'same' else root / 'alias.ybb'
+                    if kind == 'hardlink':
+                        os.link(source, output)
+                    elif kind == 'symlink':
+                        try:
+                            output.symlink_to(source)
+                        except OSError as exc:
+                            self.skipTest(f'symlinks unavailable: {exc}')
+                    with self.assertRaisesRegex(ValueError, 'source and destination must be different'):
+                        if direction == 'to_ybb':
+                            converter(source, output.with_suffix(''), root, 1, 1024, 2, True)
+                        else:
+                            converter(source.with_suffix(''), output, root, 1, 1024, 2)
+                    self.assertEqual(source.read_bytes(), b'original input')
+
     def test_conversion_limits_rejected_before_reading_input(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -182,3 +210,4 @@ class PureYbbTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+import os

@@ -17,6 +17,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
+from conversion_paths import require_distinct_files
+
 
 YANEURAOU_BOOK_HEADER_V1 = "#YANEURAOU-DB2016 1.00"
 
@@ -1015,6 +1017,7 @@ def convert_db_to_ybb(
     include_depth: bool,
 ) -> None:
     validate_conversion_limits(chunk_positions, chunk_bytes, max_open_runs)
+    require_distinct_files(input_db, ybb_path_from_output(output_base))
     move_struct = YBB_MOVE_DEPTH_STRUCT if include_depth else YBB_MOVE_STRUCT
     move_record_size = move_struct.size
     flags = YBB_FLAG_MOVE_DEPTH if include_depth else 0
@@ -1168,6 +1171,7 @@ def convert_ybb_to_db(
 ) -> None:
     validate_conversion_limits(chunk_positions, chunk_bytes, max_open_runs)
     input_ybb = resolve_ybb_input(input_base)
+    require_distinct_files(input_ybb, output_db)
     record_count, flags = read_ybb_header(input_ybb)
     print(f"input positions: {record_count:,}")
     move_struct = YBB_MOVE_DEPTH_STRUCT if flags & YBB_FLAG_MOVE_DEPTH else YBB_MOVE_STRUCT

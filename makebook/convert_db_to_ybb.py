@@ -17,6 +17,8 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import BinaryIO
 
+from conversion_paths import require_distinct_files
+
 import cshogi
 
 COMMON_LIB_DIR = Path(__file__).resolve().parents[1] / "CommonLib"
@@ -333,6 +335,7 @@ def convert_db_to_ybb(
     max_open_runs: int,
     include_depth: bool,
 ) -> None:
+    require_distinct_files(input_db, ybb_path_from_output(output_base))
     if chunk_positions <= 0 or chunk_bytes <= 0:
         raise ValueError("chunk_positions and chunk_bytes must be positive")
     if max_open_runs < 2:

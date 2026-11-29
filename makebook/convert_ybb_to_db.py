@@ -17,6 +17,8 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import BinaryIO
 
+from conversion_paths import require_distinct_files
+
 COMMON_LIB_DIR = Path(__file__).resolve().parents[1] / "CommonLib"
 if str(COMMON_LIB_DIR) not in sys.path:
     sys.path.insert(0, str(COMMON_LIB_DIR))
@@ -276,6 +278,7 @@ def convert_ybb_to_db(
     if max_open_runs < 2:
         raise ValueError("max_open_runs must be at least 2")
     input_ybb = resolve_ybb_input(input_base)
+    require_distinct_files(input_ybb, output_db)
     record_count, flags = read_ybb_header(input_ybb)
     print(f"input positions: {record_count:,}")
     move_struct = MOVE_DEPTH_STRUCT if flags & FLAG_MOVE_DEPTH else MOVE_STRUCT
