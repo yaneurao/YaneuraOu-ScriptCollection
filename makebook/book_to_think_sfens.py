@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from collections import deque
 from dataclasses import dataclass
@@ -131,8 +132,21 @@ def read_roots(path: str | None) -> list[RootPosition]:
             roots.append(RootPosition(normalize_position_command(line, sfen_with_ply), sfen_with_ply))
 
     if not roots:
-        return [RootPosition("startpos", SFEN_START_PLY1)]
+        raise ValueError(f"root position file contains no positions: {path}")
     return roots
+
+
+def reject_file_aliases(inputs: list[Path], outputs: list[Path]) -> None:
+    """Check all paths before either output is opened for writing."""
+    paths = [(path, 'input') for path in inputs] + [(path, 'output') for path in outputs]
+    for i, (path, kind) in enumerate(paths):
+        for other, other_kind in paths[:i]:
+            if kind == other_kind == 'input':
+                continue
+            if path.resolve() == other.resolve() or (
+                path.exists() and other.exists() and os.path.samefile(path, other)
+            ):
+                raise ValueError(f"{kind} file aliases {other_kind} file: {path} / {other}")
 
 
 def load_book(path: str) -> dict[str, list[BookMove]]:
@@ -374,6 +388,10 @@ def main() -> None:
     output_path = Path(args.output)
     sfen_output_path = Path(args.sfen_output) if args.sfen_output else None
     flip_lookup = not args.no_flip_lookup
+    reject_file_aliases(
+        [Path(args.book)] + ([Path(args.roots)] if args.roots else []),
+        [output_path] + ([sfen_output_path] if sfen_output_path else []),
+    )
 
     print(f"book       : {args.book}")
     print(f"output     : {output_path}")
