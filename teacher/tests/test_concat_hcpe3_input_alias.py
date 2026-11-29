@@ -4,11 +4,39 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'concat_hcpe3.py'
+sys.path.insert(0, str(SCRIPT.parent))
+import concat_hcpe3 as concat
 
 
 class ConcatInputAliasTests(unittest.TestCase):
+    def test_copy_failure_preserves_output_and_manifest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source_dir, output_dir = root / 'source', root / 'output'
+            source_dir.mkdir()
+            output_dir.mkdir()
+            (source_dir / 'input.hcpe3').write_bytes(b'input')
+            output = output_dir / 'merged-00001.hcpe3'
+            manifest = output_dir / 'merged-manifest.tsv'
+            output.write_bytes(b'old output')
+            manifest.write_bytes(b'old manifest')
+
+            def fail_copy(src, dst, **kwargs):
+                dst.write(b'partial')
+                raise OSError('disk full')
+
+            with patch.object(sys, 'argv', [str(SCRIPT), '-s', str(source_dir), '1',
+                                           '-o', str(output_dir), '--force']), \
+                 patch.object(concat.shutil, 'copyfileobj', side_effect=fail_copy):
+                with self.assertRaisesRegex(OSError, 'disk full'):
+                    concat.main()
+            self.assertEqual(output.read_bytes(), b'old output')
+            self.assertEqual(manifest.read_bytes(), b'old manifest')
+            self.assertEqual({p.name for p in output_dir.iterdir()}, {output.name, manifest.name})
+
     def test_manifest_hardlinked_to_output_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

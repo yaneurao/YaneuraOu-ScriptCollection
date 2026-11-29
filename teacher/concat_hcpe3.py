@@ -9,9 +9,15 @@ so concatenating complete HCPE3 files is valid.
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 import os
 from pathlib import Path
 import shutil
+
+try:
+    from .atomic_output import atomic_binary_output, atomic_text_output
+except ImportError:
+    from atomic_output import atomic_binary_output, atomic_text_output
 
 
 COPY_BUFFER_SIZE = 16 * 1024 * 1024
@@ -42,7 +48,7 @@ def chunks(items: list[Path], size: int):
 
 def concat_files(input_files: list[Path], output_file: Path) -> int:
     bytes_written = 0
-    with output_file.open("wb") as out:
+    with atomic_binary_output(output_file) as out:
         for input_file in input_files:
             bytes_written += input_file.stat().st_size
             with input_file.open("rb") as src:
@@ -194,12 +200,10 @@ def main() -> None:
 
     args.output.mkdir(parents=True, exist_ok=True)
 
-    manifest = None
-    if not args.no_manifest:
-        manifest = manifest_path.open("w", encoding="utf-8", newline="")
-        write_manifest_header(manifest, group_size)
-
-    try:
+    manifest_context = nullcontext(None) if args.no_manifest else atomic_text_output(manifest_path)
+    with manifest_context as manifest:
+        if manifest is not None:
+            write_manifest_header(manifest, group_size)
         total_bytes = 0
         for output_file, group in zip(output_files, output_groups):
             bytes_written = concat_files(group, output_file)
@@ -207,9 +211,6 @@ def main() -> None:
             if manifest is not None:
                 write_manifest_row(manifest, output_file, bytes_written, group, group_size)
             print(output_file, "files", len(group), "bytes", bytes_written)
-    finally:
-        if manifest is not None:
-            manifest.close()
 
     print("input_files", len(input_files))
     print("output_files", len(output_files))
