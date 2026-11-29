@@ -17,6 +17,22 @@ int main(int argc, char** argv)
     const std::filesystem::path dir(argv[1]);
     std::filesystem::create_directories(dir);
     {
+        const auto original = std::filesystem::current_path();
+        std::filesystem::current_path(dir);
+        bookminer::BookStore book;
+        book.merge_position(bookminer::StartSfenPly1, 1,
+                            {{bookminer::move16_from_usi("7g7f"), 20, 0}});
+        for (const char* name : {"relative.db", "relative.ybb"})
+        {
+            book.save_yaneuraou_book(name, std::nullopt, nullptr, nullptr);
+            bookminer::BookStore restored;
+            restored.load_yaneuraou_book(name, false, nullptr, nullptr);
+            if (!restored.find_position_copy(bookminer::StartSfenPly1))
+                throw std::runtime_error("relative output filename did not round-trip");
+        }
+        std::filesystem::current_path(original);
+    }
+    {
         bookminer::BookStore book;
         const auto legal = bookminer::SfenPosition::from_sfen(bookminer::StartSfenPly1).legal_moves();
         std::vector<bookminer::MoveInfo> moves;

@@ -1489,7 +1489,8 @@ std::size_t BookStore::save_yaneuraou_book(
 {
     if (is_yane_bin_book_path(path))
     {
-        std::filesystem::create_directories(path.parent_path());
+        if (path.has_parent_path())
+            std::filesystem::create_directories(path.parent_path());
         const auto tmp_path = temp_book_path(path);
         std::size_t position_count = 0;
         std::vector<RunPtr> runs;
@@ -1682,7 +1683,8 @@ std::size_t BookStore::save_yaneuraou_book(
         return lhs.sfen < rhs.sfen;
     });
 
-    std::filesystem::create_directories(path.parent_path());
+    if (path.has_parent_path())
+        std::filesystem::create_directories(path.parent_path());
     report_progress(progress, user, BookProgressKind::Start, 0, positions.size(), path);
     const auto tmp_path = temp_book_path(path);
 
