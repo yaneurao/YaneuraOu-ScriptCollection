@@ -13,6 +13,7 @@ from contextlib import nullcontext
 import os
 from pathlib import Path
 import shutil
+import tempfile
 
 try:
     from .atomic_output import atomic_binary_output, atomic_text_output
@@ -200,17 +201,25 @@ def main() -> None:
 
     args.output.mkdir(parents=True, exist_ok=True)
 
-    manifest_context = nullcontext(None) if args.no_manifest else atomic_text_output(manifest_path)
-    with manifest_context as manifest:
-        if manifest is not None:
-            write_manifest_header(manifest, group_size)
-        total_bytes = 0
-        for output_file, group in zip(output_files, output_groups):
-            bytes_written = concat_files(group, output_file)
-            total_bytes += bytes_written
+    with tempfile.TemporaryDirectory(prefix=".concat-hcpe3-", dir=args.output) as temporary:
+        staging = Path(temporary)
+        manifest_context = nullcontext(None) if args.no_manifest else atomic_text_output(staging / manifest_path.name)
+        with manifest_context as manifest:
             if manifest is not None:
-                write_manifest_row(manifest, output_file, bytes_written, group, group_size)
-            print(output_file, "files", len(group), "bytes", bytes_written)
+                write_manifest_header(manifest, group_size)
+            total_bytes = 0
+            summaries = []
+            for output_file, group in zip(output_files, output_groups):
+                bytes_written = concat_files(group, staging / output_file.name)
+                total_bytes += bytes_written
+                if manifest is not None:
+                    write_manifest_row(manifest, output_file, bytes_written, group, group_size)
+                summaries.append((output_file, len(group), bytes_written))
+        for output_file, file_count, bytes_written in summaries:
+            (staging / output_file.name).replace(output_file)
+            print(output_file, "files", file_count, "bytes", bytes_written)
+        if not args.no_manifest:
+            (staging / manifest_path.name).replace(manifest_path)
 
     print("input_files", len(input_files))
     print("output_files", len(output_files))

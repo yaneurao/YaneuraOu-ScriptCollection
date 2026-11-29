@@ -12,6 +12,55 @@ import concat_hcpe3 as concat
 
 
 class ConcatInputAliasTests(unittest.TestCase):
+    def test_successful_multiple_groups_and_manifest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'source', root / 'output'
+            source.mkdir()
+            (source / 'a.hcpe3').write_bytes(b'first')
+            (source / 'b.hcpe3').write_bytes(b'second')
+            result = subprocess.run([sys.executable, str(SCRIPT), '-s', str(source), '1', '-o', str(output)],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            first, second = output / 'merged-00001.hcpe3', output / 'merged-00002.hcpe3'
+            self.assertEqual(first.read_bytes(), b'first')
+            self.assertEqual(second.read_bytes(), b'second')
+            manifest = (output / 'merged-manifest.tsv').read_text()
+            self.assertIn(str(first), manifest)
+            self.assertIn(str(second), manifest)
+            self.assertNotIn('.concat-hcpe3-', manifest)
+
+    def test_later_group_failure_preserves_all_existing_outputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'source', root / 'output'
+            source.mkdir()
+            output.mkdir()
+            (source / 'a.hcpe3').write_bytes(b'new first')
+            (source / 'b.hcpe3').write_bytes(b'new second')
+            first = output / 'merged-00001.hcpe3'
+            second = output / 'merged-00002.hcpe3'
+            manifest = output / 'merged-manifest.tsv'
+            first.write_bytes(b'old first')
+            second.write_bytes(b'old second')
+            manifest.write_bytes(b'old manifest')
+            real_copy = concat.shutil.copyfileobj
+            calls = 0
+            def fail_second(src, dst, **kwargs):
+                nonlocal calls
+                calls += 1
+                if calls == 2:
+                    raise OSError('disk full')
+                return real_copy(src, dst, **kwargs)
+            with patch.object(sys, 'argv', [str(SCRIPT), '-s', str(source), '1', '-o', str(output), '--force']), \
+                 patch.object(concat.shutil, 'copyfileobj', side_effect=fail_second):
+                with self.assertRaisesRegex(OSError, 'disk full'):
+                    concat.main()
+            self.assertEqual(first.read_bytes(), b'old first')
+            self.assertEqual(second.read_bytes(), b'old second')
+            self.assertEqual(manifest.read_bytes(), b'old manifest')
+            self.assertEqual(set(output.iterdir()), {first, second, manifest})
+
     def test_copy_failure_preserves_output_and_manifest(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
