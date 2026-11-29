@@ -97,6 +97,18 @@ class KifVariationsTest(unittest.TestCase):
                 [(extractor.cshogi.BLACK, 100), (extractor.cshogi.WHITE, -300)],
                 [(extractor.cshogi.BLACK, 100), (extractor.cshogi.WHITE, -300)]])
 
+    def test_result_comments_are_not_counted_as_move_evaluations(self):
+        with tempfile.TemporaryDirectory() as d:
+            source = Path(d) / 'game.kif'
+            source.write_text(
+                '手合割：平手\n1 ７六歩(77)\n** 500\n2 ３四歩(33)\n'
+                '3 投了\n** -500\n変化：2手\n2 ８四歩(83)\n3 投了\n** -700\n',
+                encoding='utf-8')
+            games = extractor.parse_kif(source, include_eval_records=True, require_names=False)
+            self.assertEqual([[(record.side, record.value) for record in game.eval_records] for game in games],
+                             [[(extractor.cshogi.BLACK, 500)], [(extractor.cshogi.BLACK, 500)]])
+            self.assertFalse(any(extractor.reversal_passes(game, 300) for game in games))
+
 
 if __name__ == '__main__':
     unittest.main()

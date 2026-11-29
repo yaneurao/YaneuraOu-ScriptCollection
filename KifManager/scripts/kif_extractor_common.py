@@ -1398,6 +1398,7 @@ def extract_csa_eval_records_from_lines(lines: Iterable[str]) -> list[EvalRecord
 
 def extract_kif_eval_records_with_ply(
     text: str, *, initial_side: int = cshogi.BLACK, first_move_number: int | None = None,
+    last_move_number: int | None = None,
 ) -> list[tuple[int, EvalRecord]]:
     records: list[tuple[int, EvalRecord]] = []
     current_ply: int | None = None
@@ -1407,6 +1408,8 @@ def extract_kif_eval_records_with_ply(
         move_match = KIF_MOVE_LINE_RE.match(line)
         if move_match:
             current_ply = int(move_match.group(1))
+            if last_move_number is not None and current_ply > last_move_number:
+                break
             if first_move_number is None:
                 first_move_number = current_ply
             value = parse_eval_from_comment(line)
@@ -1509,7 +1512,8 @@ def parse_kif(
     first_move_number = int(first_move.group(1))
     initial_side = cshogi.Board(initial_sfen).turn
     main_evals = (extract_kif_eval_records_with_ply(
-        mainline_text, initial_side=initial_side, first_move_number=first_move_number)
+        mainline_text, initial_side=initial_side, first_move_number=first_move_number,
+        last_move_number=first_move_number + len(raw_moves) - 1)
         if include_eval_records else [])
     lines: list[tuple[list[int], list[tuple[int, EvalRecord]]]] = [(list(raw_moves), main_evals)]
     # 変化の手数が増えれば直前の変化の子、同じか減れば親へ戻る。
@@ -1536,7 +1540,8 @@ def parse_kif(
             raise ParseError(f"KIF variation has no moves at {start_ply}")
         branch_evals = ([item for item in parent_evals if item[0] < start_ply]
                         + extract_kif_eval_records_with_ply(
-                            variation, initial_side=initial_side, first_move_number=first_move_number)) if include_eval_records else []
+                            variation, initial_side=initial_side, first_move_number=first_move_number,
+                            last_move_number=start_ply + len(continuation) - 1)) if include_eval_records else []
         branch_moves = prefix + continuation
         lines.append((branch_moves, branch_evals))
         branch_stack.append((start_ply, branch_moves, branch_evals))
