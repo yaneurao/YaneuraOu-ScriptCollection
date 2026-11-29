@@ -12,6 +12,51 @@ import interleave_teacher_files as interleave
 
 
 class InterleaveInputAliasTests(unittest.TestCase):
+    def test_force_removes_only_obsolete_outputs_listed_in_manifest(self):
+        for method in ('copy', 'hardlink'):
+            with self.subTest(method=method), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source, output = root / 'source', root / 'output'
+                source.mkdir()
+                (source / 'a.hcpe3').write_bytes(b'A')
+                (source / 'b.hcpe3').write_bytes(b'B')
+                command = [sys.executable, str(SCRIPT), '-s', str(source), '-o', str(output), '--method', method]
+                first = subprocess.run(command, capture_output=True, text=True)
+                self.assertEqual(first.returncode, 0, first.stderr)
+                unrelated = output / '0003-unrelated.hcpe3'
+                unrelated.write_bytes(b'keep')
+                (source / 'b.hcpe3').unlink()
+                second = subprocess.run(command + ['--force'], capture_output=True, text=True)
+                self.assertEqual(second.returncode, 0, second.stderr)
+                self.assertEqual((output / '0001-a.hcpe3').read_bytes(), b'A')
+                self.assertFalse((output / '0002-b.hcpe3').exists())
+                self.assertEqual(unrelated.read_bytes(), b'keep')
+
+    def test_later_copy_failure_preserves_previous_outputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'source', root / 'output'
+            source.mkdir()
+            (source / 'a.hcpe3').write_bytes(b'A')
+            (source / 'b.hcpe3').write_bytes(b'B')
+            command = [sys.executable, str(SCRIPT), '-s', str(source), '-o', str(output)]
+            result = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            old = {path.name: path.read_bytes() for path in output.iterdir()}
+            real_copy = interleave.shutil.copy2
+            calls = 0
+            def fail_second(src, dst):
+                nonlocal calls
+                calls += 1
+                if calls == 2:
+                    raise OSError('disk full')
+                return real_copy(src, dst)
+            with patch.object(sys, 'argv', [str(SCRIPT), '-s', str(source), '-o', str(output), '--force']), \
+                 patch.object(interleave.shutil, 'copy2', side_effect=fail_second):
+                with self.assertRaisesRegex(OSError, 'disk full'):
+                    interleave.main()
+            self.assertEqual({path.name: path.read_bytes() for path in output.iterdir()}, old)
+
     def test_output_can_be_parent_of_source(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
@@ -58,7 +103,8 @@ class InterleaveInputAliasTests(unittest.TestCase):
             output = output_dir / '0001-input.hcpe3'
             manifest = output_dir / 'interleaved-manifest.tsv'
             output.write_bytes(b'old output')
-            manifest.write_bytes(b'old manifest')
+            old_manifest = b'index\toutput\tsource_index\tinput\tbytes\n'
+            manifest.write_bytes(old_manifest)
 
             def fail_copy(src, dst):
                 dst.write_bytes(b'partial')
@@ -70,7 +116,7 @@ class InterleaveInputAliasTests(unittest.TestCase):
                 with self.assertRaisesRegex(OSError, 'disk full'):
                     interleave.main()
             self.assertEqual(output.read_bytes(), b'old output')
-            self.assertEqual(manifest.read_bytes(), b'old manifest')
+            self.assertEqual(manifest.read_bytes(), old_manifest)
             self.assertEqual({p.name for p in output_dir.iterdir()}, {output.name, manifest.name})
 
     def test_hardlink_success_replaces_previous_file(self):

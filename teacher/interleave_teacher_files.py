@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import nullcontext
+import csv
 from dataclasses import dataclass
 import os
 from pathlib import Path
@@ -157,6 +158,27 @@ def write_manifest_row(manifest, item: OutputItem) -> None:
     )
 
 
+def prior_manifest_outputs(manifest_path: Path, output_dir: Path) -> list[Path]:
+    """Find prior output names without treating unrelated numbered files as ours."""
+    paths = []
+    with manifest_path.open('r', encoding='utf-8', newline='') as file:
+        reader = csv.DictReader(file, delimiter='\t')
+        if reader.fieldnames != ['index', 'output', 'source_index', 'input', 'bytes']:
+            raise ValueError(f'invalid previous manifest: {manifest_path}')
+        for row in reader:
+            try:
+                index = int(row['index'])
+                output_name = Path(row['output']).name
+                source_name = Path(row['input']).name
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f'invalid previous manifest: {manifest_path}') from exc
+            prefix, sep, suffix = output_name.partition('-')
+            if index <= 0 or not sep or not prefix.isascii() or not prefix.isdigit() or int(prefix) != index or suffix != source_name:
+                raise ValueError(f'invalid previous manifest output: {output_name}')
+            paths.append(output_dir / output_name)
+    return paths
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Copy .hcpe/.hcpe3 teacher files from source folders in round-robin order."
@@ -241,19 +263,34 @@ def main() -> None:
         )
 
     args.output.mkdir(parents=True, exist_ok=True)
+    old_outputs = (prior_manifest_outputs(manifest_path, args.output)
+                   if args.force and not args.no_manifest and manifest_path.exists() else [])
 
-    manifest_context = nullcontext(None) if args.no_manifest else atomic_text_output(manifest_path)
-    with manifest_context as manifest:
-        if manifest is not None:
-            write_manifest_header(manifest)
-        total_bytes = 0
-        for item in items:
-            copy_item(item, args.method)
-            size = item.output_file.stat().st_size
-            total_bytes += size
+    with tempfile.TemporaryDirectory(prefix='.interleave-teacher-', dir=args.output) as temporary:
+        staging = Path(temporary)
+        manifest_context = nullcontext(None) if args.no_manifest else atomic_text_output(staging / manifest_path.name)
+        with manifest_context as manifest:
             if manifest is not None:
-                write_manifest_row(manifest, item)
+                write_manifest_header(manifest)
+            total_bytes = 0
+            sizes = []
+            for item in items:
+                staged_item = OutputItem(item.index, item.source_index, item.input_file, staging / item.output_file.name)
+                copy_item(staged_item, args.method)
+                size = staged_item.output_file.stat().st_size
+                sizes.append(size)
+                total_bytes += size
+                if manifest is not None:
+                    write_manifest_row(manifest, item)
+        for item, size in zip(items, sizes):
+            (staging / item.output_file.name).replace(item.output_file)
             print(f"{item.output_file} <- {item.input_file} ({size} bytes)")
+        if not args.no_manifest:
+            (staging / manifest_path.name).replace(manifest_path)
+        current_names = {item.output_file.name for item in items}
+        for old_output in old_outputs:
+            if old_output.name not in current_names:
+                old_output.unlink(missing_ok=True)
 
     print("sources", len(sources))
     print("output_files", len(items))

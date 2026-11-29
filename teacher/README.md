@@ -265,8 +265,8 @@ mixed_teacher/interleaved-manifest.tsv
 | `--digits` | `4` | 出力ファイル番号のゼロ埋め桁数。 |
 | `--method` | `copy` | `copy` または `hardlink`。同一ドライブ上で容量を節約したい場合は `hardlink` が使える。 |
 | `--manifest` | `interleaved-manifest.tsv` | manifest TSVのファイル名。 |
-| `--no-manifest` | off | manifest TSVを出力しない。 |
-| `--force` | off | 既存の出力ファイルとmanifestの上書きを許可する。 |
+| `--no-manifest` | off | manifest TSVを出力しない。前回の出力を特定できないため、不要になった古いファイルは自動削除しない。 |
+| `--force` | off | 既存の出力ファイルとmanifestの上書きを許可し、成功後に前回のmanifestにある不要な出力を削除する。 |
 
 ### HCPE3フォルダを棋譜数比率で結合する
 
