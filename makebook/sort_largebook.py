@@ -105,6 +105,8 @@ def make_sorted_runs(
     chunk: dict[str, list[BookMove]] = {}
     runs: list[Path] = []
     stats = SortStats()
+    input_path = Path(src)
+    input_signature = source_signature(input_path.stat())
 
     def flush() -> None:
         if not chunk:
@@ -126,6 +128,7 @@ def make_sorted_runs(
         if len(chunk) >= chunk_positions:
             flush()
 
+    require_unchanged_source(input_path, input_signature)
     flush()
     return runs, stats
 

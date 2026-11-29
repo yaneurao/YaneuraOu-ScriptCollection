@@ -19,6 +19,29 @@ import YaneuraOuBookLib as booklib
 
 
 class LargeBookSortTests(unittest.TestCase):
+    def test_input_change_during_sort_preserves_existing_output(self):
+        for extension in ('db', 'ybb'):
+            with self.subTest(extension=extension), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                db, source, output = root / 'input.db', root / f'input.{extension}', root / 'output.db'
+                db.write_text(f'#YANEURAOU-DB2016 1.00\nsfen {cshogi.Board().sfen()}\n'
+                              '7g7f none 0 10 1\n')
+                if extension == 'ybb':
+                    booklib.write_ybb_book(booklib.read_yaneuraou_book(str(db)), source)
+                output.write_bytes(b'previous')
+                original = sort_largebook.flush_run
+                def change_input(*args, **kwargs):
+                    result = original(*args, **kwargs)
+                    with source.open('ab') as file:
+                        file.write(b'\n')
+                    return result
+                with patch.object(sort_largebook, 'flush_run', side_effect=change_input):
+                    with self.assertRaisesRegex(ValueError, 'input file changed'):
+                        sort_largebook.sort_largebook(str(source), str(output), tmp_dir=str(root),
+                                                     chunk_positions=1, chunk_bytes=1024,
+                                                     max_open_runs=2, ignore_book_ply=False, keep_temp=False)
+                self.assertEqual(output.read_bytes(), b'previous')
+
     def test_changed_run_preserves_existing_output(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
