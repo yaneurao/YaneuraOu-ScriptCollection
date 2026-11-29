@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import cshogi
 import numpy as np
@@ -49,6 +50,22 @@ def run(master, source, output, mode='bidirectional'):
 
 
 class BookWithMasterTest(unittest.TestCase):
+    def test_cycles_without_owned_leaves_do_not_build_reverse_index(self):
+        from array import array
+        class Book:
+            def __len__(self):
+                return 4
+        # Nodes 0 and 1 are a leafless cycle; root 2 reaches leaf 3.
+        parents = np.array([0, 0, 2, 2], dtype=np.uint32)
+        roots = array('I', [2, 0])
+        for leaves in (array('I'), array('I', [3])):
+            with self.subTest(leaves=list(leaves)), \
+                 patch.object(compact, 'reverse_index', side_effect=AssertionError('unnecessary reverse index')):
+                result = compact.cycle_root_candidates(Book(), np.array([], dtype=np.uint32),
+                                                       roots, 1, parents, leaves=leaves)
+                self.assertEqual(list(result[0]), [])
+                self.assertEqual(result[1:], (None, None, None))
+
     def test_cycle_candidates_match_brute_force_on_small_graphs(self):
         rng = random.Random(763)
         for case in range(80):
@@ -102,7 +119,7 @@ class BookWithMasterTest(unittest.TestCase):
         edges = np.array([1, 0, 2], dtype=np.uint32)
         parents = np.array([0, 0, 1], dtype=np.uint32)
         candidates, owner, next_edge, next_move = compact.cycle_root_candidates(
-            Book(), edges, array('I', [0]), 0, parents)
+            Book(), edges, array('I', [0]), 0, parents, leaves=array('I', [2]))
         self.assertEqual(list(candidates), [1])
         self.assertEqual(int(owner[1]), 0)
         self.assertEqual(int(next_edge[1]), 0)

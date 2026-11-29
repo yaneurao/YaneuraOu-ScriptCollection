@@ -345,9 +345,9 @@ def reverse_index(book, edges, total_nodes):
     return offsets, reverse_parents
 
 
-def cycle_root_candidates(book, edges, roots, ordinary_roots, parents, progress=0):
+def cycle_root_candidates(book, edges, roots, ordinary_roots, parents, progress=0, *, leaves=None):
     """Find nodes in each root cycle and a path from each node back to its root."""
-    if ordinary_roots == len(roots):
+    if ordinary_roots == len(roots) or (leaves is not None and not leaves):
         return array('I'), None, None, None
 
     # Compress the already built traversal forest without Python objects per
@@ -360,13 +360,24 @@ def cycle_root_candidates(book, edges, roots, ordinary_roots, parents, progress=
         owner = next_owner
     del next_owner
 
+    cycle_roots = roots[ordinary_roots:]
+    if leaves is not None:
+        has_leaf = np.zeros(len(book), dtype=np.bool_)
+        leaf_ids = np.frombuffer(leaves, dtype=np.uint32)
+        for start in range(0, len(leaf_ids), 1000000):
+            has_leaf[owner[leaf_ids[start:start + 1000000]]] = True
+        cycle_roots = array('I', (root for root in cycle_roots if has_leaf[root]))
+        del has_leaf
+        if not cycle_roots:
+            return array('I'), None, None, None
+
     offsets, reverse_parents = reverse_index(book, edges, len(book))
     next_edge = np.full(len(book), EMPTY, dtype=np.uint32)
     next_move = np.zeros(len(book), dtype=np.uint16)
     queue = np.empty(len(book), dtype=np.uint32)
     candidates = array('I')
     qread = qwrite = 0
-    for root in roots[ordinary_roots:]:
+    for root in cycle_roots:
         next_edge[root] = root
         queue[qwrite] = root
         qwrite += 1
@@ -392,6 +403,8 @@ def cycle_root_candidates(book, edges, roots, ordinary_roots, parents, progress=
         if progress and qread % progress == 0:
             print(f'  cyclic candidates visited={qread:,}', flush=True)
     print(f'  additional cyclic root candidates={len(candidates):,}', flush=True)
+    if not candidates:
+        return candidates, None, None, None
     return candidates, owner, next_edge, next_move
 
 
@@ -606,7 +619,7 @@ def main():
     source_edges = build_edges(source, progress=args.progress_interval)
     roots, leaves, source_parents, source_moves, source_orientation, ordinary_roots = input_search(source, source_edges, args.progress_interval)
     candidates, cycle_owner, cycle_next, cycle_moves = cycle_root_candidates(
-        source, source_edges, roots, ordinary_roots, source_parents, args.progress_interval)
+        source, source_edges, roots, ordinary_roots, source_parents, args.progress_interval, leaves=leaves)
     del source_edges
     del source.moves, source.offsets
     root_mask = np.zeros(len(source), dtype=np.bool_)
