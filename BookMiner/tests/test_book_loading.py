@@ -17,6 +17,28 @@ spec.loader.exec_module(bookminer)
 
 
 class BookLoadingTests(unittest.TestCase):
+    def test_ybb_duplicate_latest_eval_survives_sorting(self):
+        lib = bookminer.BookLib
+        board = bookminer.cshogi.Board()
+        first = lib.usi_to_move16(board, '7g7f')
+        second = lib.usi_to_move16(board, '2g2f')
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'duplicates.ybb'
+            path.write_bytes(lib.YBB_HEADER_STRUCT.pack(lib.YBB_MAGIC, 1, lib.YBB_FLAG_MOVE_DEPTH)
+                             + lib.YBB_INDEX_STRUCT.pack(lib.pack_sfen(board), 0, 1, 3)
+                             + lib.YBB_MOVE_DEPTH_STRUCT.pack(first, -100, 1)
+                             + lib.YBB_MOVE_DEPTH_STRUCT.pack(second, 0, 2)
+                             + lib.YBB_MOVE_DEPTH_STRUCT.pack(first, 100, 3))
+            for reader in (bookminer.read_bookminer_backup, bookminer.read_yaneuraou_book):
+                with self.subTest(reader=reader.__name__):
+                    book = bookminer.Book()
+                    reader(book, str(path))
+                    self.assertEqual([(m.move, m.eval, m.depth) for m in book.body[bookminer.SFEN_START].moveinfos],
+                                     [('7g7f', 100, 3), ('2g2f', 0, 2)])
+            with lib.open_book_probe(path) as probe:
+                self.assertEqual(bookminer.candidate_best_moves_for_probe(probe, bookminer.SFEN_START, 0),
+                                 [('7g7f', 100)])
+
     def test_backup_can_cancel_while_flipped_merge_is_running(self):
         book = bookminer.Book()
         book.body[bookminer.SFEN_START] = bookminer.PositionInfo([bookminer.MoveInfo('7g7f', 10, 0)], 1)
