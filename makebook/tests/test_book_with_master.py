@@ -62,6 +62,49 @@ def assert_no_repeated_positions(test, command):
 
 
 class BookWithMasterTest(unittest.TestCase):
+    def test_position_loop_keys_include_turn_and_hand(self):
+        board = '4k4/9/9/9/9/9/9/9/4K4'
+        black = compact.pack_sfen(cshogi.Board(f'{board} b - 1'))
+        white = compact.pack_sfen(cshogi.Board(f'{board} w - 1'))
+        black_with_pawn = compact.pack_sfen(cshogi.Board(f'{board} b P 1'))
+        self.assertNotEqual(black, white)
+        self.assertNotEqual(black, black_with_pawn)
+
+    def test_acyclic_input_removes_overlap_with_master_history(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            master, source, output = root / 'master.db', root / 'source.db', root / 'out.txt'
+            source_root = ['7g7f', '3c3d']
+            master_moves = ['5i5h', '3c3d', '7g7f', '5a6b', '5h5i', '6b5a']
+            write_db(master, [(position(master_moves[:i]), [move]) for i, move in enumerate(master_moves)])
+            leaf = position(source_root + ['5i5h'])
+            write_db(source, [(position(source_root), ['5i5h']), (leaf, [])])
+            for mode in ('forward', 'bidirectional'):
+                with self.subTest(mode=mode):
+                    result = run(master, source, output, mode)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    line = output.read_text().strip()
+                    assert_no_repeated_positions(self, line)
+                    self.assertEqual(normalize_sfen_key(decode_position_string(line)), normalize_sfen_key(leaf))
+
+    def test_overlap_detection_distinguishes_flipped_positions(self):
+        class Book:
+            def __init__(self, keys):
+                self.keys = np.array(keys, dtype='V32')
+            def __len__(self):
+                return len(self.keys)
+        source = Book([b'root', b'leaf'])
+        master = Book([b'leaf', b'root'])
+        source_parents = np.array([0, 0], dtype=np.uint32)
+        master_parents = np.array([0, 0], dtype=np.uint32)
+        source_orientation = np.array([False, False])
+        self.assertFalse(compact.source_tail_overlaps_master(
+            source, master, 0, 1, source_parents, source_orientation,
+            1, master_parents, np.array([True, False]), False))
+        self.assertTrue(compact.source_tail_overlaps_master(
+            source, master, 0, 1, source_parents, source_orientation,
+            1, master_parents, np.array([False, False]), False))
+
     def test_cycle_connection_removes_overlap_with_master_history(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

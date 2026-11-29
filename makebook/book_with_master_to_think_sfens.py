@@ -569,6 +569,25 @@ def remove_position_loops(moves):
     return result
 
 
+def source_tail_overlaps_master(source, master, root, leaf, source_parents, source_orientation,
+                                target, master_parents, master_orientation, flip_tail):
+    """Detect exact repeated positions, excluding the root joining both paths."""
+    source_states = set()
+    node = int(leaf)
+    while node != root:
+        source_states.add((source.keys[node].tobytes(), bool(source_orientation[node]) ^ flip_tail))
+        node = int(source_parents[node])
+    if not source_states:
+        return False
+    node = target
+    while int(master_parents[node]) != node:
+        node = int(master_parents[node])
+        key = master.keys[node] if node < len(master) else source.keys[node - len(master)]
+        if (key.tobytes(), bool(master_orientation[node])) in source_states:
+            return True
+    return False
+
+
 def write_results(output, source, roots, leaves, source_search, master, master_search,
                   root_targets, root_candidates, cycle_next, cycle_moves, progress=100000):
     parents, moves, orientation = source_search
@@ -611,12 +630,17 @@ def write_results(output, source, roots, leaves, source_search, master, master_s
                             orientation_at_root ^= bool(encoded & FLIP)
                             candidate = encoded & MASK
                         tail = tail[tree_index[candidate]:]
-                    if orientation_at_root != bool(orientation[candidate]):
+                    flip_tail = orientation_at_root != bool(orientation[candidate])
+                    if flip_tail:
                         tail = [flipped_move(move) for move in tail]
                     # Virtual targets can have a master parent, but no moves of their own.
                     _, head = path_moves(master, master_parents, master_moves, master_orientation, target)
                     tail = head + cycle_tail + tail
-                    if cycle_next is not None and cycle_next[root] != EMPTY:
+                    cyclic_root = cycle_next is not None and cycle_next[root] != EMPTY
+                    if cyclic_root or source_tail_overlaps_master(
+                        source, master, root, int(leaf), parents, orientation,
+                        target, master_parents, master_orientation, flip_tail,
+                    ):
                         tail = remove_position_loops(tail)
                     command = 'startpos'
                     matched += 1
