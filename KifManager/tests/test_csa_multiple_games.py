@@ -3,12 +3,29 @@ import sys
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import kif_extractor_common as extractor
 
 
 class MultipleCsaGamesTest(unittest.TestCase):
+    def test_moves_headers_and_evals_use_same_file_contents(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'games.csa'
+            original = self.make_game('Alice', 'Bob', 4000, 100, '+7776FU')
+            replacement = self.make_game('Alice', 'Bob', 1000, -500, '+7776FU')
+            for multiple in (False, True):
+                with self.subTest(multiple=multiple):
+                    contents = original + ('/\n' + original if multiple else '')
+                    source.write_text(replacement + ('/\n' + replacement if multiple else ''))
+                    with patch.object(extractor, 'read_text', side_effect=[contents, replacement]) as read:
+                        games = extractor.parse_csa(source, include_eval_records=True)
+                    self.assertEqual(read.call_count, 1)
+                    self.assertTrue(all(game.black_rating == 4000 and
+                                        [record.value for record in game.eval_records] == [100]
+                                        for game in games))
+
     def test_empty_game_does_not_hide_other_games(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -1458,7 +1458,8 @@ def parse_csa(
     path: Path, *, include_eval_records: bool = False, allow_non_startpos: bool = False,
     require_names: bool = True,
 ) -> list[GameRecord]:
-    parsed_games = CSA.Parser.parse_str(remove_pre_move_eval_comments(read_text(path)))
+    text = read_text(path)
+    parsed_games = CSA.Parser.parse_str(remove_pre_move_eval_comments(text))
     if not parsed_games:
         raise ParseError("no CSA game found")
 
@@ -1466,7 +1467,7 @@ def parse_csa(
     sections = None
     if len(parsed_games) > 1:
         sections = [[]]
-        for line in read_text(path).splitlines():
+        for line in text.splitlines():
             if line.strip() == "/":
                 sections.append([])
             else:
@@ -1478,8 +1479,8 @@ def parse_csa(
         if not moves:
             continue
         if sections is None:
-            header = read_csa_header(path)
-            eval_records = extract_eval_records(path) if include_eval_records else []
+            header = scan_csa_header_lines(text.splitlines())
+            eval_records = extract_csa_eval_records_from_lines(text.splitlines()) if include_eval_records else []
         else:
             header = scan_csa_header_lines(sections[index])
             eval_records = extract_csa_eval_records_from_lines(sections[index]) if include_eval_records else []
