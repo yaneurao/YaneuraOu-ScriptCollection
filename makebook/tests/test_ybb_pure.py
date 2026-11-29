@@ -1,6 +1,7 @@
 import random
 import io
 import struct
+from contextlib import redirect_stdout
 import sys
 import tempfile
 import threading
@@ -21,6 +22,20 @@ from YaneuraOuBookLib import read_yaneuraou_book
 
 
 class PureYbbTests(unittest.TestCase):
+    def test_cleanup_failure_reports_retained_work_directory(self):
+        for cleanup in (pure.cleanup_work_dir, booklib.cleanup_work_dir):
+            with self.subTest(cleanup=cleanup.__module__), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                work = root / 'work'
+                work.mkdir()
+                (work / 'large.run').write_bytes(b'data')
+                output = io.StringIO()
+                with patch('shutil.rmtree', side_effect=PermissionError('file locked')), redirect_stdout(output):
+                    cleanup(work, root, True)
+                self.assertIn(str(work), output.getvalue())
+                self.assertIn('file locked', output.getvalue())
+                self.assertTrue((work / 'large.run').exists())
+
     def test_changed_db_input_preserves_existing_ybb(self):
         for module in (pure, native_to_ybb):
             with self.subTest(module=module.__name__), tempfile.TemporaryDirectory() as directory:

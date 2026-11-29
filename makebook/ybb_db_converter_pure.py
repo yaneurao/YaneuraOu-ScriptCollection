@@ -300,7 +300,12 @@ def should_report_progress(done: int, total: int | None, interval: int) -> bool:
 
 
 def cleanup_work_dir(work_dir: str | Path, tmp_dir: str | Path, tmp_dir_existed: bool) -> None:
-    shutil.rmtree(work_dir, ignore_errors=True)
+    try:
+        shutil.rmtree(work_dir)
+    except OSError as exc:
+        if not isinstance(exc, FileNotFoundError) or Path(work_dir).exists():
+            print(f"warning: failed to remove temporary directory {work_dir}: {exc}")
+            return
     if tmp_dir_existed:
         return
     try:
