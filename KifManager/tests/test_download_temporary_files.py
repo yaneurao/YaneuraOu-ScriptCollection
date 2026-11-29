@@ -18,6 +18,44 @@ import shogidb2_kif_downloader as shogidb2
 
 
 class DownloadTemporaryTests(unittest.TestCase):
+    def test_floodgate_rejects_colliding_destinations_before_downloading(self):
+        from datetime import date
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            existing = root / '20261129' / 'game.csa'
+            existing.parent.mkdir()
+            existing.write_bytes(b'previous')
+            html = b'<a href="first/game.csa">one</a><a href="second/game.csa">two</a>'
+            with patch.object(floodgate, 'fetch_bytes', return_value=html), \
+                 patch.object(floodgate, 'download_changed_file') as download:
+                with self.assertRaisesRegex(floodgate.FloodgateDownloadError, 'ファイル名が重複'):
+                    floodgate.download_daily_csa_files(root, page_url='https://example.test/',
+                        label='test', fallback_date=date(2026, 11, 29), timeout=1)
+                download.assert_not_called()
+            self.assertEqual(existing.read_bytes(), b'previous')
+
+    def test_floodgate_repeated_identical_link_is_downloaded_once(self):
+        from datetime import date
+        with tempfile.TemporaryDirectory() as directory:
+            html = b'<a href="game.csa">one</a><a href="game.csa">two</a>'
+            with patch.object(floodgate, 'fetch_bytes', return_value=html), \
+                 patch.object(floodgate, 'download_changed_file', return_value=(3, False, 3, None)) as download:
+                stats = floodgate.download_daily_csa_files(Path(directory), page_url='https://example.test/',
+                    label='test', fallback_date=date(2026, 11, 29), timeout=1)
+            self.assertEqual(stats.found, 1)
+            self.assertEqual(stats.downloaded, 1)
+            download.assert_called_once()
+
+    def test_floodgate_rejects_encoded_path_separators_in_filenames(self):
+        for url in ('https://example.test/%2e%2e%2fgame.csa',
+                    'https://example.test/%2e%2e%5cgame.csa',
+                    'https://example.test/%2foutside.csa',
+                    'https://example.test/bad%00name.csa'):
+            with self.subTest(url=url):
+                with self.assertRaisesRegex(floodgate.FloodgateDownloadError, '安全なCSAファイル名'):
+                    floodgate.csa_filename_from_url(url)
+        self.assertEqual(floodgate.csa_filename_from_url('https://example.test/%E6%A3%8B%E8%AD%9C.csa'), '棋譜.csa')
+
     @unittest.skipUnless(shutil.which('7z'), '7z unavailable')
     def test_real_external_lha_extraction_with_japanese_filename(self):
         try:

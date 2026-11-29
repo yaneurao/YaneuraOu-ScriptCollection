@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import os
 import re
 import sys
 import tempfile
@@ -319,6 +320,8 @@ def csa_filename_from_url(url: str) -> str:
     filename = unquote(Path(urlparse(url).path).name)
     if not filename.lower().endswith(".csa"):
         raise FloodgateDownloadError(f"CSAファイル名ではありません: {url}")
+    if any(ord(char) < 32 or char in '<>:"/\\|?*' for char in filename):
+        raise FloodgateDownloadError(f"安全なCSAファイル名ではありません: {url}")
     return filename
 
 
@@ -363,6 +366,15 @@ def download_daily_csa_files(
     html = decode_text(fetch_bytes(page_url, timeout))
     destination_dir = output_dir.expanduser() / daily_folder_name_from_html(html, fallback_date=fallback_date)
     csa_urls = extract_daily_csa_urls(html, base_url=page_url)
+    destinations: dict[str, str] = {}
+    for csa_url in csa_urls:
+        filename = csa_filename_from_url(csa_url)
+        key = os.path.normcase(filename)
+        if key in destinations:
+            raise FloodgateDownloadError(
+                f"異なるURLの保存先ファイル名が重複しています: {filename}: {destinations[key]} / {csa_url}"
+            )
+        destinations[key] = csa_url
     if log is not None:
         log(f"{label} url: {page_url}\n")
         log(f"{label} output: {destination_dir}\n")
