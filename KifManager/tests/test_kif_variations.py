@@ -146,6 +146,28 @@ class KifVariationsTest(unittest.TestCase):
                 [(extractor.cshogi.BLACK, 100), (extractor.cshogi.WHITE, -300)],
                 [(extractor.cshogi.BLACK, 100), (extractor.cshogi.WHITE, -300)]])
 
+    def test_move_after_terminal_is_rejected_in_mainline_and_variation(self):
+        for content in (
+            '手合割：平手\n1 ７六歩(77)\n2 投了\n3 ２六歩(27)\n',
+            '手合割：平手\n1 ７六歩(77)\n2 ３四歩(33)\n'
+            '変化：2手\n2 ８四歩(83)\n3 投了\n4 ８五歩(84)\n',
+        ):
+            with self.subTest(content=content), tempfile.TemporaryDirectory() as d:
+                source = Path(d) / 'game.kif'
+                source.write_text(content, encoding='utf-8')
+                with self.assertRaisesRegex(extractor.ParseError, 'KIF move after game end'):
+                    extractor.parse_kif(source, require_names=False)
+
+    def test_comments_after_terminal_and_following_variation_are_allowed(self):
+        with tempfile.TemporaryDirectory() as d:
+            source = Path(d) / 'game.kif'
+            source.write_text('手合割：平手\n1 ７六歩(77)\n2 ３四歩(33)\n3 投了\n'
+                              '* 終局後のコメント\n変化：2手\n2 ８四歩(83)\n3 投了\n'
+                              '* 変化のコメント\n', encoding='utf-8')
+            games = extractor.parse_kif(source, require_names=False)
+            self.assertEqual([game.moves for game in games],
+                             [['7g7f', '3c3d'], ['7g7f', '8c8d']])
+
     def test_result_comments_are_not_counted_as_move_evaluations(self):
         with tempfile.TemporaryDirectory() as d:
             source = Path(d) / 'game.kif'

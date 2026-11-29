@@ -1761,10 +1761,13 @@ def parse_kif_moves_with_board(text: str, sfen: str, *, prefix: Sequence[int] = 
         board.push(move)
     moves: list[int] = []
     previous_move_number: int | None = None
+    ended = False
     for line in normalize_kif_move_notation(text).splitlines():
         match = KIF_MOVE_LINE_RE.match(line)
         if not match:
             continue
+        if ended:
+            raise ParseError(f"KIF move after game end: {line}")
         move_number = int(match.group(1))
         if previous_move_number is not None and move_number != previous_move_number + 1:
             raise ParseError(f"non-consecutive KIF move number: expected {previous_move_number + 1}, got {move_number}")
@@ -1777,7 +1780,8 @@ def parse_kif_moves_with_board(text: str, sfen: str, *, prefix: Sequence[int] = 
 
         if move is None:
             if result is not None or comment is not None:
-                break
+                ended = True
+                continue
             raise ParseError(f"cannot parse move line: {line}")
 
         try:
