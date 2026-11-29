@@ -9,6 +9,25 @@ import kif_extractor_common as extractor
 
 
 class FloodgateDateBoundaryTest(unittest.TestCase):
+    def test_nearest_parent_date_takes_precedence_over_ancestor_timestamp(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source_dir = root / '20250101120000' / '20260102'
+            source_dir.mkdir(parents=True)
+            source = source_dir / 'game.csa'
+            source.write_text('V2.2\nN+Alice\nN-Bob\nPI\n+\n+7776FU\n%TORYO\n')
+            self.assertEqual(extractor.infer_game_date_from_path(source).isoformat(), '2026-01-02')
+            self.assertIsNone(extractor.infer_game_datetime_from_path(source))
+            output = root / 'output.txt'
+            stats = extractor.run_extractor(root / '20250101120000', output, source_kind='floodgate',
+                                             start_date='2026-01-02', end_date='2026-01-02')
+            self.assertEqual(stats.selected, 1)
+            self.assertEqual(output.read_text().splitlines(), ['startpos moves 7g7f'])
+
+    def test_date_split_across_directories_is_supported(self):
+        path = Path('data') / '2026' / '01' / '02' / 'game.csa'
+        self.assertEqual(extractor.infer_game_date_from_path(path).isoformat(), '2026-01-02')
+
     def test_filename_date_takes_precedence_over_parent_timestamp(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

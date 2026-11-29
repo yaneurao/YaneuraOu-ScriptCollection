@@ -807,28 +807,31 @@ def infer_year_from_path(path: Path, source_kind: str) -> int | None:
     return None
 
 
+def infer_game_time_from_path(path: Path) -> tuple[date | None, datetime | None]:
+    # The closest component with a date describes the game more specifically
+    # than a dated ancestor. Keep the date and time from the same component.
+    for part in reversed(path.parts):
+        timestamp = find_datetime_in_text(part)
+        if timestamp is not None:
+            return timestamp.date(), timestamp
+        day = find_date_in_text(part)
+        if day is not None:
+            return day, None
+
+    # Retain support for dates split across components, such as 2026/01/02.
+    text = "/".join(path.parts)
+    timestamp = find_datetime_in_text(text)
+    if timestamp is not None:
+        return timestamp.date(), timestamp
+    return find_date_in_text(text), None
+
+
 def infer_game_date_from_path(path: Path) -> date | None:
-    file_datetime = find_datetime_in_text(path.name)
-    if file_datetime is not None:
-        return file_datetime.date()
-    file_date = find_date_in_text(path.name)
-    if file_date is not None:
-        return file_date
-    path_datetime = find_datetime_in_text("/".join(path.parts))
-    if path_datetime is not None:
-        return path_datetime.date()
-    return find_date_in_text("/".join(path.parts))
+    return infer_game_time_from_path(path)[0]
 
 
 def infer_game_datetime_from_path(path: Path) -> datetime | None:
-    file_datetime = find_datetime_in_text(path.name)
-    if file_datetime is not None:
-        return file_datetime
-    # A date in the filename is more specific than a timestamp in a parent
-    # directory; let the caller use that date rather than mixing the two.
-    if find_date_in_text(path.name) is not None:
-        return None
-    return find_datetime_in_text("/".join(path.parts))
+    return infer_game_time_from_path(path)[1]
 
 
 def find_datetime_in_text(text: str) -> datetime | None:
