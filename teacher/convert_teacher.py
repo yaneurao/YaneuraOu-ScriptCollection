@@ -179,6 +179,15 @@ def convert_to_output_folder(
     total = ConvertStats()
     output_paths = [output_for_file(path, input_root, output_dir, output_format, recursive)
                     for path in input_files]
+    output_sources: dict[str, Path] = {}
+    for input_file, output_path in zip(input_files, output_paths):
+        key = os.path.normcase(str(output_path.resolve()))
+        if key in output_sources:
+            raise ValueError(
+                f"multiple inputs map to the same output: {output_sources[key]} and "
+                f"{input_file} -> {output_path}"
+            )
+        output_sources[key] = input_file
     reject_input_output_aliases(input_files, output_paths)
     for input_file, output_path in zip(input_files, output_paths):
         with atomic_output(output_path) as output:

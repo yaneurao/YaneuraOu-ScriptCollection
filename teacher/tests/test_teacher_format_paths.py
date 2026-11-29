@@ -14,6 +14,24 @@ from convert_teacher import (collect_input_files, resolve_output_format,
 
 
 class DottedDirectoryTests(unittest.TestCase):
+    def test_folder_conversion_rejects_colliding_output_names_before_writing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'source', root / 'output'
+            source.mkdir()
+            output.mkdir()
+            first, second = source / 'data.hcpe', source / 'data.HCPE'
+            first.write_bytes(bytes(38))
+            second.write_bytes(bytes([1]) * 38)
+            if os.path.samefile(first, second):
+                self.skipTest('filesystem is case-insensitive')
+            previous = output / 'data.psv'
+            previous.write_bytes(b'old result')
+            with self.assertRaisesRegex(ValueError, 'multiple inputs map to the same output'):
+                convert_to_output_folder(None, [first, second], source, output, 'psv',
+                                         recursive=False, batch_size=1, no_progress=True)
+            self.assertEqual(previous.read_bytes(), b'old result')
+
     def test_failed_conversion_preserves_existing_output(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
