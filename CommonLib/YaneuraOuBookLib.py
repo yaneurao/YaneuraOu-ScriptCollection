@@ -268,7 +268,7 @@ def read_yaneuraou_db_book_blocks(
             current_moves = []
             continue
         if current_sfen == "":
-            continue
+            raise ValueError(f"book move before first sfen: {path}: {line}")
 
         insert_book_move(current_moves, parse_book_move(line))
 

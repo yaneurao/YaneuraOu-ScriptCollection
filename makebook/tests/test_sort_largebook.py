@@ -19,6 +19,26 @@ import YaneuraOuBookLib as booklib
 
 
 class LargeBookSortTests(unittest.TestCase):
+    def test_rejects_move_before_first_sfen_without_overwriting_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'input.db'
+            source.write_text('#YANEURAOU-DB2016 1.00\n7g7f none 100 0 1\n'
+                              f'sfen {cshogi.Board().sfen()}\n2g2f none 0 0 1\n')
+            with self.assertRaisesRegex(ValueError, 'book move before first sfen'):
+                list(booklib.read_yaneuraou_book_blocks(str(source)))
+            for script in ('sort.py', 'sort_largebook.py'):
+                with self.subTest(script=script):
+                    output = root / 'output.db'
+                    output.write_text('previous\n')
+                    extra = ['--tmp-dir', str(root)] if script == 'sort_largebook.py' else []
+                    result = subprocess.run([sys.executable, str(ROOT / 'makebook' / script),
+                                             str(source), str(output), *extra],
+                                            capture_output=True, text=True)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn('book move before first sfen', result.stderr)
+                    self.assertEqual(output.read_text(), 'previous\n')
+
     def test_equal_moves_keep_first_seen_order_across_merge_passes(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
