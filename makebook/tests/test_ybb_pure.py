@@ -21,6 +21,34 @@ from YaneuraOuBookLib import read_yaneuraou_book
 
 
 class PureYbbTests(unittest.TestCase):
+    def test_run_header_undercount_preserves_existing_final_output(self):
+        cases = (
+            ('ybb', native_to_ybb.write_ybb_run, native_to_ybb.write_final_ybb),
+            ('ybb', pure.write_ybb_run, pure.write_final_ybb),
+            ('db', native_to_db.write_db_run, native_to_db.write_final_db),
+            ('db', pure.write_db_run, pure.write_final_db),
+        )
+        for kind, write_run, write_final in cases:
+            with self.subTest(kind=kind, writer=write_run), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                run = root / 'input.run'
+                output = root / ('output.ybb' if kind == 'ybb' else 'output.db')
+                output.write_bytes(b'previous')
+                if kind == 'ybb':
+                    write_run([(bytes(32), 1, bytes(4))], run, 4)
+                else:
+                    write_run([(b'key', b'block')], run)
+                with run.open('r+b') as file:
+                    file.seek(8)
+                    file.write(struct.pack('<Q', 0))
+                with self.assertRaisesRegex(ValueError, 'trailing data'):
+                    if kind == 'ybb':
+                        write_final([run], output, 0, 4, 0)
+                    else:
+                        write_final([run], output, 0)
+                self.assertEqual(output.read_bytes(), b'previous')
+                self.assertEqual(set(root.iterdir()), {run, output})
+
     def test_run_readers_close_files_when_header_is_invalid(self):
         readers = (native_to_ybb.YbbRunReader(Path('unused'), 4),
                    native_to_db.DbRunReader(Path('unused')),

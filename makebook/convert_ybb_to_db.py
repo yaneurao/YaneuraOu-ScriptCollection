@@ -113,6 +113,8 @@ class DbRunReader:
         if self.file is None:
             raise RuntimeError("run reader is not open")
         if self.remaining == 0:
+            if self.file.read(1):
+                raise ValueError(f"trailing data after run records: {self.path}")
             return None
 
         header = self.file.read(RUN_RECORD_STRUCT.size)
