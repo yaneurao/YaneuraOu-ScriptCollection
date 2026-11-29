@@ -754,12 +754,14 @@ def game_year_filter_passes(path: Path, game_date: date | None, year_filter: Yea
                             *, use_game_date: bool = False) -> bool:
     if year_filter is None or year_filter.source_kind != "floodgate":
         return True
-    if not use_game_date and infer_year_from_path(path, year_filter.source_kind) is not None:
-        return True
-    if game_date is None:
+    year = (game_date.year if use_game_date and game_date is not None
+            else infer_year_from_path(path, year_filter.source_kind))
+    if year is None and game_date is not None:
+        year = game_date.year
+    if year is None:
         return False
-    return ((year_filter.start_year is None or game_date.year >= year_filter.start_year)
-            and (year_filter.end_year is None or game_date.year <= year_filter.end_year))
+    return ((year_filter.start_year is None or year >= year_filter.start_year)
+            and (year_filter.end_year is None or year <= year_filter.end_year))
 
 
 def date_filter_passes(
