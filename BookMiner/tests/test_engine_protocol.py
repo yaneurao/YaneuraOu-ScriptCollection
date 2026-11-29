@@ -414,6 +414,27 @@ class EngineProtocolTests(unittest.TestCase):
         self.assertEqual(manager.start_thinking_position(book, engine, task), miner.TASK_RESULT_DONE)
         self.assertEqual(engine.go.call_count, 1)
 
+    def test_explicit_path_eval_limit_ignores_special_moves(self):
+        manager = object.__new__(miner.EngineManager)
+        manager.book_miner_settings = miner.BookMinerSettings()
+        manager.global_settings = SimpleNamespace(from_gui=False)
+        for special in ('none', 'null', 'resign', 'win'):
+            with self.subTest(special=special):
+                engine = Mock()
+                engine.thread_settings = SimpleNamespace(thread_id=0)
+                engine.last_go_searched_nodes = 100
+                engine.go.return_value = [miner.MoveInfo('3c3d', 0)]
+                book = miner.Book()
+                book.body[miner.SFEN_START] = miner.PositionInfo([
+                    miner.MoveInfo(special, 500), miner.MoveInfo('7g7f', 0)], 1)
+                task = miner.Task(miner.SFEN_START, 1, 400,
+                                  position_cmd='startpos moves 2g2f', book_extend_ply=1)
+                self.assertEqual(manager.start_thinking_position(book, engine, task), miner.TASK_RESULT_DONE)
+                self.assertEqual(engine.go.call_count, 1)
+                self.assertTrue(miner.peta_cut_by_eval_limit(
+                    miner.PositionInfo([miner.MoveInfo(special, 500)], 1), False,
+                    miner.SFEN_START_PLY1, 400, book, True))
+
     def test_best_line_can_follow_explored_best_above_eval_limit(self):
         manager = object.__new__(miner.EngineManager)
         book = miner.Book()

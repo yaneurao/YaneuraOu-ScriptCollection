@@ -3355,11 +3355,14 @@ def peta_cut_by_eval_limit(position:PositionInfo, flipped:bool, sfen_with_ply:Sf
     scored = [move for move in position.moveinfos if isinstance(move.eval, int)]
     if not scored:
         return False
-    best = max(scored, key=lambda move: move.eval)
+    playable = [move for move in scored if move.move not in OPPONENT_NON_BOARD_MOVES]
+    best = max(playable or scored, key=lambda move: move.eval)
     if abs(best.eval) <= eval_limit:
         return False
     if not normal_position and best.depth != 0:
         return False
+    if best.move in OPPONENT_NON_BOARD_MOVES:
+        return True
     if normal_book is not None:
         board = cshogi.Board(sfen_with_ply)
         checked_push_usi(board, moveinfo_move_in_sfen_orientation(best, flipped), context=sfen_with_ply)
