@@ -332,7 +332,9 @@ def validate_packed_sfen_kings(packed_sfen: bytes) -> None:
     header = packed_sfen[0] | (packed_sfen[1] << 8)
     black_king = (header >> 1) & 0x7f
     white_king = (header >> 8) & 0x7f
-    if black_king < 81 and black_king == white_king:
+    if black_king >= 81 or white_king >= 81:
+        raise ValueError("packed sfen with a missing king is unsupported")
+    if black_king == white_king:
         raise ValueError("invalid packed sfen: both kings occupy the same square")
 
 
@@ -695,6 +697,8 @@ def write_yaneuraou_db_book(book: dict[str, list[BookMove]], dst: str) -> None:
 
 
 def pack_sfen(board: cshogi.Board) -> bytes:
+    if board.king_square(cshogi.BLACK) >= 81 or board.king_square(cshogi.WHITE) >= 81:
+        raise ValueError("packed sfen with a missing king is unsupported")
     psfen = np.empty(1, dtype=cshogi.PackedSfen)
     board.to_psfen(psfen)
     return psfen[0]["sfen"].tobytes()

@@ -434,6 +434,36 @@ class PureYbbTests(unittest.TestCase):
                 self.assertEqual(pure.move16_to_usi(encoded), usi)
             board.push(rng.choice(moves))
 
+    def test_missing_king_rejected_without_replacing_conversion_output(self):
+        start = cshogi.Board().sfen()
+        positions = (start.replace('lnsgkgsnl/', 'lnsg1gsnl/', 1),
+                     start.replace('/LNSGKGSNL ', '/LNSG1GSNL ', 1))
+        for sfen in positions:
+            with self.subTest(sfen=sfen), tempfile.TemporaryDirectory() as directory:
+                board = cshogi.Board(sfen)
+                with self.assertRaisesRegex(ValueError, 'missing king'):
+                    booklib.pack_sfen(board)
+                with self.assertRaisesRegex(ValueError, 'missing king'):
+                    pure.pack_sfen_text(sfen)
+                root = Path(directory)
+                source = root / 'input.db'
+                source.write_text(f'#YANEURAOU-DB2016 1.00\nsfen {sfen}\nnone none 0 0\n')
+                for module in (pure, native_to_ybb):
+                    output = root / f'{module.__name__}.ybb'
+                    output.write_bytes(b'previous')
+                    work = root / f'{module.__name__}-work'
+                    work.mkdir()
+                    with self.assertRaisesRegex(ValueError, 'missing king'):
+                        module.convert_db_to_ybb(source, output, work, 10, 1024, 2, True)
+                    self.assertEqual(output.read_bytes(), b'previous')
+
+        packed = bytearray(booklib.pack_sfen(cshogi.Board()))
+        packed[1] = (packed[1] & 0x80) | 127
+        with self.assertRaisesRegex(ValueError, 'missing king'):
+            booklib.board_from_packed_sfen(bytes(packed))
+        with self.assertRaisesRegex(ValueError, 'missing king'):
+            pure.unpack_sfen_text(bytes(packed), 1)
+
     def test_ybb_overlapping_kings_are_rejected_without_replacing_db(self):
         packed = bytearray(booklib.pack_sfen(cshogi.Board()))
         header = packed[0] | (packed[1] << 8)

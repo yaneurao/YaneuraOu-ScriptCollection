@@ -210,6 +210,10 @@ std::array<std::uint8_t, 32> pack_sfen_bytes(const std::string& sfen_with_option
     if (error.has_value())
         throw std::runtime_error(error->what());
 
+    if (position.square<YaneuraOu::KING>(YaneuraOu::BLACK) >= YaneuraOu::SQ_NB
+        || position.square<YaneuraOu::KING>(YaneuraOu::WHITE) >= YaneuraOu::SQ_NB)
+        throw std::runtime_error("packed sfen with a missing king is unsupported");
+
     YaneuraOu::PackedSfen packed{};
     position.sfen_pack(packed);
 

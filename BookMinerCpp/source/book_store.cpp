@@ -333,7 +333,9 @@ YaneBinBookIndexEntry read_ybb_index_entry(std::istream& in, const std::filesyst
         | (static_cast<unsigned>(entry.key.bytes[1]) << 8);
     const auto black_king = (header >> 1) & 0x7f;
     const auto white_king = (header >> 8) & 0x7f;
-    if (black_king < 81 && black_king == white_king)
+    if (black_king >= 81 || white_king >= 81)
+        throw std::runtime_error("packed sfen with a missing king is unsupported: " + path.string());
+    if (black_king == white_king)
         throw std::runtime_error("invalid packed sfen: both kings occupy the same square: " + path.string());
     entry.moves_offset = read_u64_le(in, path);
     entry.ply = read_u16_le(in, path);

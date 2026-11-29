@@ -526,6 +526,8 @@ def read_hand_piece(stream: BitStream) -> int:
 
 def pack_sfen_text(sfen: str) -> bytes:
     parsed = parse_sfen(sfen)
+    if any(make_piece(color, KING) not in parsed.board for color in (BLACK, WHITE)):
+        raise ValueError("packed sfen with a missing king is unsupported")
     stream = BitStream()
     stream.write_one_bit(parsed.turn)
 
@@ -575,7 +577,9 @@ def unpack_sfen_text(packed_sfen: bytes, ply: int) -> str:
 
     black_king = stream.read_n_bit(7)
     white_king = stream.read_n_bit(7)
-    if black_king < SQ_NB and black_king == white_king:
+    if black_king >= SQ_NB or white_king >= SQ_NB:
+        raise ValueError("packed sfen with a missing king is unsupported")
+    if black_king == white_king:
         raise ValueError("invalid packed sfen: both kings occupy the same square")
     for color, square in ((BLACK, black_king), (WHITE, white_king)):
         if square < SQ_NB:

@@ -102,6 +102,34 @@ int main(int argc, char** argv)
         if (!rejected) throw std::runtime_error(std::string("malformed position move was accepted: ") + text);
     }
     {
+        const std::string missing_white =
+            "lnsg1gsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1";
+        bool pack_rejected = false;
+        try { (void)bookminer::pack_sfen_bytes(missing_white); }
+        catch (const std::exception&) { pack_rejected = true; }
+        if (!pack_rejected)
+            throw std::runtime_error("packed sfen accepted a missing king");
+        const auto path = dir / "missing-king.ybb";
+        bookminer::BookStore source;
+        source.merge_position(bookminer::StartSfenPly1, 1,
+                              {{bookminer::move16_from_usi("7g7f"), 10, 1}});
+        source.save_yaneuraou_book(path, std::nullopt, nullptr, nullptr);
+        {
+            std::fstream file(path, std::ios::binary | std::ios::in | std::ios::out);
+            file.seekg(33);
+            const auto previous = static_cast<unsigned char>(file.get());
+            file.seekp(33);
+            file.put(static_cast<char>((previous & 0x80) | 127));
+        }
+        bool load_rejected = false, probe_rejected = false;
+        try { bookminer::BookStore loaded; loaded.load_yaneuraou_book(path, false, nullptr, nullptr); }
+        catch (const std::runtime_error&) { load_rejected = true; }
+        try { auto probe = bookminer::open_book_probe(path); (void)probe->find_position_copy(bookminer::StartSfenPly1); }
+        catch (const std::runtime_error&) { probe_rejected = true; }
+        if (!load_rejected || !probe_rejected)
+            throw std::runtime_error("ybb accepted a missing king");
+    }
+    {
         const auto path = dir / "overlapping-kings.ybb";
         bookminer::BookStore source;
         source.merge_position(bookminer::StartSfenPly1, 1,
