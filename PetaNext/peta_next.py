@@ -35,6 +35,16 @@ from YaneShogiLib import (
 def board_from_sfen(sfen_with_ply: Sfen) -> Board:
     return Board(f"sfen {sfen_with_ply}")
 
+
+def checked_push_usi(board: Board, move: str) -> None:
+    try:
+        move32 = board.board.move_from_usi(move)
+    except Exception as exc:
+        raise ValueError(f"invalid move {move!r}: {board.sfen()}") from exc
+    if not move32 or move32 not in board.legal_moves:
+        raise ValueError(f"illegal move {move!r}: {board.sfen()}")
+    board.board.push(move32)
+
 # ============================================================
 #                     定数
 # ============================================================
@@ -187,7 +197,7 @@ def decode_position_string(s: PositionStr) -> Sfen:
 
     board = board_from_sfen(head)
     for m in moves:
-        board.push_usi(m)
+        checked_push_usi(board, m)
     return board.sfen()
 
 
@@ -214,16 +224,18 @@ def append_position_move(position_cmd: PositionStr, move: Move) -> PositionStr:
 def read_root_positions(path: str) -> list[RootPosition]:
     """root ファイルを読み、手順文字列と ply 付き SFEN のペアにして返す。"""
     roots : list[RootPosition] = []
-    with open(path, 'r', encoding='utf-8') as f:
-        for line in f:
+    with open(path, 'r', encoding='utf-8-sig') as f:
+        for line_no, line in enumerate(f, start=1):
             line = line.strip()
             if not line or line.startswith('#'):
                 continue
-            sfen_with_ply = decode_position_string(line)
+            try:
+                sfen_with_ply = decode_position_string(line)
+            except Exception as exc:
+                raise ValueError(f"invalid root position at {path}:{line_no}: {line}") from exc
             roots.append(RootPosition(normalize_position_command(line, sfen_with_ply), sfen_with_ply))
     if not roots:
-        # ファイルは存在するが全行がコメント/空行だった場合は startpos のみで動かす。
-        return [RootPosition("startpos", SFEN_START_PLY1)]
+        raise ValueError(f"root position file contains no positions: {path}")
     return roots
 
 
@@ -356,7 +368,7 @@ def peta_next_one_turn(
                 move = flipped_move(mi.move) if flipped_hit else mi.move
 
                 board = board_from_sfen(node.sfen_with_ply)
-                board.push_usi(move)
+                checked_push_usi(board, move)
                 next_sfen_with_ply = board.sfen()
                 next_position_cmd = append_position_move(position_cmd, move)
 

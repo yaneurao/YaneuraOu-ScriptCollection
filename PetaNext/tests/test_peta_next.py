@@ -1,12 +1,14 @@
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from pathlib import Path
 
 import cshogi
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from peta_next import (MoveInfo, PositionInfo, RootPosition, peta_next_one_turn, read_peta_book)
+from peta_next import (MoveInfo, PositionInfo, RootPosition, peta_next_one_turn, read_peta_book,
+                       read_root_positions, load_roots)
 
 
 def sfen_after(moves):
@@ -21,6 +23,34 @@ def key(sfen):
 
 
 class PetaNextSearchTests(unittest.TestCase):
+    def test_empty_explicit_root_file_does_not_use_startpos(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'roots.txt'
+            path.write_text('# comment\n\n')
+            with self.assertRaisesRegex(ValueError, 'contains no positions'):
+                read_root_positions(str(path))
+        self.assertEqual(load_roots(SimpleNamespace(root_sfen=None), verbose=False)[0].position_cmd,
+                         'startpos')
+
+    def test_illegal_move_in_root_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'roots.txt'
+            path.write_text('startpos moves 7g7f+\n')
+            with self.assertRaisesRegex(ValueError, 'roots.txt:1'):
+                read_root_positions(str(path))
+
+    def test_illegal_move_from_peta_book_is_rejected(self):
+        start = sfen_after([])
+        book = {key(start): PositionInfo([MoveInfo('7g7f+', 0)])}
+        with self.assertRaisesRegex(ValueError, 'illegal move'):
+            peta_next_one_turn(book, [RootPosition('startpos', start)], 10, 10, 1, verbose=False)
+
+    def test_root_file_utf8_bom_is_supported(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'roots.txt'
+            path.write_text('\ufeffstartpos moves 7g7f\n', encoding='utf-8')
+            self.assertEqual(read_root_positions(str(path))[0].sfen_with_ply, sfen_after(['7g7f']))
+
     def test_headerless_book_keeps_first_position(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'book.db'
