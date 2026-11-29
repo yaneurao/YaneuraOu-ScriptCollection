@@ -342,6 +342,8 @@ def move16_to_usi(board: cshogi.Board, move16: int) -> str:
         return "resign"
     if move16 == MOVE_WIN:
         return "win"
+    if not move16 & (1 << 14) and ((move16 >> 7) & 0x7f) == (move16 & 0x7f):
+        raise ValueError(f"invalid same-square ybb move: {move16}")
 
     cshogi_move16 = cshogi.move16_from_psv(move16)
     move = board.move_from_move16(cshogi_move16)

@@ -641,7 +641,7 @@ def move16_to_usi(move16: int) -> str:
         return f"{PIECE_TO_CHAR[piece_type]}*{square_to_usi(to_square)}"
     from_square = (move16 >> 7) & 0x7F
     if from_square == to_square:
-        return "none"
+        raise ValueError(f"invalid same-square ybb move: {move16}")
     suffix = "+" if move16 & MOVE_PROMOTE else ""
     return f"{square_to_usi(from_square)}{square_to_usi(to_square)}{suffix}"
 
