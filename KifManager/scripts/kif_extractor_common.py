@@ -387,7 +387,8 @@ def extracted_archive_roots(
     archives = [
         archive
         for archive in iter_archive_files(input_dir)
-        if year_filter is None or year_filter_passes(archive, year_filter)
+        if (year_filter is None or year_filter.source_kind == "floodgate"
+            or year_filter_passes(archive, year_filter))
     ]
     if not archives:
         yield []

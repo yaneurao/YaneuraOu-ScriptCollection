@@ -2,12 +2,28 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import kif_extractor_common as extractor
 
 
 class FloodgateDateBoundaryTest(unittest.TestCase):
+    def test_multigame_header_date_in_out_of_range_zip(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive = root / '20250101.zip'
+            def game(year, move):
+                return (f'V2.2\nN+Alice\nN-Bob\n$START_TIME:{year}/01/02 10:00:00\n'
+                        f'PI\n+\n{move}\n-3334FU\n%TORYO\n')
+            with zipfile.ZipFile(archive, 'w') as file:
+                file.writestr('games.csa', game(2025, '+7776FU') + '/\n' + game(2026, '+2726FU'))
+            output = root / 'output.txt'
+            stats = extractor.run_extractor(root, output, source_kind='floodgate',
+                                             start_date='2026-01-02', end_date='2026-01-02')
+            self.assertEqual(stats.selected, 1)
+            self.assertEqual(output.read_text().splitlines(), ['startpos moves 2g2f 3c3d'])
+
     def test_multigame_header_date_in_out_of_range_daily_folder(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
