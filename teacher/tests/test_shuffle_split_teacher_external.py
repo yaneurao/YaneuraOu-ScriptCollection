@@ -3,12 +3,63 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "shuffle_split_teacher_external.py"
+sys.path.insert(0, str(SCRIPT.parent))
+import shuffle_split_teacher_external as shuffle
 
 
 class ShuffleSplitSafetyTests(unittest.TestCase):
+    def test_output_write_failure_does_not_delete_previous_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source, output = Path(directory) / 'source', Path(directory) / 'output'
+            source.mkdir()
+            output.mkdir()
+            (source / 'input.hcpe').write_bytes(bytes(range(38)))
+            existing = output / 'shuffled-00001.hcpe'
+            existing.write_bytes(b'previous')
+
+            def fail_after_partial_write(work_dir, staging, **kwargs):
+                (staging / 'shuffled-00001.hcpe').write_bytes(b'partial')
+                raise OSError('disk full')
+
+            with patch.object(sys, 'argv', [str(SCRIPT), str(source), str(output),
+                                           '--force', '--bucket-count', '2']), \
+                 patch.object(shuffle, 'write_shuffled_outputs', side_effect=fail_after_partial_write):
+                with self.assertRaisesRegex(OSError, 'disk full'):
+                    shuffle.main()
+            self.assertEqual(existing.read_bytes(), b'previous')
+            self.assertEqual(list(output.iterdir()), [existing])
+
+    def test_invalid_input_does_not_delete_previous_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source, output = Path(directory) / 'source', Path(directory) / 'output'
+            source.mkdir()
+            output.mkdir()
+            (source / 'bad.hcpe').write_bytes(b'incomplete')
+            existing = output / 'shuffled-00001.hcpe'
+            existing.write_bytes(b'previous')
+            result = subprocess.run([sys.executable, str(SCRIPT), str(source), str(output),
+                                     '--force', '--bucket-count', '2'], capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(existing.read_bytes(), b'previous')
+
+    def test_successful_force_replaces_outputs_and_removes_stale_parts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source, output = Path(directory) / 'source', Path(directory) / 'output'
+            source.mkdir()
+            output.mkdir()
+            (source / 'input.hcpe').write_bytes(bytes(range(38)))
+            (output / 'shuffled-00001.hcpe').write_bytes(b'previous')
+            (output / 'shuffled-00002.hcpe').write_bytes(b'stale')
+            result = subprocess.run([sys.executable, str(SCRIPT), str(source), str(output),
+                                     '--force', '--bucket-count', '2'], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((output / 'shuffled-00001.hcpe').read_bytes(), bytes(range(38)))
+            self.assertFalse((output / 'shuffled-00002.hcpe').exists())
+
     def test_separate_directories_preserve_all_records(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "source"

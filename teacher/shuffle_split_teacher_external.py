@@ -142,8 +142,6 @@ def ensure_output_dir(path: Path, *, force: bool, prefix: str, fmt: str) -> None
     if existing_outputs:
         if not force:
             raise FileExistsError(f"output files already exist in: {path} (use --force to overwrite)")
-        for output in existing_outputs:
-            output.unlink()
 
 
 def packed_position_xor_keys(records: np.ndarray, position_field: str, seed: int) -> np.ndarray:
@@ -333,17 +331,26 @@ def main() -> None:
             chunk_records=args.chunk_records,
             seed=args.seed,
         )
-        outputs = write_shuffled_outputs(
-            work_dir,
-            args.dst_teacher_folder,
-            fmt=fmt,
-            dtype=dtype,
-            prefix=args.prefix,
-            digits=args.digits,
-            bucket_count=args.bucket_count,
-            positions=args.positions,
-            seed=args.seed,
-        )
+        # Write on the destination filesystem and publish only after all
+        # buckets have been processed successfully.
+        with tempfile.TemporaryDirectory(prefix=".shuffle-output-", dir=args.dst_teacher_folder) as staging:
+            staged_outputs = write_shuffled_outputs(
+                work_dir,
+                Path(staging),
+                fmt=fmt,
+                dtype=dtype,
+                prefix=args.prefix,
+                digits=args.digits,
+                bucket_count=args.bucket_count,
+                positions=args.positions,
+                seed=args.seed,
+            )
+            outputs = [args.dst_teacher_folder / path.name for path in staged_outputs]
+            old_outputs = set(args.dst_teacher_folder.glob(f"{args.prefix}-*.{fmt}"))
+            for staged, output in zip(staged_outputs, outputs):
+                staged.replace(output)
+            for obsolete in old_outputs.difference(outputs):
+                obsolete.unlink()
         print(f"done: {total_records} positions -> {len(outputs)} files")
         for path in outputs:
             print(path)
