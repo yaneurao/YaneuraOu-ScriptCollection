@@ -14,6 +14,21 @@ from book_to_think_sfens import (BookMove, RootPosition, enumerate_leafs,
 
 
 class BookToThinkSfensSafetyTests(unittest.TestCase):
+    def test_raw_sfen_with_moves_preserves_history_in_leaf_output(self):
+        board = cshogi.Board()
+        start = board.sfen()
+        moves = ['7g7f', '3c3d']
+        for move in moves:
+            board.push_usi(move)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'roots.txt'
+            path.write_text(start + ' moves ' + ' '.join(moves) + '\n')
+            roots = read_roots(str(path))
+            self.assertEqual(roots[0].sfen_with_ply, board.sfen())
+            leafs, _ = enumerate_leafs({}, roots, include_leaf_moves=False,
+                                        flip_lookup=True, skip_illegal=False, progress_interval=0)
+            self.assertEqual(leafs[0].position_cmd, 'sfen ' + start + ' moves 7g7f 3c3d')
+
     def test_root_positions_accept_usi_whitespace_and_empty_moves(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'roots.txt'

@@ -113,6 +113,10 @@ def normalize_position_command(position_cmd: str, sfen_with_ply: str) -> str:
         return text
     if text.startswith("sfen "):
         return text
+    if " moves " in text or text.endswith(" moves"):
+        sfen, moves = parse_position_string(text)
+        base = board_from_sfen(sfen).sfen()
+        return f"sfen {base} moves" + (" " + " ".join(moves) if moves else "")
     return f"sfen {sfen_with_ply}"
 
 
