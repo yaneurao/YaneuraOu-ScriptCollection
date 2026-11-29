@@ -1,4 +1,7 @@
 from pathlib import Path
+import contextlib
+import io
+import random
 import subprocess
 import sys
 import tempfile
@@ -46,10 +49,118 @@ def run(master, source, output, mode='bidirectional'):
 
 
 class BookWithMasterTest(unittest.TestCase):
-    @unittest.expectedFailure
+    def test_cycle_candidates_match_brute_force_on_small_graphs(self):
+        rng = random.Random(763)
+        for case in range(80):
+            n = rng.randrange(2, 16)
+            adjacency = [[j for j in range(n) if rng.random() < 0.14] for _ in range(n)]
+            offsets = [0]
+            flat = []
+            for children in adjacency:
+                flat.extend(children)
+                offsets.append(len(flat))
+            class Book:
+                def __len__(self):
+                    return n
+            book = Book()
+            book.offsets = np.array(offsets, dtype=np.uint32)
+            book.moves = np.arange(len(flat), dtype=np.uint16)
+            book.original_flip = np.zeros(n, dtype=np.bool_)
+            edges = np.array(flat, dtype=np.uint32)
+            with contextlib.redirect_stdout(io.StringIO()):
+                roots, _, parents, _, _, ordinary = compact.input_search(book, edges, 0)
+                candidates, owner, links, _ = compact.cycle_root_candidates(book, edges, roots, ordinary, parents)
+            def reachable(start):
+                seen, pending = {start}, [start]
+                while pending:
+                    for child in adjacency[pending.pop()]:
+                        if child not in seen:
+                            seen.add(child)
+                            pending.append(child)
+                return seen
+            for root in roots[ordinary:]:
+                expected = {node for node in reachable(root) if root in reachable(node)} - {root}
+                actual = {node for node in candidates if owner[node] == root}
+                self.assertEqual(actual, expected, f'case={case}, root={root}, graph={adjacency}')
+                for node in actual:
+                    current = node
+                    for _ in range(n):
+                        current = int(links[current]) & compact.MASK
+                        if current == root:
+                            break
+                    else:
+                        self.fail(f'cycle candidate does not reach root: case={case}, node={node}')
+
+    def test_cycle_candidates_exclude_one_way_descendants(self):
+        from array import array
+        class Book:
+            offsets = np.array([0, 1, 3, 3], dtype=np.uint32)
+            moves = np.array([11, 22, 33], dtype=np.uint16)
+            def __len__(self):
+                return 3
+        # 0 -> 1 -> 0, with a one-way branch 1 -> 2.
+        edges = np.array([1, 0, 2], dtype=np.uint32)
+        parents = np.array([0, 0, 1], dtype=np.uint32)
+        candidates, owner, next_edge, next_move = compact.cycle_root_candidates(
+            Book(), edges, array('I', [0]), 0, parents)
+        self.assertEqual(list(candidates), [1])
+        self.assertEqual(int(owner[1]), 0)
+        self.assertEqual(int(next_edge[1]), 0)
+        self.assertEqual(int(next_move[1]), 22)
+        self.assertEqual(next_edge[2], compact.EMPTY)
+
+    def test_flipped_cycle_can_connect_through_a_nonrepresentative(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            master, source, output = root / 'master.db', root / 'source.db', root / 'out.txt'
+            prefix = ['7g7f', '3c3d']
+            cycle = ['5i6h', '5a6b', '6h5i', '6b5a']
+            write_db(master, [(position([]), [prefix[0]]), (position(prefix[:1]), [prefix[1]])])
+            entries = []
+            for i, move in enumerate(cycle):
+                sfen = position(prefix + cycle[:i])
+                flipped = flipped_sfen(sfen) + ' ' + sfen.split()[-1]
+                moves = [move] + (['9i9h'] if i == 0 else [])
+                entries.append((flipped, [flipped_move(item) for item in moves]))
+            leaf = position(prefix + ['9i9h'])
+            entries.append((flipped_sfen(leaf) + ' ' + leaf.split()[-1], []))
+            write_db(source, entries)
+            for mode in ('forward', 'bidirectional'):
+                with self.subTest(mode=mode):
+                    result = run(master, source, output, mode)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    lines = output.read_text().splitlines()
+                    self.assertEqual(len(lines), 1)
+                    self.assertTrue(lines[0].startswith('startpos moves '), lines)
+                    self.assertEqual(normalize_sfen_key(decode_position_string(lines[0])), normalize_sfen_key(leaf))
+
+    def test_multiple_cyclic_roots_connect_independently(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            master, source, output = root / 'master.db', root / 'source.db', root / 'out.txt'
+            prefixes = [['7g7f', '3c3d'], ['2g2f', '8c8d']]
+            cycle = ['5i6h', '5a6b', '6h5i', '6b5a']
+            write_db(master, [(position([]), [prefixes[0][0], prefixes[1][0]])] +
+                     [(position(prefix[:1]), [prefix[1]]) for prefix in prefixes])
+            entries = []
+            expected = set()
+            for prefix in prefixes:
+                entries.extend((position(prefix + cycle[:i]), [move] + (['9i9h'] if i == 0 else []))
+                               for i, move in enumerate(cycle))
+                leaf = position(prefix + ['9i9h'])
+                entries.append((leaf, []))
+                expected.add(normalize_sfen_key(leaf))
+            write_db(source, entries)
+            for mode in ('forward', 'bidirectional'):
+                with self.subTest(mode=mode):
+                    result = run(master, source, output, mode)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    lines = output.read_text().splitlines()
+                    self.assertEqual(len(lines), 2)
+                    self.assertTrue(all(line.startswith('startpos moves ') for line in lines), lines)
+                    self.assertEqual({normalize_sfen_key(decode_position_string(line)) for line in lines}, expected)
+
     def test_master_can_connect_through_any_position_in_a_root_cycle(self):
-        # Known limitation: the current algorithm only matches the arbitrarily
-        # chosen representative of a root cycle, not its other positions.
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             master, source, output = root / 'master.db', root / 'source.db', root / 'out.txt'
@@ -59,17 +170,19 @@ class BookWithMasterTest(unittest.TestCase):
                               (position(prefix[:1]), [prefix[1]])])
             entries = [(position(prefix + cycle[:i]), [move] + (['9i9h'] if i == 0 else []))
                        for i, move in enumerate(cycle)]
-            entries.append((position(prefix + ['9i9h']), []))
+            entries.append((position(prefix + ['9i9h']), ['8c8d']))
             write_db(source, entries)
-            for mode in ('forward', 'bidirectional'):
-                with self.subTest(mode=mode):
-                    result = run(master, source, output, mode)
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    lines = output.read_text().splitlines()
-                    self.assertEqual(len(lines), 1)
-                    self.assertTrue(lines[0].startswith('startpos moves '), lines)
-                    self.assertEqual(normalize_sfen_key(decode_position_string(lines[0])),
-                                     normalize_sfen_key(position(prefix + ['9i9h'])))
+            for master_path in (master, to_ybb(master)):
+                for source_path in (source, to_ybb(source)):
+                    for mode in ('forward', 'bidirectional'):
+                        with self.subTest(master=master_path.suffix, source=source_path.suffix, mode=mode):
+                            result = run(master_path, source_path, output, mode)
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                            lines = output.read_text().splitlines()
+                            self.assertEqual(len(lines), 1)
+                            self.assertTrue(lines[0].startswith('startpos moves '), lines)
+                            self.assertEqual(normalize_sfen_key(decode_position_string(lines[0])),
+                                             normalize_sfen_key(position(prefix + ['9i9h'])))
 
     def test_unmatched_duplicate_position_uses_earliest_ply(self):
         with tempfile.TemporaryDirectory() as directory:

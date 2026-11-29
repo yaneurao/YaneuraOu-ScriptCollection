@@ -345,7 +345,57 @@ def reverse_index(book, edges, total_nodes):
     return offsets, reverse_parents
 
 
-def connect_master(master, edges, source, roots, bidirectional, progress):
+def cycle_root_candidates(book, edges, roots, ordinary_roots, parents, progress=0):
+    """Find nodes in each root cycle and a path from each node back to its root."""
+    if ordinary_roots == len(roots):
+        return array('I'), None, None, None
+
+    # Compress the already built traversal forest without Python objects per
+    # node.  An ancestor from a different tree is not part of this root SCC.
+    owner = parents.copy()
+    while True:
+        next_owner = owner[owner]
+        if np.array_equal(owner, next_owner):
+            break
+        owner = next_owner
+    del next_owner
+
+    offsets, reverse_parents = reverse_index(book, edges, len(book))
+    next_edge = np.full(len(book), EMPTY, dtype=np.uint32)
+    next_move = np.zeros(len(book), dtype=np.uint16)
+    queue = np.empty(len(book), dtype=np.uint32)
+    candidates = array('I')
+    qread = qwrite = 0
+    for root in roots[ordinary_roots:]:
+        next_edge[root] = root
+        queue[qwrite] = root
+        qwrite += 1
+    while qread < qwrite:
+        node = int(queue[qread])
+        qread += 1
+        root = int(owner[node])
+        for parent_value in reverse_parents[int(offsets[node]):int(offsets[node + 1])]:
+            parent = int(parent_value)
+            if int(owner[parent]) != root or next_edge[parent] != EMPTY:
+                continue
+            for edge in range(int(book.offsets[parent]), int(book.offsets[parent + 1])):
+                encoded = int(edges[edge])
+                if encoded != int(EMPTY) and encoded & MASK == node:
+                    next_edge[parent] = encoded
+                    next_move[parent] = book.moves[edge]
+                    break
+            else:
+                raise ValueError('broken reverse edge')
+            candidates.append(parent)
+            queue[qwrite] = parent
+            qwrite += 1
+        if progress and qread % progress == 0:
+            print(f'  cyclic candidates visited={qread:,}', flush=True)
+    print(f'  additional cyclic root candidates={len(candidates):,}', flush=True)
+    return candidates, owner, next_edge, next_move
+
+
+def connect_master(master, edges, source, roots, bidirectional, progress, *, target_label='roots'):
     """Connect every reachable root, not just the first meeting point.
 
     In bidirectional mode the reverse pass marks all ancestors of all roots;
@@ -395,7 +445,7 @@ def connect_master(master, edges, source, roots, bidirectional, progress):
     orientation = np.zeros(total, dtype=np.bool_)
     def result():
         matched = int(np.count_nonzero(parents[target_nodes] != EMPTY))
-        print(f'  roots matched={matched:,}, unmatched={len(target_nodes) - matched:,}', flush=True)
+        print(f'  {target_label} matched={matched:,}, unmatched={len(target_nodes) - matched:,}', flush=True)
         return target_nodes, parents, parent_move, orientation
     board = cshogi.Board(); board.set_sfen(SFEN_START_PLY1)
     start_key, start_flip = key_and_flip(board)
@@ -468,12 +518,25 @@ def path_moves(book, parents, moves, orientation, node):
     return node, chain
 
 
-def write_results(output, source, roots, leaves, source_search, master, master_search, progress=100000):
+def select_root_connections(source, roots, candidates, cycle_owner, master_search):
+    target_nodes, master_parents, _, _ = master_search
+    root_ids = np.frombuffer(roots, dtype=np.uint32)
+    root_targets = np.full(len(source), EMPTY, dtype=np.uint32)
+    root_targets[root_ids] = target_nodes[:len(roots)]
+    root_candidates = np.full(len(source), EMPTY, dtype=np.uint32) if candidates else None
+    for index, candidate in enumerate(candidates, len(roots)):
+        root = int(cycle_owner[candidate])
+        target = int(target_nodes[index])
+        if master_parents[int(root_targets[root])] == EMPTY and master_parents[target] != EMPTY:
+            root_targets[root] = target
+            root_candidates[root] = candidate
+    return root_targets, root_candidates
+
+
+def write_results(output, source, roots, leaves, source_search, master, master_search,
+                  root_targets, root_candidates, cycle_next, cycle_moves, progress=100000):
     parents, moves, orientation = source_search
     target_nodes, master_parents, master_moves, master_orientation = master_search
-    # Index each source root without a Python dictionary.
-    root_targets = np.full(len(source), EMPTY, dtype=np.uint32)
-    root_targets[np.frombuffer(roots, dtype=np.uint32)] = target_nodes
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
     matched = unmatched = 0
@@ -492,11 +555,19 @@ def write_results(output, source, roots, leaves, source_search, master, master_s
                     command = 'sfen ' + ' '.join(fields)
                     unmatched += 1
                 else:
-                    if bool(master_orientation[target]) != bool(source.original_flip[root]):
+                    orientation_at_root = bool(master_orientation[target])
+                    cycle_tail = []
+                    candidate = root if root_candidates is None or root_candidates[root] == EMPTY else int(root_candidates[root])
+                    while candidate != root:
+                        cycle_tail.append(source.move_text(candidate, cycle_moves[candidate], orientation_at_root))
+                        encoded = int(cycle_next[candidate])
+                        orientation_at_root ^= bool(encoded & FLIP)
+                        candidate = encoded & MASK
+                    if orientation_at_root != bool(source.original_flip[root]):
                         tail = [flipped_move(move) for move in tail]
                     # Virtual targets can have a master parent, but no moves of their own.
                     _, head = path_moves(master, master_parents, master_moves, master_orientation, target)
-                    tail = head + tail
+                    tail = head + cycle_tail + tail
                     command = 'startpos'
                     matched += 1
                 if tail:
@@ -534,26 +605,39 @@ def main():
         raise ValueError('input book has no positions')
     source_edges = build_edges(source, progress=args.progress_interval)
     roots, leaves, source_parents, source_moves, source_orientation, ordinary_roots = input_search(source, source_edges, args.progress_interval)
+    candidates, cycle_owner, cycle_next, cycle_moves = cycle_root_candidates(
+        source, source_edges, roots, ordinary_roots, source_parents, args.progress_interval)
     del source_edges
     del source.moves, source.offsets
     root_mask = np.zeros(len(source), dtype=np.bool_)
     root_mask[np.frombuffer(roots, dtype=np.uint32)] = True
+    root_mask[np.frombuffer(candidates, dtype=np.uint32)] = True
     master = CompactBook(args.master, args.progress_interval)
     # The master's original ply and orientation are not needed for path reconstruction.
     del master.ply, master.original_flip
     master_edges = build_edges(master, source, root_mask, args.progress_interval) if args.search_mode == 'bidirectional' else None
     del root_mask
     search_start = time.monotonic()
-    master_search = connect_master(master, master_edges, source, roots, args.search_mode == 'bidirectional', args.progress_interval)
-    targets, master_parents, _, _ = master_search
-    unmatched_cycles = int(np.count_nonzero(master_parents[targets[ordinary_roots:]] == EMPTY))
+    all_candidates = array('I', roots)
+    all_candidates.extend(candidates)
+    master_search = connect_master(master, master_edges, source, all_candidates,
+                                   args.search_mode == 'bidirectional', args.progress_interval,
+                                   target_label='root candidates' if candidates else 'roots')
+    root_targets, root_candidates = select_root_connections(source, roots, candidates, cycle_owner, master_search)
+    if candidates:
+        roots_matched = int(np.count_nonzero(master_search[1][root_targets[np.frombuffer(roots, dtype=np.uint32)]] != EMPTY))
+        print(f'  roots matched={roots_matched:,}, unmatched={len(roots) - roots_matched:,}', flush=True)
+    del cycle_owner, candidates, all_candidates
+    _, master_parents, _, _ = master_search
+    cycle_root_ids = np.frombuffer(roots, dtype=np.uint32)[ordinary_roots:]
+    unmatched_cycles = int(np.count_nonzero(master_parents[root_targets[cycle_root_ids]] == EMPTY))
     if unmatched_cycles:
-        print(f'warning: {unmatched_cycles:,} cyclic input roots were not matched; '
-              'the master may reach another position in those cycles', file=sys.stderr, flush=True)
+        print(f'warning: {unmatched_cycles:,} cyclic input roots were not matched', file=sys.stderr, flush=True)
     print(f'master search time: {time.monotonic() - search_start:.1f}s', flush=True)
     del master_edges
     write_results(args.output, source, roots, leaves,
-                  (source_parents, source_moves, source_orientation), master, master_search, args.progress_interval)
+                  (source_parents, source_moves, source_orientation), master, master_search,
+                  root_targets, root_candidates, cycle_next, cycle_moves, args.progress_interval)
     print(f'elapsed: {time.monotonic() - start:.1f}s', flush=True)
 
 
