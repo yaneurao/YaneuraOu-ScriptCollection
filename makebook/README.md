@@ -544,7 +544,7 @@ python3 convert_from_apery.py input.bin output.ybb
 
 - やねうら王定跡DB `.db` / `.ybb`
 
-`Apery定跡` は ponder を持たないため、変換時に次局面の定跡 bestmove を ponder として補完します。局面探索は初期局面から行います。
+`Apery定跡` は ponder を持たないため、変換時に次局面の定跡 bestmove を ponder として補完します。局面探索は初期局面から行い、同じ局面に複数の手順で到達した場合は、探索で見つかった最短の手数で出力します。
 
 オプション:
 

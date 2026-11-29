@@ -123,7 +123,8 @@ def convert_from_apery(src: str, dst: str, unreg_depth: int) -> None:
 
     apery_book = read_apery_entries(src)
     book: dict[str, list[BookMove]] = {}
-    seen: set[str] = set()
+    seen: dict[str, int] = {}
+    book_positions: dict[str, str] = {}
     collisions = 0
 
     def report() -> None:
@@ -137,13 +138,21 @@ def convert_from_apery(src: str, dst: str, unreg_depth: int) -> None:
         nonlocal collisions
 
         sfen = board.sfen()
-        if unreg_depth == unreg_depth_current:
-            sfen_for_key = BookLib.trim_number(sfen)
-            if sfen_for_key in seen:
-                return
-            seen.add(sfen_for_key)
+        sfen_for_key = BookLib.trim_number(sfen)
+        ply = int(sfen.rsplit(' ', 1)[1])
+
+        def visit() -> bool:
+            old_ply = seen.get(sfen_for_key)
+            if old_ply is not None and old_ply <= ply:
+                return False
+            seen[sfen_for_key] = ply
             if len(seen) % 100000 == 0:
                 report()
+            return True
+
+        if unreg_depth == unreg_depth_current:
+            if not visit():
+                return
 
         entries = apery_book.get(int(board.book_key()), [])
         if not entries:
@@ -151,12 +160,8 @@ def convert_from_apery(src: str, dst: str, unreg_depth: int) -> None:
                 return
         else:
             if unreg_depth != unreg_depth_current:
-                sfen_for_key = BookLib.trim_number(sfen)
-                if sfen_for_key in seen:
+                if not visit():
                     return
-                seen.add(sfen_for_key)
-                if len(seen) % 100000 == 0:
-                    report()
 
             if any(not is_legal_move16(board, entry.move) for entry in entries):
                 collisions += 1
@@ -170,6 +175,10 @@ def convert_from_apery(src: str, dst: str, unreg_depth: int) -> None:
         if not entries:
             return
 
+        previous_sfen = book_positions.get(sfen_for_key)
+        if previous_sfen is not None and previous_sfen != sfen:
+            del book[previous_sfen]
+        book_positions[sfen_for_key] = sfen
         for entry in entries:
             insert_book_move(
                 book,

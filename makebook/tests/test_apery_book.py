@@ -1,5 +1,6 @@
 import contextlib
 import io
+import os
 import sys
 import tempfile
 import unittest
@@ -18,8 +19,8 @@ from YaneuraOuBookLib import read_yaneuraou_book, trim_number
 class AperyBookTests(unittest.TestCase):
     def test_ponder_follows_transpositions_and_cycles(self):
         cases = (
-            ([['1g1f', '5a5b', '5i5h', '3c3d', '5h5i', '5b5a', '2g2f', '7c7d'],
-              ['2g2f', '3c3d', '1g1f', '7c7d']], ['2g2f', '3c3d'], '1g1f', '7c7d'),
+            ([['1g1f', '5a5b', '5i5h', '3c3d', '5h5i', '5b5a', '2g2f', '7c7d', '9g9f'],
+              ['2g2f', '3c3d', '1g1f', '7c7d', '9g9f']], ['2g2f', '3c3d'], '1g1f', '7c7d'),
             ([['5i5h', '5a5b', '5h5i', '5b5a']],
              ['5i5h', '5a5b', '5h5i'], '5b5a', '5i5h'),
         )
@@ -45,6 +46,12 @@ class AperyBookTests(unittest.TestCase):
                              if trim_number(sfen) == trim_number(parent.sfen()))
                 selected = next(move for move in moves if move.move == selected_move)
                 self.assertEqual(selected.ponder, expected_ponder)
+                if len(lines) == 2:
+                    parent.push_usi(selected_move)
+                    self.assertIn(parent.sfen(), book)
+                    self.assertEqual(book[parent.sfen()][0].move_count, 2)
+                    parent.push_usi(expected_ponder)
+                    self.assertIn(parent.sfen(), book)
 
     def test_changed_apery_input_preserves_existing_output(self):
         for change in ('append', 'truncate', 'replace'):
@@ -142,4 +149,3 @@ class AperyBookTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
-import os
