@@ -752,13 +752,13 @@ def extract_lha_archive_with_external(
     for member in expected_members or ():
         if should_skip_archive_member(member.output_name):
             continue
-        source = safe_archive_member_path(staging_dir, member.output_name)
+        safe_archive_member_path(staging_dir, member.output_name)
         destination = safe_archive_member_path(output_dir, member.output_name)
         key = os.path.normcase(str(destination.resolve()))
         if key in seen:
             raise DownloadError(f"アーカイブ内の出力先が重複しています: {member.output_name}")
         seen.add(key)
-        expected.append((member, source))
+        expected.append((member, key))
     command = find_external_lha_extract_command(archive_path, staging_dir)
     if command is None:
         raise DownloadError(
@@ -773,17 +773,11 @@ def extract_lha_archive_with_external(
         detail = (completed.stderr or completed.stdout).strip()
         raise DownloadError(f"外部展開コマンドが失敗しました: {detail}")
 
-    for member, source in expected:
-        safe_archive_member_path(staging_dir, member.output_name)
-        if not source.is_file():
-            raise DownloadError(f"アーカイブの項目を展開できませんでした: {member.output_name}")
-        if member.size is not None and source.stat().st_size != member.size:
-            raise DownloadError(f"アーカイブの展開サイズが一致しません: {member.output_name}")
-
     def on_scan_error(error: OSError) -> None:
         raise error
 
     files = []
+    extracted_by_target = {}
     for directory, _dirs, names in os.walk(staging_dir, onerror=on_scan_error):
         for name in names:
             source = Path(directory) / name
@@ -793,22 +787,33 @@ def extract_lha_archive_with_external(
             safe_archive_member_path(staging_dir, member_name)
             try:
                 if stat.S_ISREG(source.stat().st_mode):
-                    files.append(source)
+                    output_name = "/".join(sanitize_archive_path_part(part)
+                                           for part in PurePosixPath(member_name).parts)
+                    destination = safe_archive_member_path(output_dir, output_name)
+                    key = os.path.normcase(str(destination.resolve()))
+                    if key in extracted_by_target:
+                        raise DownloadError(f"アーカイブ内の出力先が重複しています: {output_name}")
+                    extracted_by_target[key] = source
+                    files.append((source, output_name, destination))
             except FileNotFoundError:
                 if not source.is_symlink():
                     raise
     files.sort()
+    for member, key in expected:
+        source = extracted_by_target.get(key)
+        if source is None:
+            raise DownloadError(f"アーカイブの項目を展開できませんでした: {member.output_name}")
+        if member.size is not None and source.stat().st_size != member.size:
+            raise DownloadError(f"アーカイブの展開サイズが一致しません: {member.output_name}")
     if log is not None:
         log(f"files        : {len(files)}\n")
         log(f"output       : {output_dir}\n")
 
     downloaded = 0
     skipped = 0
-    for index, source in enumerate(files, 1):
+    for index, (source, member_name, destination) in enumerate(files, 1):
         if stop_requested(should_stop):
             break
-        member_name = source.relative_to(staging_dir).as_posix()
-        destination = safe_archive_member_path(output_dir, member_name)
         existing_size = destination.stat().st_size if destination.exists() else None
         if existing_size == source.stat().st_size and not overwrite:
             skipped += 1

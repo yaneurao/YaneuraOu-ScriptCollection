@@ -16,6 +16,34 @@ import shogidb2_kif_downloader as shogidb2
 
 
 class DownloadTemporaryTests(unittest.TestCase):
+    @unittest.skipIf(os.name == 'nt', 'Windows cannot create filenames containing ? or *')
+    def test_external_lha_sanitizes_names_and_detects_collisions(self):
+        for collision in (False, True):
+            with self.subTest(collision=collision), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                output, work = root / 'output', root / 'work'
+                output.mkdir()
+                work.mkdir()
+                existing = output / 'a_.csa'
+                existing.write_bytes(b'old')
+                members = [wcsc.LhaMember('a?.csa', 'a_.csa', 4)]
+                def extract(*args, **kwargs):
+                    staging = work / 'external-extract'
+                    (staging / 'a?.csa').write_bytes(b'full')
+                    if collision:
+                        (staging / 'a*.csa').write_bytes(b'also')
+                    return Mock(returncode=0)
+                with patch.object(wcsc, 'find_external_lha_extract_command', return_value=['fake']), \
+                     patch.object(wcsc.subprocess, 'run', side_effect=extract):
+                    if collision:
+                        with self.assertRaisesRegex(wcsc.DownloadError, '重複'):
+                            wcsc.extract_lha_archive_with_external(root / 'input.lzh', output, work, True, None,
+                                                                   expected_members=members)
+                    else:
+                        self.assertEqual(wcsc.extract_lha_archive_with_external(
+                            root / 'input.lzh', output, work, True, None, expected_members=members), (1, 1, 0))
+                self.assertEqual(existing.read_bytes(), b'old' if collision else b'full')
+
     def test_external_lha_valid_members_are_published(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
