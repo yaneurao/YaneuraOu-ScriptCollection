@@ -303,17 +303,31 @@ std::optional<std::string> string_field(const std::string& object, const std::st
     throw std::runtime_error("unterminated string for " + name);
 }
 
-std::optional<long long> number_field(const std::string& object, const std::string& name)
+std::optional<std::uint64_t> unsigned_integer_field(const std::string& object, const std::string& name,
+                                                     std::uint64_t minimum, std::uint64_t maximum)
 {
-    const auto pos = field_value_position(object, name);
-    if (!pos)
+    const auto found = field_value_position(object, name);
+    if (!found)
         return std::nullopt;
-    std::size_t end = *pos;
-    if (end < object.size() && object[end] == '-') ++end;
-    const auto digits = end;
-    while (end < object.size() && std::isdigit(static_cast<unsigned char>(object[end]))) ++end;
-    if (end == digits) return std::nullopt;
-    return std::stoll(object.substr(*pos, end - *pos));
+    auto end = *found;
+    while (end < object.size() && !std::isspace(static_cast<unsigned char>(object[end]))
+           && object[end] != ',' && object[end] != '}' && object[end] != ']')
+        ++end;
+    const auto text = object.substr(*found, end - *found);
+    try
+    {
+        if (!text.empty() && text[0] != '-')
+        {
+            const auto prefix = text[0] == '+' ? 1u : 0u;
+            const bool hex = text.compare(prefix, 2, "0x") == 0 || text.compare(prefix, 2, "0X") == 0;
+            std::size_t parsed = 0;
+            const auto value = std::stoull(text, &parsed, hex ? 16 : 10);
+            if (parsed == text.size() && value >= minimum && value <= maximum)
+                return static_cast<std::uint64_t>(value);
+        }
+    }
+    catch (const std::exception&) {}
+    throw std::runtime_error("invalid integer for " + name + ": " + text);
 }
 
 std::optional<std::uint32_t> positive_u32_field(const std::string& object, const std::string& name)
@@ -388,14 +402,14 @@ std::vector<EngineConfig> load_engine_settings(const std::filesystem::path& path
         config.path = *path_value;
         config.name = string_field(object, "name").value_or(filename_stem_or_default(config.path, "engine"));
 
-        if (auto value = number_field(object, "nodes"))
-            config.nodes = static_cast<std::uint64_t>(std::max<long long>(1, *value));
-        if (auto value = number_field(object, "multi"))
-            config.multi = static_cast<int>(std::max<long long>(1, *value));
-        if (auto value = number_field(object, "multipv"))
-            config.multipv = static_cast<int>(std::max<long long>(1, *value));
-        if (auto value = number_field(object, "multipv_delta"))
-            config.multipv_delta = static_cast<int>(std::max<long long>(0, *value));
+        if (auto value = unsigned_integer_field(object, "nodes", 1, std::numeric_limits<std::uint64_t>::max()))
+            config.nodes = *value;
+        if (auto value = unsigned_integer_field(object, "multi", 1, std::numeric_limits<int>::max()))
+            config.multi = static_cast<int>(*value);
+        if (auto value = unsigned_integer_field(object, "multipv", 1, std::numeric_limits<int>::max()))
+            config.multipv = static_cast<int>(*value);
+        if (auto value = unsigned_integer_field(object, "multipv_delta", 0, std::numeric_limits<int>::max()))
+            config.multipv_delta = static_cast<int>(*value);
 
         engines.push_back(std::move(config));
     }

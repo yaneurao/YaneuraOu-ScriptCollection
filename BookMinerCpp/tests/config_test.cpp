@@ -88,4 +88,36 @@ int main(int argc, char** argv)
     if (engines.size() != 1 || engines[0].path != "engine one"
         || engines[0].name != "test//name nodes: 2" || engines[0].nodes != 100)
         throw std::runtime_error("engine JSON5 strings were not decoded correctly");
+    {
+        std::ofstream out(path);
+        out << "[{path: 'engine', nodes: 0x1000, multi: +2, multipv: 4, multipv_delta: 0}]";
+    }
+    const auto numeric_engines = bookminer::load_engine_settings(path);
+    if (numeric_engines.size() != 1 || numeric_engines[0].nodes != 4096
+        || numeric_engines[0].multi != 2 || numeric_engines[0].multipv_delta != 0)
+        throw std::runtime_error("engine JSON5 integer fields were not parsed correctly");
+    for (const char* name : {"nodes", "multi", "multipv", "multipv_delta"})
+    {
+        for (const char* value : {"-1", "1.5", "true", "12oops", "18446744073709551616"})
+        {
+            { std::ofstream out(path); out << "[{path: 'engine', " << name << ": " << value << "}]"; }
+            try { (void)bookminer::load_engine_settings(path); }
+            catch (const std::exception&) { continue; }
+            throw std::runtime_error(std::string("invalid engine integer accepted for ") + name + ": " + value);
+        }
+    }
+    for (const char* name : {"multi", "multipv", "multipv_delta"})
+    {
+        { std::ofstream out(path); out << "[{path: 'engine', " << name << ": 2147483648}]"; }
+        try { (void)bookminer::load_engine_settings(path); }
+        catch (const std::exception&) { continue; }
+        throw std::runtime_error(std::string("oversized engine integer accepted for ") + name);
+    }
+    for (const char* name : {"nodes", "multi", "multipv"})
+    {
+        { std::ofstream out(path); out << "[{path: 'engine', " << name << ": 0}]"; }
+        try { (void)bookminer::load_engine_settings(path); }
+        catch (const std::exception&) { continue; }
+        throw std::runtime_error(std::string("zero engine integer accepted for ") + name);
+    }
 }
