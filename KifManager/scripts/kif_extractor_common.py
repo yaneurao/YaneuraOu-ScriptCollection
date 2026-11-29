@@ -486,12 +486,7 @@ def extract_archive(archive: Path, destination: Path) -> None:
 def safe_extract_zip(archive: zipfile.ZipFile, destination: Path) -> None:
     members = [member for member in archive.infolist() if not member.is_dir()]
     validate_archive_member_paths((member.filename for member in members), destination, "zip")
-    targets: set[str] = set()
-    for member in members:
-        target = os.path.normcase(str((destination / member.filename).resolve()))
-        if target in targets:
-            raise RuntimeError(f"duplicate zip member path: {member.filename}")
-        targets.add(target)
+    validate_unique_archive_member_paths((member.filename for member in members), destination, "zip")
     progress = CountProgress("解凍中", len(members))
     for index, member in enumerate(members, 1):
         target = destination / member.filename
@@ -517,6 +512,7 @@ def extract_7z_with_py7zr(archive: Path, destination: Path) -> None:
             member_names = z.getnames()
             file_names = [info.filename for info in z.list() if getattr(info, "is_file", False)]
             validate_archive_member_paths(member_names, destination, "7z")
+            validate_unique_archive_member_paths(file_names, destination, "7z")
             z.extractall(path=destination, callback=make_7z_progress_callback(ExtractCallback, file_names))
     except Exception as exc:
         raise RuntimeError(f".7zの展開に失敗しました: {archive}: {exc}") from exc
@@ -560,6 +556,15 @@ def validate_archive_member_paths(member_names: Iterable[str], destination: Path
         target = (destination / member_name).resolve()
         if destination_root != target and destination_root not in target.parents:
             raise RuntimeError(f"unsafe {archive_kind} member path: {member_name}")
+
+
+def validate_unique_archive_member_paths(member_names: Iterable[str], destination: Path, archive_kind: str) -> None:
+    targets: set[str] = set()
+    for member_name in member_names:
+        target = os.path.normcase(str((destination / member_name).resolve()))
+        if target in targets:
+            raise RuntimeError(f"duplicate {archive_kind} member path: {member_name}")
+        targets.add(target)
 
 
 def load_player_patterns(path: Path | None) -> list[re.Pattern[str]]:

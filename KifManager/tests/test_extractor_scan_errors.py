@@ -12,6 +12,29 @@ import kif_extractor_common as extractor
 
 
 class ExtractorScanErrorsTest(unittest.TestCase):
+    def test_duplicate_7z_paths_do_not_silently_drop_a_game(self):
+        try:
+            import py7zr
+        except ImportError:
+            self.skipTest('py7zr unavailable')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'input'
+            source.mkdir()
+            first = root / 'first.csa'
+            second = root / 'second.csa'
+            first.write_text('V2.2\nN+Alice\nN-Bob\nPI\n+\n+7776FU\n%TORYO\n')
+            second.write_text(first.read_text().replace('+7776FU', '+2726FU'))
+            with py7zr.SevenZipFile(source / 'games.7z', 'w') as archive:
+                archive.write(first, arcname='game.csa')
+                archive.write(second, arcname='game.csa')
+            output = root / 'output.txt'
+            output.write_text('previous result\n')
+            with patch.object(Path, 'cwd', return_value=root):
+                with self.assertRaisesRegex(RuntimeError, 'duplicate 7z member path'):
+                    extractor.run_extractor(source, output)
+            self.assertEqual(output.read_text(), 'previous result\n')
+
     def test_duplicate_zip_paths_do_not_silently_drop_a_game(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
