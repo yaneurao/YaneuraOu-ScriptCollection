@@ -341,7 +341,7 @@ std::optional<std::pair<int, std::uint16_t>> get_best(const bookminer::PositionI
     const bookminer::MoveInfo* best = nullptr;
     for (const auto& move : position.moves)
     {
-        if (best == nullptr || move.eval > best->eval)
+        if (bookminer::is_board_move(move.move16) && (best == nullptr || move.eval > best->eval))
             best = &move;
     }
     if (best == nullptr)
@@ -555,13 +555,15 @@ std::vector<std::string> thinking_candidate_moves(
     if (peta_cut_by_eval_limit(position, false, sfen_with_ply, eval_limit, &book, true, nullptr))
         return {};
 
-    const std::size_t limit = move_limit.has_value()
-        ? std::min<std::size_t>(*move_limit, position.moves.size())
-        : position.moves.size();
     std::vector<std::string> candidate_moves;
-    for (std::size_t i = 0; i < limit; ++i)
+    std::size_t playable_count = 0;
+    for (const auto& move_info : position.moves)
     {
-        const auto& move_info = position.moves[i];
+        if (!bookminer::is_board_move(move_info.move16))
+            continue;
+        if (move_limit && playable_count >= *move_limit)
+            break;
+        ++playable_count;
         if (std::abs(static_cast<int>(move_info.eval)) > eval_limit && move_info.move16 != best->second)
             continue;
         candidate_moves.push_back(bookminer::move16_to_usi(move_info.move16));

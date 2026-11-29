@@ -2041,15 +2041,20 @@ class EngineManager:
         """
         best line/branchで辿ってよい候補手を、評価値条件つきで返す。
         """
-        besteval, bestmove = get_best(position_info)
+        playable = [move for move in position_info.moveinfos
+                    if move.move not in OPPONENT_NON_BOARD_MOVES and isinstance(move.eval, int)]
+        if not playable:
+            return []
+        playable_position = PositionInfo(playable, position_info.ply)
+        besteval, bestmove = get_best(playable_position)
         if besteval is None:
             return []
         if abs(besteval) > eval_limit and (
                 book is None or sfen_with_ply is None or
-                peta_cut_by_eval_limit(position_info, False, sfen_with_ply, eval_limit, book, True)):
+                peta_cut_by_eval_limit(playable_position, False, sfen_with_ply, eval_limit, book, True)):
             return []
 
-        moveinfos = position_info.moveinfos if move_limit is None else position_info.moveinfos[:move_limit]
+        moveinfos = playable if move_limit is None else playable[:move_limit]
         candidate_moves : list[MoveStr] = []
         for moveinfo in moveinfos:
             eval = moveinfo.eval

@@ -424,6 +424,22 @@ class EngineProtocolTests(unittest.TestCase):
         book.body[miner.trim_sfen(board.sfen())] = miner.PositionInfo([miner.MoveInfo('3c3d', 0)], 2)
         self.assertEqual(manager.get_thinking_candidate_moves(position, 400, None, book, miner.SFEN_START_PLY1), ['7g7f'])
 
+    def test_mining_candidates_ignore_special_moves_before_ranking(self):
+        manager = object.__new__(miner.EngineManager)
+        book = miner.Book()
+        for special in ('none', 'None', '0000', 'null', 'pass', 'resign', 'win'):
+            with self.subTest(move=special):
+                position = miner.PositionInfo([miner.MoveInfo(special, 500),
+                                               miner.MoveInfo('7g7f', 10),
+                                               miner.MoveInfo('2g2f', 0)], 1)
+                self.assertEqual(manager.get_thinking_candidate_moves(
+                    position, 400, 1, book, miner.SFEN_START_PLY1), ['7g7f'])
+                self.assertEqual(manager.get_thinking_candidate_moves(
+                    position, 400, None, book, miner.SFEN_START_PLY1), ['7g7f', '2g2f'])
+                only_special = miner.PositionInfo([miner.MoveInfo(special, 0)], 1)
+                self.assertEqual(manager.get_thinking_candidate_moves(
+                    only_special, 400, 1, book, miner.SFEN_START_PLY1), [])
+
     def test_consecutive_search_uses_configured_ratio(self):
         manager = object.__new__(miner.EngineManager)
         manager.book_miner_settings = miner.BookMinerSettings(consecutive_node_ratio=0.45)

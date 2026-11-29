@@ -834,6 +834,25 @@ int main(int argc, char** argv)
             throw std::runtime_error("eval_limit ignored flipped explored child behind empty entry");
     }
     {
+        bookminer::BookStore book;
+        for (const auto* special : {"none", "null", "resign", "win"})
+        {
+            bookminer::PositionInfo position;
+            position.moves = {{bookminer::move16_from_usi(special), 500, 0},
+                              {bookminer::move16_from_usi("7g7f"), 10, 0},
+                              {bookminer::move16_from_usi("2g2f"), 0, 0}};
+            const auto first = thinking_candidate_moves(position, 400, 1, book, bookminer::StartSfenPly1);
+            if (first != std::vector<std::string>{"7g7f"})
+                throw std::runtime_error("special move affected mining candidate ranking");
+            const auto all = thinking_candidate_moves(position, 400, std::nullopt, book, bookminer::StartSfenPly1);
+            if (all != std::vector<std::string>{"7g7f", "2g2f"})
+                throw std::runtime_error("special move was included in mining candidates");
+            position.moves.resize(1);
+            if (!thinking_candidate_moves(position, 400, 1, book, bookminer::StartSfenPly1).empty())
+                throw std::runtime_error("special-only position has a mining candidate");
+        }
+    }
+    {
         bookminer::BookStore peta, normal;
         auto board = bookminer::SfenPosition::from_sfen(bookminer::StartSfenPly1);
         peta.merge_position(board.sfen_with_ply(), 1, {{bookminer::move16_from_usi("7g7f"), 500, 0}});
