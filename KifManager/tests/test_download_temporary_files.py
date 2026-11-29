@@ -667,6 +667,21 @@ class DownloadTemporaryTests(unittest.TestCase):
                     path.write_text(contents)
                     self.assertEqual(floodgate.is_complete_csa_file(path), expected)
 
+    def test_floodgate_completed_csa_outcomes_skip_network(self):
+        for terminal in ('%TSUMI', '%+ILLEGAL_ACTION', '%-ILLEGAL_ACTION'):
+            with self.subTest(terminal=terminal), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / 'game.csa'
+                path.write_text(f'PI\n+\n+7776FU\n{terminal}\n')
+                self.assertTrue(floodgate.is_complete_csa_file(path))
+                with patch.object(floodgate, 'fetch_content_length') as head, \
+                     patch.object(floodgate, 'download_to_file') as download:
+                    written, skipped, _, _ = floodgate.download_changed_file(
+                        'https://example.test/game.csa', path, 1, None)
+                self.assertTrue(skipped)
+                self.assertEqual(written, 0)
+                head.assert_not_called()
+                download.assert_not_called()
+
     def test_partial_multigame_is_not_skipped_as_complete(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / 'game.csa'

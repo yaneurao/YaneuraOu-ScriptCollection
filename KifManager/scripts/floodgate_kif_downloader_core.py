@@ -33,6 +33,9 @@ CSA_TERMINAL_MARKERS = {
     "%HIKIWAKE",
     "%MATTA",
     "%ILLEGAL_MOVE",
+    "%+ILLEGAL_ACTION",
+    "%-ILLEGAL_ACTION",
+    "%TSUMI",
     "%TIME_UP",
 }
 
