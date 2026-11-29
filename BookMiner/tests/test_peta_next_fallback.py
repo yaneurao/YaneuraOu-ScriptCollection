@@ -16,6 +16,45 @@ spec.loader.exec_module(miner)
 
 
 class PetaNextFallbackTest(unittest.TestCase):
+    def test_next_treats_none_as_missing_and_uses_normal_fallback(self):
+        peta, normal = miner.Book(), miner.Book()
+        peta.body[miner.SFEN_START] = miner.PositionInfo([miner.MoveInfo('none', 100, 0)], 1)
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(miner, 'peta_book', peta), patch.object(miner, 'BOOK_DIR', directory):
+            roots = Path(directory) / 'roots.txt'
+            roots.write_text('startpos\n')
+            output = Path(directory) / 'think_sfens.txt'
+            miner.peta_next(0, 10, 200, str(roots))
+            self.assertTrue(any(line.startswith('startpos,') for line in output.read_text().splitlines()))
+
+            normal.body[miner.SFEN_START] = miner.PositionInfo([miner.MoveInfo('7g7f', 0, 0)], 1)
+            miner.peta_next(0, 10, 200, str(roots), fallback_book=normal)
+            self.assertIn('startpos moves 7g7f', output.read_text())
+
+            normal.body[miner.SFEN_START].moveinfos[0].eval = 500
+            board = miner.cshogi.Board()
+            board.push_usi('7g7f')
+            normal.body[miner.trim_sfen(board.sfen())] = miner.PositionInfo([miner.MoveInfo('3c3d', 0, 0)], 2)
+            miner.peta_next(0, 10, 200, str(roots), eval_limit=400, fallback_book=normal)
+            self.assertIn('startpos moves 7g7f 3c3d', output.read_text())
+
+            peta.body[miner.SFEN_START].moveinfos.append(miner.MoveInfo('2g2f', 0, 0))
+            miner.peta_next(0, 10, 200, str(roots))
+            self.assertIn('startpos moves 2g2f', output.read_text())
+
+    def test_next_uses_flipped_peta_behind_none(self):
+        peta = miner.Book()
+        start = miner.SFEN_START
+        peta.body[start] = miner.PositionInfo([miner.MoveInfo('none', 100, 0)], 1)
+        peta.body[miner.flipped_sfen(start)] = miner.PositionInfo([
+            miner.MoveInfo(miner.flipped_move('7g7f'), 0, 0)], 1)
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(miner, 'peta_book', peta), patch.object(miner, 'BOOK_DIR', directory):
+            roots = Path(directory) / 'roots.txt'
+            roots.write_text('startpos\n')
+            miner.peta_next(0, 10, 200, str(roots))
+            self.assertIn('startpos moves 7g7f', (Path(directory) / 'think_sfens.txt').read_text())
+
     def test_opponent_accepts_leaf_exactly_at_max_step(self):
         peta = miner.Book()
         peta.body[miner.SFEN_START] = miner.PositionInfo([miner.MoveInfo('7g7f', 0, 0)], 1)

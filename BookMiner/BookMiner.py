@@ -3313,8 +3313,8 @@ def is_refuted_move_by_peta_impact(
 
 def find_peta_next_position(peta:Book, fallback:Book|None, sfen:Sfen,
                             cancel:Event|None = None)->tuple[PositionInfo|None, bool]:
-    position, flipped = find_peta_position_with_flip(peta, sfen)
-    if position is not None and position.moveinfos:
+    position, flipped = find_playable_peta_position_with_flip(peta, sfen)
+    if position is not None:
         return position, flipped
     if fallback is not None:
         # 掘削スレッドが更新する通常DBは、ロック中に局面単位でコピーする。
@@ -3324,9 +3324,11 @@ def find_peta_next_position(peta:Book, fallback:Book|None, sfen:Sfen,
             check_peta_next_cancel(cancel)
             normal, normal_flipped = find_considered_book_position_with_flip(fallback, sfen)
             if normal is not None and has_considered(normal):
-                moves = [MoveInfo(m.move, m.eval, m.depth) for m in normal.moveinfos]
+                moves = [MoveInfo(m.move, m.eval, m.depth) for m in normal.moveinfos
+                         if m.move not in ('none', 'None') and isinstance(m.eval, int)]
                 moves.sort(key=lambda m: m.eval if isinstance(m.eval, int) else -float('inf'), reverse=True)
-                return PositionInfo(moves, normal.ply), normal_flipped
+                if moves:
+                    return PositionInfo(moves, normal.ply), normal_flipped
         finally:
             fallback.lock.release()
     return position, flipped
@@ -3528,8 +3530,8 @@ def peta_next(
                     # なぜ指し手が登録されていない局面が定跡に書き出されているのであろうか…。
                     continue
 
-                peta_position, _ = find_peta_position_with_flip(peta_book, sfen)
-                normal_position = peta_position is None or not peta_position.moveinfos
+                peta_position, _ = find_playable_peta_position_with_flip(peta_book, sfen)
+                normal_position = peta_position is None
                 if peta_cut_by_eval_limit(position_info, flipped_bookhit, sfen_with_ply, eval_limit,
                                           fallback_book, normal_position, cancel):
                     continue
@@ -3570,7 +3572,7 @@ def peta_next(
                             next_output, next_ancestors = f'sfen {next_sfen}', frozenset()
 
                         if refutation_book is not None:
-                            next_position_info, _ = find_peta_position_with_flip(peta_book, next_sfen_trimmed)
+                            next_position_info, _ = find_playable_peta_position_with_flip(peta_book, next_sfen_trimmed)
                             if next_position_info is None or not next_position_info.moveinfos:
                                 if (
                                     move_index == 0
@@ -3717,10 +3719,10 @@ def load_peta_root_positions(start_sfens_path:str, cancel:Event|None = None)->li
     return root_positions
 
 
-def find_peta_rejoin_position_with_flip(sfen:Sfen)->tuple[PositionInfo|None, bool]:
+def find_playable_peta_position_with_flip(book:Book, sfen:Sfen)->tuple[PositionInfo|None, bool]:
     for flipped in (False, True):
         key = flipped_sfen(sfen) if flipped else sfen
-        position = peta_book.body.get(key)
+        position = book.body.get(key)
         if position is None:
             continue
         playable = [move for move in position.moveinfos
@@ -3745,7 +3747,7 @@ def peta_leaf_rejoins_peta_book(
         next_board = cshogi.Board(sfen_with_ply)
         next_board.push(move32)
         next_sfen, _ = trim_sfen_ply(next_board.sfen())
-        position_info, _ = find_peta_rejoin_position_with_flip(next_sfen)
+        position_info, _ = find_playable_peta_position_with_flip(peta_book, next_sfen)
         if position_info is None:
             continue
 
@@ -3807,7 +3809,7 @@ def peta_rejoin(
             if ply >= max_book_ply:
                 continue
 
-            position_info, _ = find_peta_rejoin_position_with_flip(sfen)
+            position_info, _ = find_playable_peta_position_with_flip(peta_book, sfen)
             if position_info is None or not position_info.moveinfos:
                 total_leaf_nodes += 1
                 if peta_leaf_rejoins_peta_book(sfen_with_ply, None, eval_drop) and add_unique_peta_leaf(
@@ -3844,7 +3846,7 @@ def peta_rejoin(
                 if ply >= max_book_ply:
                     continue
 
-                position_info, flipped_bookhit = find_peta_rejoin_position_with_flip(sfen)
+                position_info, flipped_bookhit = find_playable_peta_position_with_flip(peta_book, sfen)
                 is_leaf = position_info is None or not position_info.moveinfos
                 needs_leaf_eval = is_leaf and eval_drop is not None and eval_drop > PETA_REJOIN_EVAL_DROP_DISABLED
                 visit_key = (sfen, root_best_eval, leaf_eval if needs_leaf_eval else None, peta_eval_diff0)
