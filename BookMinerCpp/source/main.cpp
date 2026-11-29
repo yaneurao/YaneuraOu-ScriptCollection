@@ -3110,7 +3110,7 @@ std::string peta_unsolved(
             }
 
             const auto hit = find_peta_position_with_flip(peta_book, prefix_sfen);
-            if (hit.position == nullptr || hit.position->moves.empty())
+            if (!has_playable_peta_move(hit.position))
             {
                 ++missing_peta;
                 append_unique_position_command(think_sfens, think_seen, unsolved_rebase_repeated_path(prefix_command, cancelled, progress));
@@ -3119,7 +3119,8 @@ std::string peta_unsolved(
             {
                 std::vector<const bookminer::MoveInfo*> moves;
                 moves.reserve(hit.position->moves.size());
-                for (const auto& move : hit.position->moves) moves.push_back(&move);
+                for (const auto& move : hit.position->moves)
+                    if (move.move16 != 0) moves.push_back(&move);
                 std::stable_sort(moves.begin(), moves.end(), [](const auto* lhs, const auto* rhs) {
                     if (lhs->eval != rhs->eval) return lhs->eval > rhs->eval;
                     return lhs->depth < rhs->depth;

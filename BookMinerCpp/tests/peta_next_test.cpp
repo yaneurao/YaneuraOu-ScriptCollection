@@ -682,6 +682,31 @@ int main(int argc, char** argv)
         const auto directory = roots_path.parent_path() / "unsolved-fixture";
         std::filesystem::create_directories(directory / "book");
         std::filesystem::current_path(directory);
+        {
+            std::ofstream out("book/think_unsolved_sfens.txt");
+            out << "startpos\n";
+        }
+        {
+            bookminer::BookStore missing;
+            missing.merge_position(bookminer::StartSfenPly1, 1,
+                                   {{bookminer::move16_from_usi("none"), 100, 0}});
+            (void)peta_unsolved(missing, {10, 8}, 200, 100, std::nullopt, std::nullopt);
+            std::ifstream result("book/think_sfens.txt");
+            const std::string text((std::istreambuf_iterator<char>(result)), {});
+            if (text.find("startpos") == std::string::npos)
+                throw std::runtime_error("unsolved ignored a missing-move position");
+        }
+        {
+            bookminer::BookStore ranked;
+            ranked.merge_position(bookminer::StartSfenPly1, 1,
+                {{bookminer::move16_from_usi("none"), 100, 0},
+                 {bookminer::move16_from_usi("7g7f"), 0, 9}});
+            (void)peta_unsolved(ranked, {10, 8}, 200, 100, std::nullopt, std::nullopt);
+            std::ifstream result("book/think_sfens.txt");
+            const std::string text((std::istreambuf_iterator<char>(result)), {});
+            if (text.find("startpos moves 7g7f") == std::string::npos)
+                throw std::runtime_error("missing move changed unsolved depth ranking");
+        }
         bookminer::BookStore peta;
         auto board = bookminer::SfenPosition::from_sfen(bookminer::StartSfenPly1);
         peta.merge_position(board.sfen_with_ply(), 1, {
