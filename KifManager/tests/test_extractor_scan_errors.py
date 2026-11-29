@@ -11,6 +11,21 @@ import kif_extractor_common as extractor
 
 
 class ExtractorScanErrorsTest(unittest.TestCase):
+    def test_text_output_cannot_replace_link_target_of_kifu_or_archive(self):
+        for suffix, content in (('.csa', b'V2.2\nN+Alice\nN-Bob\nPI\n+\n+7776FU\n%TORYO\n'),
+                                ('.zip', b'archive data')):
+            with self.subTest(suffix=suffix), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                output = root / 'output.txt'
+                output.write_bytes(content)
+                try:
+                    (root / ('game' + suffix)).symlink_to(output)
+                except OSError as exc:
+                    self.skipTest(f'symlinks unavailable: {exc}')
+                with self.assertRaisesRegex(ValueError, 'output must not be a kifu or archive'):
+                    extractor.run_extractor(root, output)
+                self.assertEqual(output.read_bytes(), content)
+
     def test_kifu_or_archive_cannot_be_replaced_by_output(self):
         for name, data in (('game.csa', b'V2.2\nN+Alice\nN-Bob\nPI\n+\n+7776FU\n%TORYO\n'),
                            ('games.zip', b'archive data')):

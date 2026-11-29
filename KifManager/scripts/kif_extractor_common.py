@@ -314,6 +314,7 @@ def iter_kifu_files(
     date_filter: DateFilter | None = None,
     exclude_dirs: frozenset[Path] = frozenset(),
     _ancestors: frozenset[Path] = frozenset(),
+    protected_output: Path | None = None,
 ) -> Iterable[Path]:
     # A failed scan must not be mistaken for an empty directory: callers
     # replace their output after scanning, so silently skipping loses data.
@@ -332,11 +333,14 @@ def iter_kifu_files(
             # A dated folder can also contain a multi-game CSA with games
             # from other dates, so filtering must be done at file level.
             yield from iter_kifu_files(path, source_kind=source_kind, date_filter=date_filter,
-                                       exclude_dirs=exclude_dirs, _ancestors=ancestors)
+                                       exclude_dirs=exclude_dirs, _ancestors=ancestors,
+                                       protected_output=protected_output)
             continue
 
         if not path.is_file() or path.suffix.lower() not in SUPPORTED_SUFFIXES:
             continue
+        if protected_output is not None and path.is_symlink() and os.path.samefile(path, protected_output):
+            raise ValueError(f"output must not be a kifu or archive input: {protected_output}")
         if not path_may_pass_date_filter(path, date_filter):
             continue
         yield path
@@ -406,13 +410,16 @@ def extracted_archive_roots(
     *,
     year_filter: YearFilter | None,
     verbose: bool,
+    protected_output: Path | None = None,
 ) -> Iterable[list[Path]]:
-    archives = [
-        archive
-        for archive in iter_archive_files(input_dir)
-        if (year_filter is None or year_filter.source_kind == "floodgate"
-            or year_filter_passes(archive, year_filter))
-    ]
+    all_archives = list(iter_archive_files(input_dir))
+    if protected_output is not None:
+        for archive in all_archives:
+            if archive.is_symlink() and os.path.samefile(archive, protected_output):
+                raise ValueError(f"output must not be a kifu or archive input: {protected_output}")
+    archives = [archive for archive in all_archives
+                if (year_filter is None or year_filter.source_kind == "floodgate"
+                    or year_filter_passes(archive, year_filter))]
     if not archives:
         yield []
         return
@@ -1708,6 +1715,7 @@ def collect_games_from_roots(
     log_target_files: bool,
     verbose: bool,
     exclude_dirs: frozenset[Path] = frozenset(),
+    protected_output: Path | None = None,
 ) -> tuple[list[GameRecord], Stats]:
     stats = Stats()
     games: list[GameRecord] = []
@@ -1721,7 +1729,8 @@ def collect_games_from_roots(
     paths_by_root = [
         (
             input_root,
-            list(iter_kifu_files(input_root, source_kind=source_kind, date_filter=date_filter, exclude_dirs=exclude_dirs)),
+            list(iter_kifu_files(input_root, source_kind=source_kind, date_filter=date_filter,
+                                 exclude_dirs=exclude_dirs, protected_output=protected_output)),
         )
         for input_root in input_roots
     ]
@@ -1866,13 +1875,16 @@ def collect_games(
     use_floodgate14_rating: bool,
     log_target_files: bool,
     verbose: bool,
+    protected_output: Path | None = None,
 ) -> tuple[list[GameRecord], Stats]:
-    with extracted_archive_roots(input_dir, year_filter=year_filter, verbose=verbose) as archive_roots:
+    with extracted_archive_roots(input_dir, year_filter=year_filter, verbose=verbose,
+                                 protected_output=protected_output) as archive_roots:
         return collect_games_from_roots(
             [input_dir, *archive_roots],
             player_filters,
             min_rating,
             exclude_dirs=frozenset(root.parent.resolve() for root in archive_roots),
+            protected_output=protected_output,
             source_kind=source_kind,
             year_filter=year_filter,
             date_filter=date_filter,
@@ -1976,6 +1988,7 @@ def run_extractor(
         input_dir,
         player_filters,
         min_rating,
+        protected_output=output_path if output_path.exists() else None,
         source_kind=source_kind,
         year_filter=year_filter,
         date_filter=date_filter,
