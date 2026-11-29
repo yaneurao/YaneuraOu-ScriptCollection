@@ -10,6 +10,36 @@ import kif_extractor_common as extractor
 
 
 class MultipleCsaGamesTest(unittest.TestCase):
+    def test_unparsed_move_is_not_written_as_none(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'game.csa'
+            source.write_text('V2.2\nN+Alice\nN-Bob\nPI\n+\n+7775FU\n%TORYO\n')
+            with self.assertRaisesRegex(extractor.ParseError, 'invalid CSA move'):
+                extractor.parse_csa(source)
+            output = root / 'output.txt'
+            stats = extractor.run_extractor(root, output)
+            self.assertEqual(stats.skipped_parse, 1)
+            self.assertEqual(output.read_text(), '')
+
+    def test_bad_move_does_not_hide_other_csa_games(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'games.csa'
+            def game(black, white, move):
+                return f'V2.2\nN+{black}\nN-{white}\nPI\n+\n{move}\n%TORYO\n'
+            source.write_text(game('Alice', 'Bob', '+7776FU') + '/\n'
+                              + game('Bad', 'Game', '+7775FU') + '/\n'
+                              + game('Carol', 'Dave', '+2726FU'))
+            games = extractor.parse_csa(source)
+            self.assertEqual([(g.black, g.moves) for g in games],
+                             [('Alice', ['7g7f']), ('Carol', ['2g2f'])])
+            output = root / 'output.txt'
+            stats = extractor.run_extractor(root, output)
+            self.assertEqual(stats.selected, 2)
+            self.assertEqual(output.read_text().splitlines(),
+                             ['startpos moves 7g7f', 'startpos moves 2g2f'])
+
     def test_non_finite_ratings_do_not_pass_rating_filter(self):
         html = ('<table class="player-rating"><tr><td>Alice</td><td>inf</td></tr>'
                 '<tr><td>Bob</td><td>4000</td></tr></table>')
