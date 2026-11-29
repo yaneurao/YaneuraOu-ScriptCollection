@@ -15,6 +15,8 @@ Python 版 BookMiner は、通常バックアップをやねうら王標準定�
 
 BookMinerCpp の通常運用では、ユーザーが `.ybb` を手で編集する必要はありません。
 
+現在、BookMinerCpp は玉が片方でも欠けた局面の PackedSfen 化や、そのような `.ybb` の読み込みには対応していません。局面が別の盤面に変わる例があるため、エラーとして拒否します。詳しくは [玉が欠けた局面の PackedSfen 調査](09-packed-sfen-missing-king.md) を参照してください。
+
 ## ファイル構成
 
 ファイル名の例:

@@ -60,6 +60,8 @@ user_book.ybb
 ファイル先頭に `PackedSfen` 順に sort された固定長 index 領域を置き、その直後に各局面の指し手列を置きます。
 やねうら王本体は index を二分探索して、必要な局面の指し手列だけを同じ `.ybb` の moves 領域から読みます。
 
+現在、玉が片方でも欠けた局面は YBB の変換・読み込みに対応していません。既存の PackedSfen 化では別の局面が同じ32バイトになる例があるため、誤変換を防ぐためエラーにします。調査結果は [玉が欠けた局面の PackedSfen 調査](../BookMinerCpp/docs/09-packed-sfen-missing-king.md) を参照してください。
+
 index 領域の header は次の形式です。
 
 ```text
