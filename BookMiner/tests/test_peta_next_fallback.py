@@ -16,6 +16,23 @@ spec.loader.exec_module(miner)
 
 
 class PetaNextFallbackTest(unittest.TestCase):
+    def test_opponent_db_probe_skips_unevaluated_and_reads_comma_moves(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'opponent.db'
+            path.write_text('#YANEURAOU-DB2016 1.00\n'
+                            f'sfen {miner.SFEN_START_PLY1}\n'
+                            '7g7f none None 3\n'
+                            '2g2f none -50 4\n'
+                            '2g2f none None 1\n'
+                            '9g9f,10\n')
+            with miner.BookLib.open_book_probe(path) as probe:
+                self.assertEqual(miner.candidate_best_moves_for_probe(probe, miner.SFEN_START, 0),
+                                 [('9g9f', 10)])
+            book = miner.Book()
+            miner.read_yaneuraou_book(book, str(path))
+            self.assertEqual([(move.move, move.eval) for move in book.body[miner.SFEN_START].moveinfos],
+                             [('9g9f', 10), ('2g2f', -50)])
+
     def test_opponent_does_not_play_missing_moves(self):
         sfen = miner.SFEN_START
         flipped = miner.flipped_sfen(sfen)

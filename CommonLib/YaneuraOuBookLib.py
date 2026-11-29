@@ -473,7 +473,19 @@ class DbBookProbe(BookProbe):
                 continue
             if line.startswith("#") or line.startswith("//"):
                 continue
-            insert_book_move(moves, parse_book_move(line))
+            if "," in line:
+                fields = line.split(",")
+                if len(fields) < 2:
+                    raise ValueError(f"invalid comma move line: {line}")
+                move, eval_text = fields[0].strip(), fields[1].strip()
+                if eval_text == "None":
+                    continue
+                insert_book_move(moves, BookMove(normalize_move(move), "none", int(eval_text), 0, 1))
+            else:
+                fields = line.split()
+                if len(fields) >= 3 and fields[2] == "None":
+                    continue
+                insert_book_move(moves, parse_book_move(line))
         return moves
 
     def probe(self, sfen: str) -> list[BookMove] | None:
