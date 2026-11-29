@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -1836,16 +1837,22 @@ def write_position_lines(games: Sequence[GameRecord], output_path: Path) -> tupl
     skipped_duplicate = 0
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    with output_path.open("w", encoding="utf-8", newline="\n") as out:
-        for game in games:
-            line = position_line(game)
-            if line in seen:
-                skipped_duplicate += 1
-                continue
-            seen.add(line)
-            out.write(line)
-            out.write("\n")
-            written += 1
+    fd, name = tempfile.mkstemp(prefix=f".{output_path.name}.", suffix=".tmp", dir=output_path.parent)
+    temporary = Path(name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as out:
+            for game in games:
+                line = position_line(game)
+                if line in seen:
+                    skipped_duplicate += 1
+                    continue
+                seen.add(line)
+                out.write(line)
+                out.write("\n")
+                written += 1
+        os.replace(temporary, output_path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
     return written, skipped_duplicate
 

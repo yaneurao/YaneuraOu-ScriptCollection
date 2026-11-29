@@ -64,6 +64,17 @@ class ExtractorScanErrorsTest(unittest.TestCase):
                 with self.assertRaises(PermissionError):
                     extractor.denryu_header_contains_final(game)
 
+    def test_failed_output_write_preserves_previous_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / 'think_sfens.txt'
+            output.write_text('previous results\n')
+            with patch.object(extractor, 'position_line', side_effect=['startpos moves 7g7f', OSError('disk full')]):
+                with self.assertRaises(OSError):
+                    extractor.write_position_lines([object(), object()], output)
+            self.assertEqual(output.read_text(), 'previous results\n')
+            self.assertEqual(list(root.iterdir()), [output])
+
 
 if __name__ == '__main__':
     unittest.main()
