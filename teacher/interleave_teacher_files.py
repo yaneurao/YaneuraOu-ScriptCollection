@@ -64,13 +64,17 @@ def parse_source_args(source_args: list[list[str]]) -> list[tuple[Path, list[str
 
 def collect_files(source_dir: Path, output_dir: Path, patterns: list[str], recursive: bool) -> list[Path]:
     resolved_output_dir = output_dir.resolve()
+    resolved_source_dir = source_dir.resolve()
+    output_contains_source = is_relative_to(resolved_source_dir, resolved_output_dir)
     files: dict[Path, None] = {}
     for pattern in patterns:
         candidates = source_dir.rglob(pattern) if recursive else source_dir.glob(pattern)
         for path in candidates:
             if not path.is_file():
                 continue
-            if is_relative_to(path.resolve(), resolved_output_dir):
+            resolved_path = path.resolve()
+            if (is_relative_to(resolved_path, resolved_output_dir)
+                    and not (output_contains_source and is_relative_to(resolved_path, resolved_source_dir))):
                 continue
             files[path] = None
     return sorted(files)

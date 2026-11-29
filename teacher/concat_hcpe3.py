@@ -35,10 +35,15 @@ def is_relative_to(path: Path, base: Path) -> bool:
 def collect_files(source_dir: Path, output_dir: Path, pattern: str, recursive: bool) -> list[Path]:
     files = source_dir.rglob(pattern) if recursive else source_dir.glob(pattern)
     resolved_output_dir = output_dir.resolve()
+    resolved_source_dir = source_dir.resolve()
+    output_contains_source = is_relative_to(resolved_source_dir, resolved_output_dir)
     return sorted(
         path
         for path in files
-        if path.is_file() and not is_relative_to(path.resolve(), resolved_output_dir)
+        if path.is_file() and not (
+            is_relative_to(path.resolve(), resolved_output_dir)
+            and not (output_contains_source and is_relative_to(path.resolve(), resolved_source_dir))
+        )
     )
 
 

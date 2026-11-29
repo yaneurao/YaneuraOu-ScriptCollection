@@ -12,6 +12,42 @@ import interleave_teacher_files as interleave
 
 
 class InterleaveInputAliasTests(unittest.TestCase):
+    def test_output_can_be_parent_of_source(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            source = output / 'source'
+            source.mkdir()
+            original = source / 'a.hcpe3'
+            original.write_bytes(b'input')
+            result = subprocess.run([sys.executable, str(SCRIPT), '-s', str(source), '-o', str(output)],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((output / '0001-a.hcpe3').read_bytes(), b'input')
+            self.assertEqual(original.read_bytes(), b'input')
+
+    def test_nested_output_is_excluded_from_recursive_input(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory)
+            output = source / 'output'
+            output.mkdir()
+            original = source / 'input.hcpe3'
+            original.write_bytes(b'input')
+            (output / 'old.hcpe3').write_bytes(b'old')
+            self.assertEqual(interleave.collect_files(source, output, ['*.hcpe3'], True), [original])
+
+    def test_source_link_to_output_file_is_excluded(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            source = output / 'source'
+            source.mkdir()
+            old = output / 'old.hcpe3'
+            old.write_bytes(b'old')
+            try:
+                (source / 'link.hcpe3').symlink_to(old)
+            except OSError as exc:
+                self.skipTest(f'symlinks unavailable: {exc}')
+            self.assertEqual(interleave.collect_files(source, output, ['*.hcpe3'], True), [])
+
     def test_copy_failure_preserves_output_and_manifest(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
