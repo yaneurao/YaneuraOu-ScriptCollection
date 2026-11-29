@@ -7,6 +7,7 @@ import argparse
 import subprocess
 import sys
 import tempfile
+from contextlib import ExitStack
 from pathlib import Path
 
 from convert_db_to_ybb import (
@@ -61,7 +62,14 @@ class BlockReader:
         self._blocks = read_yaneuraou_book_blocks(str(path))
         self._side = side
         self.current: tuple[str, list[BookMove]] | None = None
-        self.advance()
+        try:
+            self.advance()
+        except BaseException:
+            self._blocks.close()
+            raise
+
+    def close(self) -> None:
+        self._blocks.close()
 
     def advance(self) -> None:
         while True:
@@ -105,8 +113,15 @@ def run_sort_largebook(
 def merge_sorted_books(src1: Path, src2: Path, dst: str, mode: str) -> tuple[int, int, int, int, int]:
     side1 = mode[0] if mode else None
     side2 = mode[1] if mode else None
-    reader1 = BlockReader(src1, side1)
-    reader2 = BlockReader(src2, side2)
+    with ExitStack() as stack:
+        reader1 = BlockReader(src1, side1)
+        stack.callback(reader1.close)
+        reader2 = BlockReader(src2, side2)
+        stack.callback(reader2.close)
+        return merge_open_readers(reader1, reader2, dst)
+
+
+def merge_open_readers(reader1: BlockReader, reader2: BlockReader, dst: str) -> tuple[int, int, int, int, int]:
     same_nodes = 0
     different_nodes1 = 0
     different_nodes2 = 0

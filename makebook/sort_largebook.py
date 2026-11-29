@@ -9,7 +9,7 @@ import os
 import sys
 import tempfile
 from dataclasses import dataclass
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from convert_db_to_ybb import (
@@ -137,6 +137,9 @@ class BlockStream:
         except StopIteration:
             return None
 
+    def close(self) -> None:
+        self._blocks.close()
+
 
 def write_block(out, sfen: str, moves: list[BookMove], preserve_move_order: bool) -> int:
     if not preserve_move_order:
@@ -167,7 +170,17 @@ def write_base_group(
 
 
 def merge_runs(runs: list[Path], dst: str, preserve_move_order: bool = False) -> tuple[int, int]:
-    streams = [BlockStream(path) for path in runs]
+    with ExitStack() as stack:
+        streams = []
+        for path in runs:
+            stream = BlockStream(path)
+            stack.callback(stream.close)
+            streams.append(stream)
+        return merge_open_streams(streams, dst, preserve_move_order)
+
+
+def merge_open_streams(streams: list[BlockStream], dst: str,
+                       preserve_move_order: bool = False) -> tuple[int, int]:
     heap: list[tuple[str, int, list[BookMove]]] = []
 
     for index, stream in enumerate(streams):

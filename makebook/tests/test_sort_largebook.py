@@ -19,6 +19,42 @@ import YaneuraOuBookLib as booklib
 
 
 class LargeBookSortTests(unittest.TestCase):
+    def test_merge_readers_close_when_output_fails(self):
+        for module in (sort_largebook, merge_largebook):
+            with self.subTest(module=module.__name__), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                closed = []
+                def blocks(path):
+                    try:
+                        yield cshogi.Board().sfen(), [booklib.BookMove('7g7f', 'none', 0, 10, 1)]
+                        yield cshogi.Board().sfen(), []
+                    finally:
+                        closed.append(Path(path).name)
+                with patch.object(module, 'read_yaneuraou_book_blocks', side_effect=blocks), \
+                     patch.object(module, 'write_yaneuraou_header', side_effect=OSError('disk full')):
+                    with self.assertRaisesRegex(OSError, 'disk full'):
+                        if module is sort_largebook:
+                            module.merge_runs([root / 'first', root / 'second'], str(root / 'out.db'))
+                        else:
+                            module.merge_sorted_books(root / 'first', root / 'second', str(root / 'out.db'), '')
+                self.assertCountEqual(closed, ['first', 'second'])
+
+    def test_first_merge_reader_closes_if_second_reader_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            closed = []
+            def blocks(path):
+                try:
+                    if Path(path).name == 'second':
+                        raise OSError('read failed')
+                    yield cshogi.Board().sfen(), [booklib.BookMove('7g7f', 'none', 0, 10, 1)]
+                finally:
+                    closed.append(Path(path).name)
+            with patch.object(merge_largebook, 'read_yaneuraou_book_blocks', side_effect=blocks):
+                with self.assertRaisesRegex(OSError, 'read failed'):
+                    merge_largebook.merge_sorted_books(root / 'first', root / 'second', str(root / 'out.db'), '')
+            self.assertCountEqual(closed, ['first', 'second'])
+
     def test_cleanup_failure_reports_retained_work_without_losing_output(self):
         for action in ('sort', 'merge'):
             with self.subTest(action=action), tempfile.TemporaryDirectory() as directory:
