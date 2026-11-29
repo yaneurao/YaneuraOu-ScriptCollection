@@ -9,6 +9,21 @@ import kif_extractor_common as extractor
 
 
 class MultipleCsaGamesTest(unittest.TestCase):
+    def test_floodgate_rating_collection_includes_later_games(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'games.csa'
+            source.write_text(self.make_game('Other', 'First', 1000, 100, '+7776FU') + '/\n' +
+                              self.make_game('Alice', 'Bob', 4000, -500, '+2726FU'))
+            players = extractor.collect_high_rating_players_from_headers(
+                [source], thresholds=[3800], year_filter=None, date_filter=None, verbose=False)
+            self.assertEqual(players[3800], {'alice', 'bob'})
+            output = root / 'output.txt'
+            stats = extractor.run_extractor(root, output, source_kind='floodgate',
+                                            min_rating=3800, require_rating=True)
+            self.assertEqual(stats.selected, 1)
+            self.assertEqual(output.read_text().splitlines(), ['startpos moves 2g2f 3c3d'])
+
     def test_initial_eval_comment_does_not_crash_cshogi(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / 'games.csa'

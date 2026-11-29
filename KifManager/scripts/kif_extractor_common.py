@@ -1076,6 +1076,18 @@ def read_csa_header(
         )
 
 
+def iter_csa_headers(path: Path, *, require_date: bool = True) -> Iterable[CsaHeader]:
+    """Read each game's header while skipping its move lines without decoding them."""
+    with path.open("rb") as file:
+        while True:
+            yield scan_csa_header_lines(decode_lines(file), require_date=require_date)
+            for line in file:
+                if line.strip() == b"/":
+                    break
+            else:
+                return
+
+
 def decode_lines(lines: Iterable[bytes]) -> Iterable[str]:
     for raw_line in lines:
         for encoding in ("utf-8-sig", "utf-8", "cp932", "shift_jis"):
@@ -1237,26 +1249,26 @@ def collect_high_rating_players_from_headers(
             continue
 
         try:
-            header = read_csa_header(path, require_date=date_filter is not None)
+            headers = iter_csa_headers(path, require_date=date_filter is not None)
+            for header in headers:
+                game_datetime = infer_game_datetime_from_path(path)
+                game_date = header.game_date or (game_datetime.date() if game_datetime is not None else infer_game_date_from_path(path))
+                if not date_filter_passes(game_date, date_filter, game_datetime):
+                    continue
+
+                for name, rating in ((header.black, header.black_rating), (header.white, header.white_rating)):
+                    if not name or rating is None:
+                        continue
+                    normalized_name = normalize_player_name(name)
+                    for threshold in thresholds:
+                        if rating >= threshold:
+                            players_by_threshold[threshold].add(normalized_name)
         except OSError:
             raise
         except Exception as exc:
             if verbose:
                 print(f"skip rating header: {path}: {exc}", file=sys.stderr)
             continue
-
-        game_datetime = infer_game_datetime_from_path(path)
-        game_date = header.game_date or (game_datetime.date() if game_datetime is not None else infer_game_date_from_path(path))
-        if not date_filter_passes(game_date, date_filter, game_datetime):
-            continue
-
-        for name, rating in ((header.black, header.black_rating), (header.white, header.white_rating)):
-            if not name or rating is None:
-                continue
-            normalized_name = normalize_player_name(name)
-            for threshold in thresholds:
-                if rating >= threshold:
-                    players_by_threshold[threshold].add(normalized_name)
 
     progress.update(len(paths), force=True)
 

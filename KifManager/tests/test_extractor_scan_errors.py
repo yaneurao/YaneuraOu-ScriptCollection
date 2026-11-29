@@ -56,7 +56,7 @@ class ExtractorScanErrorsTest(unittest.TestCase):
             root = Path(directory)
             game = root / 'game.csa'
             game.write_text('')
-            with patch.object(extractor, 'read_csa_header', side_effect=PermissionError('cannot read game')):
+            with patch.object(Path, 'open', side_effect=PermissionError('cannot read game')):
                 with self.assertRaises(PermissionError):
                     extractor.collect_high_rating_players_from_headers(
                         [game], thresholds=[1000], year_filter=None, date_filter=None, verbose=False)
