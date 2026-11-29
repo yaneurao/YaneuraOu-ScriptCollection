@@ -90,7 +90,12 @@ class YbbRunWriter:
 
     def __enter__(self) -> "YbbRunWriter":
         self.file = self.path.open("wb")
-        self.file.write(RUN_HEADER_STRUCT.pack(RUN_MAGIC, self.record_count))
+        try:
+            self.file.write(RUN_HEADER_STRUCT.pack(RUN_MAGIC, self.record_count))
+        except BaseException:
+            self.file.close()
+            self.file = None
+            raise
         return self
 
     def write(self, record: YbbRunRecord) -> None:
@@ -127,12 +132,17 @@ class YbbRunReader:
 
     def __enter__(self) -> "YbbRunReader":
         self.file = self.path.open("rb")
-        header = self.file.read(RUN_HEADER_STRUCT.size)
-        if len(header) != RUN_HEADER_STRUCT.size:
-            raise ValueError(f"broken run header: {self.path}")
-        magic, count = RUN_HEADER_STRUCT.unpack(header)
-        if magic != RUN_MAGIC:
-            raise ValueError(f"invalid run magic: {self.path}")
+        try:
+            header = self.file.read(RUN_HEADER_STRUCT.size)
+            if len(header) != RUN_HEADER_STRUCT.size:
+                raise ValueError(f"broken run header: {self.path}")
+            magic, count = RUN_HEADER_STRUCT.unpack(header)
+            if magic != RUN_MAGIC:
+                raise ValueError(f"invalid run magic: {self.path}")
+        except BaseException:
+            self.file.close()
+            self.file = None
+            raise
         self.record_count = count
         self.remaining = count
         return self

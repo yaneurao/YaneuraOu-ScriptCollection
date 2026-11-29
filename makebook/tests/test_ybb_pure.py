@@ -1,4 +1,6 @@
 import random
+import io
+import struct
 import sys
 import tempfile
 import threading
@@ -19,6 +21,37 @@ from YaneuraOuBookLib import read_yaneuraou_book
 
 
 class PureYbbTests(unittest.TestCase):
+    def test_run_readers_close_files_when_header_is_invalid(self):
+        readers = (native_to_ybb.YbbRunReader(Path('unused'), 4),
+                   native_to_db.DbRunReader(Path('unused')),
+                   pure.YbbRunReader(Path('unused'), 4),
+                   pure.DbRunReader(Path('unused')))
+        for reader in readers:
+            with self.subTest(reader=type(reader)), patch.object(Path, 'open', return_value=io.BytesIO(b'bad')) as opened:
+                stream = opened.return_value
+                with self.assertRaises((ValueError, struct.error)):
+                    with reader:
+                        self.fail('invalid header was accepted')
+                self.assertTrue(stream.closed)
+                self.assertIsNone(reader.file)
+
+    def test_run_writers_close_files_when_header_write_fails(self):
+        class FailedWrite(io.BytesIO):
+            def write(self, data):
+                raise OSError('disk full')
+        writers = (native_to_ybb.YbbRunWriter(Path('unused'), 1, 4),
+                   native_to_db.DbRunWriter(Path('unused'), 1),
+                   pure.YbbRunWriter(Path('unused'), 1, 4),
+                   pure.DbRunWriter(Path('unused'), 1))
+        for writer in writers:
+            with self.subTest(writer=type(writer)), patch.object(Path, 'open', return_value=FailedWrite()) as opened:
+                stream = opened.return_value
+                with self.assertRaisesRegex(OSError, 'disk full'):
+                    with writer:
+                        self.fail('failed header write was accepted')
+                self.assertTrue(stream.closed)
+                self.assertIsNone(writer.file)
+
     def test_ybb_conversion_rejects_input_output_aliases(self):
         converters = (
             ('to_ybb', pure.convert_db_to_ybb),

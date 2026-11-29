@@ -675,7 +675,12 @@ class YbbRunWriter:
 
     def __enter__(self) -> "YbbRunWriter":
         self.file = self.path.open("wb")
-        self.file.write(RUN_HEADER_STRUCT.pack(RUN_MAGIC_YBB, self.record_count))
+        try:
+            self.file.write(RUN_HEADER_STRUCT.pack(RUN_MAGIC_YBB, self.record_count))
+        except BaseException:
+            self.file.close()
+            self.file = None
+            raise
         return self
 
     def write(self, record: YbbRunRecord) -> None:
@@ -705,10 +710,15 @@ class YbbRunReader:
 
     def __enter__(self) -> "YbbRunReader":
         self.file = self.path.open("rb")
-        header = self.file.read(RUN_HEADER_STRUCT.size)
-        magic, count = RUN_HEADER_STRUCT.unpack(header)
-        if magic != RUN_MAGIC_YBB:
-            raise ValueError(f"invalid run magic: {self.path}")
+        try:
+            header = self.file.read(RUN_HEADER_STRUCT.size)
+            magic, count = RUN_HEADER_STRUCT.unpack(header)
+            if magic != RUN_MAGIC_YBB:
+                raise ValueError(f"invalid run magic: {self.path}")
+        except BaseException:
+            self.file.close()
+            self.file = None
+            raise
         self.remaining = count
         return self
 
@@ -741,7 +751,12 @@ class DbRunWriter:
 
     def __enter__(self) -> "DbRunWriter":
         self.file = self.path.open("wb")
-        self.file.write(RUN_HEADER_STRUCT.pack(RUN_MAGIC_DB, self.record_count))
+        try:
+            self.file.write(RUN_HEADER_STRUCT.pack(RUN_MAGIC_DB, self.record_count))
+        except BaseException:
+            self.file.close()
+            self.file = None
+            raise
         return self
 
     def write(self, record: DbRunRecord) -> None:
@@ -768,10 +783,15 @@ class DbRunReader:
 
     def __enter__(self) -> "DbRunReader":
         self.file = self.path.open("rb")
-        header = self.file.read(RUN_HEADER_STRUCT.size)
-        magic, count = RUN_HEADER_STRUCT.unpack(header)
-        if magic != RUN_MAGIC_DB:
-            raise ValueError(f"invalid run magic: {self.path}")
+        try:
+            header = self.file.read(RUN_HEADER_STRUCT.size)
+            magic, count = RUN_HEADER_STRUCT.unpack(header)
+            if magic != RUN_MAGIC_DB:
+                raise ValueError(f"invalid run magic: {self.path}")
+        except BaseException:
+            self.file.close()
+            self.file = None
+            raise
         self.remaining = count
         return self
 
