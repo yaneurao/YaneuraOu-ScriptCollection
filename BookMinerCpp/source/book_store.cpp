@@ -320,6 +320,12 @@ YaneBinBookIndexEntry read_ybb_index_entry(std::istream& in, const std::filesyst
 {
     YaneBinBookIndexEntry entry;
     read_exact(in, reinterpret_cast<char*>(entry.key.bytes.data()), entry.key.bytes.size(), path);
+    const auto header = static_cast<unsigned>(entry.key.bytes[0])
+        | (static_cast<unsigned>(entry.key.bytes[1]) << 8);
+    const auto black_king = (header >> 1) & 0x7f;
+    const auto white_king = (header >> 8) & 0x7f;
+    if (black_king < 81 && black_king == white_king)
+        throw std::runtime_error("invalid packed sfen: both kings occupy the same square: " + path.string());
     entry.moves_offset = read_u64_le(in, path);
     entry.ply = read_u16_le(in, path);
     entry.move_count = read_u16_le(in, path);

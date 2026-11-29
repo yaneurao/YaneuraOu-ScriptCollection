@@ -434,6 +434,32 @@ class PureYbbTests(unittest.TestCase):
                 self.assertEqual(pure.move16_to_usi(encoded), usi)
             board.push(rng.choice(moves))
 
+    def test_ybb_overlapping_kings_are_rejected_without_replacing_db(self):
+        packed = bytearray(booklib.pack_sfen(cshogi.Board()))
+        header = packed[0] | (packed[1] << 8)
+        black_king = (header >> 1) & 0x7f
+        packed[1] = (packed[1] & 0x80) | black_king
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'input.ybb'
+            source.write_bytes(booklib.YBB_HEADER_STRUCT.pack(booklib.YBB_MAGIC, 1, booklib.YBB_FLAG_MOVE_DEPTH)
+                               + booklib.YBB_INDEX_STRUCT.pack(bytes(packed), 0, 1, 1)
+                               + booklib.YBB_MOVE_DEPTH_STRUCT.pack(0, 10, 1))
+            with self.assertRaisesRegex(ValueError, 'both kings'):
+                list(booklib.read_yaneuraou_book_blocks(str(source)))
+            with booklib.open_book_probe(source) as probe:
+                with self.assertRaisesRegex(ValueError, 'both kings'):
+                    probe.probe(cshogi.Board().sfen())
+            for module in (pure, native_to_db):
+                with self.subTest(converter=module.__name__):
+                    output = root / f'{module.__name__}.db'
+                    output.write_bytes(b'previous')
+                    work = root / f'{module.__name__}-work'
+                    work.mkdir()
+                    with self.assertRaisesRegex(ValueError, 'both kings'):
+                        module.convert_ybb_to_db(source, output, work, 10, 1024, 2)
+                    self.assertEqual(output.read_bytes(), b'previous')
+
     def test_malformed_ybb_move_is_rejected_before_decoding(self):
         invalid_moves = (0x4000, 0x4000 | (8 << 7), 0xc000 | (1 << 7), 127, 81 << 7)
         for invalid_move in invalid_moves:

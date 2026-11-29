@@ -102,6 +102,30 @@ int main(int argc, char** argv)
         if (!rejected) throw std::runtime_error(std::string("malformed position move was accepted: ") + text);
     }
     {
+        const auto path = dir / "overlapping-kings.ybb";
+        bookminer::BookStore source;
+        source.merge_position(bookminer::StartSfenPly1, 1,
+                              {{bookminer::move16_from_usi("7g7f"), 10, 1}});
+        source.save_yaneuraou_book(path, std::nullopt, nullptr, nullptr);
+        {
+            std::fstream file(path, std::ios::binary | std::ios::in | std::ios::out);
+            file.seekg(32);
+            unsigned char first = static_cast<unsigned char>(file.get());
+            unsigned char second = static_cast<unsigned char>(file.get());
+            const unsigned header = first | (static_cast<unsigned>(second) << 8);
+            second = static_cast<unsigned char>((second & 0x80) | ((header >> 1) & 0x7f));
+            file.seekp(33);
+            file.put(static_cast<char>(second));
+        }
+        bool load_rejected = false, probe_rejected = false;
+        try { bookminer::BookStore loaded; loaded.load_yaneuraou_book(path, false, nullptr, nullptr); }
+        catch (const std::runtime_error&) { load_rejected = true; }
+        try { auto probe = bookminer::open_book_probe(path); (void)probe->find_position_copy(bookminer::StartSfenPly1); }
+        catch (const std::runtime_error&) { probe_rejected = true; }
+        if (!load_rejected || !probe_rejected)
+            throw std::runtime_error("overlapping kings in packed sfen were accepted");
+    }
+    {
         for (const std::uint16_t bad : {std::uint16_t(0x4000), std::uint16_t(0x4400),
                                         std::uint16_t(0xc080), std::uint16_t(127),
                                         std::uint16_t(81 << 7), std::uint16_t(7740)})

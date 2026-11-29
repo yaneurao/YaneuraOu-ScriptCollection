@@ -573,8 +573,11 @@ def unpack_sfen_text(packed_sfen: bytes, ply: int) -> str:
     hands: list[dict[int, int]] = [{}, {}]
     turn = stream.read_one_bit()
 
-    for color in (BLACK, WHITE):
-        square = stream.read_n_bit(7)
+    black_king = stream.read_n_bit(7)
+    white_king = stream.read_n_bit(7)
+    if black_king < SQ_NB and black_king == white_king:
+        raise ValueError("invalid packed sfen: both kings occupy the same square")
+    for color, square in ((BLACK, black_king), (WHITE, white_king)):
         if square < SQ_NB:
             board[square] = make_piece(color, KING)
 

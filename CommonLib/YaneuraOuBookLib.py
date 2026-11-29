@@ -326,7 +326,18 @@ def normalize_probe_sfen(sfen: str) -> str:
     return trim_number(sfen)
 
 
+def validate_packed_sfen_kings(packed_sfen: bytes) -> None:
+    if len(packed_sfen) != 32:
+        raise ValueError("invalid packed sfen length")
+    header = packed_sfen[0] | (packed_sfen[1] << 8)
+    black_king = (header >> 1) & 0x7f
+    white_king = (header >> 8) & 0x7f
+    if black_king < 81 and black_king == white_king:
+        raise ValueError("invalid packed sfen: both kings occupy the same square")
+
+
 def board_from_packed_sfen(packed_sfen: bytes) -> cshogi.Board:
+    validate_packed_sfen_kings(packed_sfen)
     board = cshogi.Board()
     psfen = np.frombuffer(packed_sfen, dtype=cshogi.PackedSfen, count=1)
     board.set_psfen(psfen)
@@ -399,6 +410,7 @@ class YbbBookProbe(BookProbe):
         if len(record) != YBB_INDEX_STRUCT.size:
             raise ValueError(f"broken ybb index record: {self.path}")
         packed_sfen, move_offset, ply, move_count = YBB_INDEX_STRUCT.unpack(record)
+        validate_packed_sfen_kings(packed_sfen)
         return packed_sfen, int(move_offset), int(ply), int(move_count)
 
     def probe(self, sfen: str) -> list[BookMove] | None:
