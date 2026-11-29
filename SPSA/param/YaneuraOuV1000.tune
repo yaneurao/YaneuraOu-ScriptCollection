@@ -60,7 +60,7 @@
 #context lowPlyHistory_fill
 
     // 💡 lowPlyHistoryは、試合開始時に1回だけではなく、"go"の度に初期化したほうが強い。
-    lowPlyHistory.fill(102@);
+    lowPlyHistory.fill(105@);
 
 
 #context aspiration_window
@@ -74,7 +74,7 @@
         for (StatsType c : {NoCaptures, Captures})
             for (auto& to : continuationHistory[inCheck][c])
                 for (auto& h : to)
-                    h.fill(-586@);
+                    h.fill(-553@);
 
 #context YaneuraOuWorker_clear3
 
@@ -240,32 +240,32 @@
 
 #context Search_Post_LMR_continuation_history_updates // search() Step 17.
 
-        update_continuation_histories(ss, movedPiece, move.to_sq(), 1334@);
+        update_continuation_histories(ss, movedPiece, move.to_sq(), 1305@);
 
 #context Search_Full_depth_search_threshold_1a // Step 18.
 
             if (!ttData.move)
-                r += 1127@;
+                r += 1244@;
 
 #context Search_Full_depth_search_threshold_2b
 
             value = -search<NonPV>(pos, ss + 1, -(alpha + 1), -alpha,
-                                   newDepth - (r > 5234@) - (r > 5487@ && newDepth > 2), !cutNode);
+                                   newDepth - (r > 5114@) - (r > 5309@ && newDepth > 2), !cutNode);
 
 #context Search_ttMoveHistoryBonus // search() Step 21.
 
         if (!PvNode)
-            ttMoveHistory << (bestMove == ttData.move ? 918@ : -747@);
+            ttMoveHistory << (bestMove == ttData.move ? 948@ : -786@);
 
 #context Search_standPat // qsearch() Step 4.
 
-		futilityBase = ss->staticEval + 306@;
+		futilityBase = ss->staticEval + 316@;
 
 #context YaneuraOuWorker_reduction
 
 int Search::YaneuraOuWorker::reduction(bool i, Depth d, int mn) const {
     int reductionScale = reductions[d] * reductions[mn];
-    return reductionScale + !i * reductionScale * 197@2{0,412} / 512 + 948@3{0,2266};
+    return reductionScale + !i * reductionScale * 193@2{0,412} / 512 + 961@3{0,2266};
 
 #context update_all_stats_1c // update_all_stats()
 
@@ -277,34 +277,34 @@ int Search::YaneuraOuWorker::reduction(bool i, Depth d, int mn) const {
 #context conthist_bonuses
 
     static constexpr std::array<ConthistBonus, 5> conthist_bonuses = {
-      {{1, 520@ply1{0,528}}, {2, 390@ply2{0,420}}, {3, 145@ply3{0,160}}, {4, 251@ply4{0,270}}, {6, 209@ply6{0,225}}}};
+      {{1, 511@ply1{0,528}}, {2, 345@ply2{0,420}}, {3, 151@ply3{0,160}}, {4, 257@ply4{0,270}}, {6, 203@ply6{0,225}}}};
 
 #add
     const std::array<ConthistBonus, 5> conthist_bonuses = {
-      {{1, 520@ply1{0,528}}, {2, 390@ply2{0,420}}, {3, 145@ply3{0,160}}, {4, 251@ply4{0,270}}, {6, 209@ply6{0,225}}}};
+      {{1, 511@ply1{0,528}}, {2, 345@ply2{0,420}}, {3, 151@ply3{0,160}}, {4, 257@ply4{0,270}}, {6, 203@ply6{0,225}}}};
 
 #context update_quiet_histories_1a // update_quiet_histories()
 
     if (ss->ply < LOW_PLY_HISTORY_SIZE)
-        workerThread.lowPlyHistory[ss->ply][move.raw()] << bonus * 712@ / 1024;
+        workerThread.lowPlyHistory[ss->ply][move.raw()] << bonus * 734@ / 1024;
 
-    update_continuation_histories(ss, pos.moved_piece(move), move.to_sq(), bonus * 750@{0,1000} / 1024);
+    update_continuation_histories(ss, pos.moved_piece(move), move.to_sq(), bonus * 795@{0,1000} / 1024);
 
 #context update_quiet_histories_2b
 
     workerThread.sharedHistory.pawn_entry(pos)[pos.moved_piece(move)][move.to_sq()]
-      << bonus * (bonus > -4@threshold ? 1104@1 : 459@2) / 1024;
+      << bonus * (bonus > -5@threshold ? 1056@1 : 423@2) / 1024;
 
 #context YaneuraOuWorker_clear1
 
-    captureHistory.fill(-742@);
+    captureHistory.fill(-731@);
 
     // Each thread clears its part of the dynamically-sized shared histories.
     // The constant-size continuation history is initialized by thread 0 of each NUMA node.
     // 各スレッドは、動的な共有履歴のうち自分の担当範囲を初期化する。
     // 固定サイズのcontinuation historyは、各NUMAノードの先頭スレッドだけが初期化する。
     sharedHistory.correctionHistory.clear_range(-5, numaThreadIdx, numaTotal);
-    sharedHistory.pawnHistory.clear_range(-1338@, numaThreadIdx, numaTotal);
+    sharedHistory.pawnHistory.clear_range(-1292@, numaThreadIdx, numaTotal);
 
 #context correction_history_initial
 
@@ -312,7 +312,7 @@ int Search::YaneuraOuWorker::reduction(bool i, Depth d, int mn) const {
 
 #context YaneuraOuWorker_clear1
 
-    ttMoveHistory = 0;
+    ttMoveHistory = -40;
 
     for (auto& to : continuationCorrectionHistory)
         for (auto& h : to)
@@ -327,7 +327,7 @@ int Search::YaneuraOuWorker::reduction(bool i, Depth d, int mn) const {
 
 #context Search_Capture_SEE_pruning_margin // Search step 14.
 
-                int margin = 177@{0,334} * depth + captHist * 34@{0,68} / 1024;
+                int margin = 173@{0,334} * depth + captHist * 33@{0,68} / 1024;
 
 #context Search_All_node_reduction_scale
 
@@ -336,7 +336,7 @@ int Search::YaneuraOuWorker::reduction(bool i, Depth d, int mn) const {
 
 #context Search_LMR_research_thresholds // search() Step 17.
 
-                const bool doDeeperSearch    = d < newDepth && value > bestValue + 53@;
+                const bool doDeeperSearch    = d < newDepth && value > bestValue + 58@;
                 const bool doShallowerSearch = value < bestValue + 8@;
 
 #context Search_fail_low_quiet_bonus // search() Step 21.
@@ -416,7 +416,7 @@ int Search::YaneuraOuWorker::reduction(bool i, Depth d, int mn) const {
 
 #context main_history_decay
 
-            mainHistory[c][i] = mainHistory[c][i] * 729@{0,1024} / 1024;
+            mainHistory[c][i] = mainHistory[c][i] * 720@{0,1024} / 1024;
 
 #context main_history_initial
 
