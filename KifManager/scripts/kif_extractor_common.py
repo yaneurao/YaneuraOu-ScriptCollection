@@ -1414,12 +1414,14 @@ def extract_kif_eval_records_with_ply(
 ) -> list[tuple[int, EvalRecord]]:
     records: list[tuple[int, EvalRecord]] = []
     current_ply: int | None = None
+    current_record: int | None = None
 
     for raw_line in text.splitlines():
         line = raw_line.rstrip()
         move_match = KIF_MOVE_LINE_RE.match(line)
         if move_match:
             current_ply = int(move_match.group(1))
+            current_record = None
             if last_move_number is not None and current_ply > last_move_number:
                 break
             if first_move_number is None:
@@ -1428,11 +1430,17 @@ def extract_kif_eval_records_with_ply(
             if value is not None:
                 side = initial_side ^ ((current_ply - first_move_number) & 1)
                 records.append((current_ply, EvalRecord(side, value)))
+                current_record = len(records) - 1
             continue
         value = parse_eval_from_comment(line)
         if value is not None and current_ply is not None:
             side = initial_side ^ ((current_ply - first_move_number) & 1)
-            records.append((current_ply, EvalRecord(side, value)))
+            record = (current_ply, EvalRecord(side, value))
+            if current_record is None:
+                records.append(record)
+                current_record = len(records) - 1
+            else:
+                records[current_record] = record
     return records
 
 

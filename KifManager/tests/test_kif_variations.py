@@ -109,6 +109,16 @@ class KifVariationsTest(unittest.TestCase):
                              [[(extractor.cshogi.BLACK, 500)], [(extractor.cshogi.BLACK, 500)]])
             self.assertFalse(any(extractor.reversal_passes(game, 300) for game in games))
 
+    def test_multiple_evaluations_on_one_move_do_not_create_a_reversal(self):
+        with tempfile.TemporaryDirectory() as d:
+            source = Path(d) / 'game.kif'
+            source.write_text('手合割：平手\n1 ７六歩(77)\n** 500\n** -500\n'
+                              '2 ３四歩(33)\n', encoding='utf-8')
+            game = extractor.parse_kif(source, include_eval_records=True, require_names=False)[0]
+            self.assertEqual([(record.side, record.value) for record in game.eval_records],
+                             [(extractor.cshogi.BLACK, -500)])
+            self.assertFalse(extractor.reversal_passes(game, 300))
+
 
 if __name__ == '__main__':
     unittest.main()
