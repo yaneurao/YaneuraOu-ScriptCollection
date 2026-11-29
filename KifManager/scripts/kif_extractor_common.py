@@ -1527,9 +1527,10 @@ def parse_kif(
         while len(branch_stack) > 1 and branch_stack[-1][0] >= start_ply:
             branch_stack.pop()
         _, parent_moves, parent_evals = branch_stack[-1]
-        if len(parent_moves) < start_ply - 1:
+        prefix_count = start_ply - first_move_number
+        if prefix_count < 0 or len(parent_moves) < prefix_count:
             raise ParseError(f"missing parent for KIF variation at {start_ply}")
-        prefix = parent_moves[:start_ply - 1]
+        prefix = parent_moves[:prefix_count]
         continuation = parse_kif_moves_with_board(variation, initial_sfen, prefix=prefix)
         if not continuation:
             raise ParseError(f"KIF variation has no moves at {start_ply}")

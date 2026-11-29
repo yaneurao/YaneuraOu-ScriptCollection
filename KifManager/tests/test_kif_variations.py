@@ -82,6 +82,21 @@ class KifVariationsTest(unittest.TestCase):
         self.assertEqual([(record.side, record.value) for _, record in records],
                          [(extractor.cshogi.WHITE, 100), (extractor.cshogi.BLACK, -100)])
 
+    def test_variations_with_later_move_numbers_keep_correct_prefix_and_evals(self):
+        with tempfile.TemporaryDirectory() as d:
+            source = Path(d) / 'game.kif'
+            source.write_text(
+                '手合割：平手\n10 ７六歩(77)\n** 100\n11 ３四歩(33)\n** 200\n12 ２六歩(27)\n'
+                '変化：11手\n11 ８四歩(83)\n** -300\n12 ２六歩(27)\n'
+                '変化：12手\n12 ６六歩(67)\n', encoding='utf-8')
+            games = extractor.parse_kif(source, include_eval_records=True, require_names=False)
+            self.assertEqual([game.moves for game in games], [
+                ['7g7f', '3c3d', '2g2f'], ['7g7f', '8c8d', '2g2f'], ['7g7f', '8c8d', '6g6f']])
+            self.assertEqual([[(record.side, record.value) for record in game.eval_records] for game in games], [
+                [(extractor.cshogi.BLACK, 100), (extractor.cshogi.WHITE, 200)],
+                [(extractor.cshogi.BLACK, 100), (extractor.cshogi.WHITE, -300)],
+                [(extractor.cshogi.BLACK, 100), (extractor.cshogi.WHITE, -300)]])
+
 
 if __name__ == '__main__':
     unittest.main()
