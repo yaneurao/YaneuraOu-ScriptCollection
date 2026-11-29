@@ -11,6 +11,26 @@ import kif_extractor_common as extractor
 
 
 class ExtractorScanErrorsTest(unittest.TestCase):
+    def test_archive_search_follows_symlinks_without_following_cycles(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, external = root / 'input', root / 'external'
+            source.mkdir()
+            external.mkdir()
+            archive = external / 'games.zip'
+            with zipfile.ZipFile(archive, 'w') as file:
+                file.writestr('game.csa', 'V2.2\nN+Alice\nN-Bob\nPI\n+\n+7776FU\n%TORYO\n')
+            try:
+                (source / 'link').symlink_to(external, target_is_directory=True)
+                (external / 'cycle').symlink_to(source, target_is_directory=True)
+            except OSError as exc:
+                self.skipTest(f'directory symlinks unavailable: {exc}')
+            self.assertEqual([path.resolve() for path in extractor.iter_archive_files(source)], [archive.resolve()])
+            with patch.object(Path, 'cwd', return_value=root):
+                stats = extractor.run_extractor(source, root / 'output.txt')
+            self.assertEqual(stats.selected, 1)
+            self.assertEqual((root / 'output.txt').read_text().strip(), 'startpos moves 7g7f')
+
     def test_directory_symlink_cycle_is_skipped_but_other_links_are_followed(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

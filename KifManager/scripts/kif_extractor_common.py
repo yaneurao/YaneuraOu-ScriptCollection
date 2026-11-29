@@ -341,10 +341,15 @@ def iter_kifu_files(
         yield path
 
 
-def iter_archive_files(root: Path) -> Iterable[Path]:
-    for path in root.rglob("*"):
-        if (path.is_file() and path.suffix.lower() in ARCHIVE_SUFFIXES
-                and not any(is_archive_workdir(parent) for parent in path.parents)):
+def iter_archive_files(root: Path, *, _ancestors: frozenset[Path] = frozenset()) -> Iterable[Path]:
+    resolved_root = root.resolve()
+    if resolved_root in _ancestors or is_archive_workdir(root):
+        return
+    ancestors = _ancestors | {resolved_root}
+    for path in root.iterdir():
+        if path.is_dir():
+            yield from iter_archive_files(path, _ancestors=ancestors)
+        elif path.is_file() and path.suffix.lower() in ARCHIVE_SUFFIXES:
             yield path
 
 
