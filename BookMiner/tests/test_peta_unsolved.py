@@ -480,6 +480,33 @@ class PetaUnsolvedTests(unittest.TestCase):
                     miner.peta_unsolved((1,), cancel=cancel)
             self.assertEqual(output.read_text(), 'previous\n')
 
+    def test_cancel_during_output_close_preserves_previous_file(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(miner, 'peta_book', miner.Book()), \
+             patch.object(miner, 'BOOK_DIR', directory):
+            root = Path(directory)
+            (root / 'think_unsolved_sfens.txt').write_text('startpos\n')
+            output = root / 'think_sfens.txt'
+            output.write_text('previous\n')
+            cancel = Event()
+            original = miner.tempfile.NamedTemporaryFile
+
+            class CancelOnClose:
+                def __init__(self, *args, **kwargs):
+                    self.file = original(*args, **kwargs)
+                def __enter__(self):
+                    return self.file.__enter__()
+                def __exit__(self, *args):
+                    result = self.file.__exit__(*args)
+                    cancel.set()
+                    return result
+
+            with patch.object(miner.tempfile, 'NamedTemporaryFile', CancelOnClose):
+                with self.assertRaises(miner.PetaNextCancelled):
+                    miner.peta_unsolved((1,), cancel=cancel)
+            self.assertEqual(output.read_text(), 'previous\n')
+            self.assertEqual({path.name for path in root.iterdir()},
+                             {'think_unsolved_sfens.txt', 'think_sfens.txt'})
+
 
 
 

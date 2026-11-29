@@ -1029,13 +1029,14 @@ def add_position_command_entry(
 
 
 @contextmanager
-def atomic_position_output(path:str):
+def atomic_position_output(path:str, cancel:Event|None = None):
     temporary = None
     try:
         with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', newline='\n',
                                          dir=os.path.dirname(path) or '.', delete=False) as output:
             temporary = output.name
             yield output
+        check_peta_next_cancel(cancel)
         os.replace(temporary, path)
     finally:
         if temporary is not None and os.path.exists(temporary):
@@ -1061,7 +1062,7 @@ def check_peta_next_cancel(cancel:Event|None):
 
 def write_position_command_entries(path:str, entries:dict[PositionStr, PositionCommandEntry], cancel:Event|None = None,
                                    on_written:Callable[[], None]|None = None):
-    with atomic_position_output(path) as w:
+    with atomic_position_output(path, cancel) as w:
         for entry in entries.values():
             check_peta_next_cancel(cancel)
             w.write(format_position_command_entry(entry) + '\n')
@@ -1075,7 +1076,7 @@ def merge_position_command_files(black_path:str, white_path:str, output_path:str
     seen : set[str] = set()
     with open(black_path, 'r', encoding='utf-8') as black, \
          open(white_path, 'r', encoding='utf-8') as white, \
-         atomic_position_output(output_path) as output:
+         atomic_position_output(output_path, cancel) as output:
         for line_a, line_b in zip_longest(black, white, fillvalue=''):
             check_peta_next_cancel(cancel)
             for line in (line_a, line_b):

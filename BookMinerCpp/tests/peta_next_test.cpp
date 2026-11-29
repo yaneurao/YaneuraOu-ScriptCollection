@@ -1731,6 +1731,17 @@ int main(int argc, char** argv)
         if (!failed || line != "existing")
             throw std::runtime_error("failed write damaged existing output or was not reported");
         in2.close();
+        std::atomic<bool> cancel_after_write{false};
+        interrupted = false;
+        try {
+            write_position_file(output, [&](std::ostream& out) {
+                out << "replacement\n";
+                cancel_after_write.store(true);
+            }, &cancel_after_write);
+        } catch (const PetaNextCancelled&) { interrupted = true; }
+        { std::ifstream check(output); std::string old; std::getline(check, old);
+          if (!interrupted || old != "existing")
+              throw std::runtime_error("late cancellation damaged existing position output"); }
         const auto old_temporary = std::filesystem::path(output.string() + ".tmp");
         { std::ofstream out(old_temporary); out << "unrelated"; }
         write_position_commands_file(output, {"startpos"});

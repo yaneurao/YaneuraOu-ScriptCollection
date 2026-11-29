@@ -2447,7 +2447,8 @@ std::vector<std::string> peta_next_for_turn(
 }
 
 template <typename Writer>
-void write_position_file(const std::filesystem::path& path, Writer write)
+void write_position_file(const std::filesystem::path& path, Writer write,
+                         const std::atomic<bool>* cancelled = nullptr)
 {
     if (path.has_parent_path())
         fs::create_directories(path.parent_path());
@@ -2462,6 +2463,7 @@ void write_position_file(const std::filesystem::path& path, Writer write)
         out.close();
         if (!out)
             throw std::runtime_error("failed to write output file: " + temporary.string());
+        check_peta_next_cancel(cancelled);
         bookminer::replace_book_file(temporary, path);
     }
     catch (...)
@@ -2491,7 +2493,7 @@ std::size_t write_position_command_entries_file(const std::filesystem::path& pat
             out << format_position_command_entry(position_command) << '\n';
         }
         check_peta_next_cancel(cancelled);
-    });
+    }, cancelled);
 
     return position_commands.size();
 }
@@ -2548,7 +2550,7 @@ std::size_t merge_black_white_think_sfens(const std::filesystem::path& black_pat
         if (black.bad() || white.bad())
             throw std::runtime_error("failed to read think_sfens merge input");
         check_peta_next_cancel(cancelled);
-    });
+    }, cancelled);
 
     return count;
 }
@@ -3174,7 +3176,7 @@ std::string peta_unsolved(
             ++written;
         }
         check_peta_next_cancel(cancelled);
-    });
+    }, cancelled);
 
     log_line("peta_unsolved done.");
     return "[PetaUnsolvedDone] path=" + output_path.string()
