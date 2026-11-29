@@ -93,23 +93,27 @@ std::string USIEngine::move(Move16 m)
 
 Move16 USIEngine::to_move16(const std::string& str)
 {
+    if (str == "none" || str == "None")
+        return Move16::none();
     if (str == "resign")
         return Move16::resign();
     if (str == "win")
         return Move16::win();
     if (str == "0000" || str == "null" || str == "pass")
         return Move16::null();
-    if (str.size() <= 3)
+    if (str.size() != 4 && !(str.size() == 5 && str[4] == '+'))
         return Move16::none();
 
     const Square to = parse_usi_square(str[2], str[3]);
-    if (!is_ok(to))
+    if (to == SQ_NB)
         return Move16::none();
 
     const bool promote = str.size() == 5 && str[4] == '+';
     const bool drop = str[1] == '*';
     if (drop)
     {
+        if (str.size() != 4)
+            return Move16::none();
         const PieceType piece = parse_drop_piece(str[0]);
         if (piece == NO_PIECE_TYPE)
             return Move16::none();
@@ -117,7 +121,7 @@ Move16 USIEngine::to_move16(const std::string& str)
     }
 
     const Square from = parse_usi_square(str[0], str[1]);
-    if (!is_ok(from))
+    if (from == SQ_NB)
         return Move16::none();
     return promote ? make_move_promote16(from, to) : make_move16(from, to);
 }

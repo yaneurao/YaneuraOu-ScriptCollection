@@ -162,6 +162,8 @@ ParsedMoveLine parse_book_move_line(const std::string& line, bool normalize_eval
     }
 
     parsed.move16 = move16_from_usi(move_text);
+    if (parsed.move16 == MoveNone && move_text != "none" && move_text != "None")
+        throw std::runtime_error("invalid book move: " + move_text);
 
     if (eval_text == "None")
         return parsed;

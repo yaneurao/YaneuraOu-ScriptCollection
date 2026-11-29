@@ -16,6 +16,21 @@ int main(int argc, char** argv)
     if (argc != 2) return 2;
     const std::filesystem::path dir(argv[1]);
     std::filesystem::create_directories(dir);
+    if (bookminer::move16_from_usi("none") != 0 || bookminer::move16_from_usi("None") != 0)
+        throw std::runtime_error("none move did not decode as MOVE_NONE");
+    for (const char* text : {"resign", "win", "null"}) {
+        if (bookminer::move16_to_usi(bookminer::move16_from_usi(text)) != text)
+            throw std::runtime_error(std::string("special move did not round trip: ") + text);
+    }
+    for (const char* text : {"7g7fX", "7g7ffoo", "P*5e+", "P*5efoo", "9z7f", "7g9z"}) {
+        if (bookminer::move16_from_usi(text) != 0)
+            throw std::runtime_error(std::string("malformed move was accepted: ") + text);
+        auto position = bookminer::SfenPosition::from_sfen(bookminer::StartSfenPly1);
+        bool rejected = false;
+        try { position.push_usi(text); }
+        catch (const std::exception&) { rejected = true; }
+        if (!rejected) throw std::runtime_error(std::string("malformed position move was accepted: ") + text);
+    }
     {
         const auto input = dir / "commented.db";
         { std::ofstream out(input, std::ios::binary); out << "\xef\xbb\xbf  #YANEURAOU-DB2016 1.00\r\n"
@@ -344,6 +359,22 @@ int main(int argc, char** argv)
         const auto existing = preserved.find_position_copy(bookminer::StartSfenPly1);
         if (!failed || !existing || existing->moves.size() != 1 || existing->moves.front().eval != 123)
             throw std::runtime_error("orphan move was accepted or existing book was erased");
+    }
+    {
+        const auto path = dir / "invalid-move.db";
+        {
+            std::ofstream out(path);
+            out << bookminer::YaneuraOuBookHeaderV1 << "\nsfen " << bookminer::StartSfenPly1
+                << "\n7g7fX none 30 0\n";
+        }
+        bool rejected = false;
+        try { preserved.load_yaneuraou_book(path, false, nullptr, nullptr); }
+        catch (const std::runtime_error& error) {
+            rejected = std::string(error.what()).find("invalid book move") != std::string::npos;
+        }
+        const auto existing = preserved.find_position_copy(bookminer::StartSfenPly1);
+        if (!rejected || !existing || existing->moves.front().eval != 123)
+            throw std::runtime_error("malformed book move was accepted or existing book was erased");
     }
     const auto oversized = dir / "oversized.db";
     {
