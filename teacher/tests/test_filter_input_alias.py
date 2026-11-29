@@ -1,4 +1,5 @@
 import os
+import io
 import sys
 import tempfile
 import unittest
@@ -12,6 +13,28 @@ from filter_hcpe_by_eval import filter_hcpe_by_eval
 
 
 class FilterInputAliasTests(unittest.TestCase):
+    def test_input_record_count_change_preserves_existing_output(self):
+        for filter_fn in (filter_drawn_games, filter_hcpe_by_eval):
+            for read_count in (1, 3):
+                with self.subTest(filter=filter_fn.__name__, read_count=read_count), \
+                        tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    source, output = root / 'input.hcpe', root / 'output.hcpe'
+                    source.write_bytes(bytes(38) * 2)
+                    output.write_bytes(b'previous')
+                    original_open = Path.open
+                    def open_input(path, *args, **kwargs):
+                        if path == source:
+                            return io.BytesIO(bytes(38) * read_count)
+                        return original_open(path, *args, **kwargs)
+                    with patch.object(Path, 'open', open_input):
+                        with self.assertRaisesRegex(ValueError, 'input record count changed'):
+                            if filter_fn is filter_drawn_games:
+                                filter_fn(source, output, 10)
+                            else:
+                                filter_fn(source, output, 25000, 10)
+                    self.assertEqual(output.read_bytes(), b'previous')
+
     def test_recursive_scan_error_preserves_existing_output(self):
         from filter_drawn_games import filter_directory
         from filter_hcpe_by_eval import filter_hcpe_directory

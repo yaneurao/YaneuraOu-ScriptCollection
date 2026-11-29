@@ -112,6 +112,12 @@ def filter_drawn_games(
 
             w.write(out)
 
+        if kept + removed != total:
+            raise ValueError(
+                f"input record count changed while reading {input_path}: "
+                f"expected {total}, read {kept + removed}"
+            )
+
     return total, kept, removed, input_path.suffix.lower().lstrip(".")
 
 
