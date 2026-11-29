@@ -1474,6 +1474,9 @@ def parse_csa(
         if len(sections) < len(parsed_games):
             raise ParseError("CSA game separators do not match parsed games")
     for index, parsed in enumerate(parsed_games):
+        moves = moves_to_usi(parsed.moves)
+        if not moves:
+            continue
         if sections is None:
             header = read_csa_header(path)
             eval_records = extract_eval_records(path) if include_eval_records else []
@@ -1485,10 +1488,6 @@ def parse_csa(
         names = read_names(parsed.names, path, required=require_names)
         if not allow_non_startpos:
             ensure_startpos(parsed.sfen)
-        moves = moves_to_usi(parsed.moves)
-        if not moves:
-            raise ParseError("no moves found")
-
         ratings = list(getattr(parsed, "ratings", []) or [])
         records.append(
             GameRecord(
@@ -1507,6 +1506,8 @@ def parse_csa(
                 csa_game_datetime=header.game_datetime if date_from_csa_game else None,
             )
         )
+    if not records:
+        raise ParseError("no moves found")
     return records
 
 

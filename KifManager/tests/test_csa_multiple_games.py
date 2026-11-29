@@ -9,6 +9,23 @@ import kif_extractor_common as extractor
 
 
 class MultipleCsaGamesTest(unittest.TestCase):
+    def test_empty_game_does_not_hide_other_games(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'games.csa'
+            source.write_text("V2.2\nN+EmptyA\nN-EmptyB\nPI\n+\n/\n"
+                              + self.make_game('Alice', 'Bob', 4000, 10, '+7776FU') + '/\n'
+                              + "V2.2\nPI\n+\n/\n"
+                              + self.make_game('Carol', 'Dave', 4500, 20, '+2726FU'))
+            games = extractor.parse_csa(source, include_eval_records=True)
+            self.assertEqual([(game.black, game.white, game.moves) for game in games], [
+                ('Alice', 'Bob', ['7g7f', '3c3d']), ('Carol', 'Dave', ['2g2f', '3c3d'])])
+            output = root / 'think.txt'
+            stats = extractor.run_extractor(root, output)
+            self.assertEqual(stats.skipped_parse, 0)
+            self.assertEqual(output.read_text().splitlines(),
+                             ['startpos moves 7g7f 3c3d', 'startpos moves 2g2f 3c3d'])
+
     def test_header_scan_keeps_game_boundaries_when_a_game_has_no_moves(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / 'games.csa'
