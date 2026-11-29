@@ -10,10 +10,23 @@ import cshogi
 SCRIPT = Path(__file__).resolve().parents[1] / 'book_to_think_sfens.py'
 sys.path.insert(0, str(SCRIPT.parent))
 from book_to_think_sfens import (BookMove, RootPosition, enumerate_leafs,
-                                 flipped_sfen, normalize_sfen_key)
+                                 flipped_sfen, normalize_sfen_key, read_roots, append_position_move)
 
 
 class BookToThinkSfensSafetyTests(unittest.TestCase):
+    def test_root_positions_accept_usi_whitespace_and_empty_moves(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'roots.txt'
+            path.write_text('position\tstartpos\tmoves\nstartpos\tmoves\t7g7f\n')
+            roots = read_roots(str(path))
+            self.assertEqual(roots[0].position_cmd, 'startpos moves')
+            self.assertEqual(append_position_move(roots[0].position_cmd, '7g7f'),
+                             'startpos moves 7g7f')
+            self.assertEqual(roots[1].position_cmd, 'startpos moves 7g7f')
+            board = cshogi.Board()
+            board.push_usi('7g7f')
+            self.assertEqual(roots[1].sfen_with_ply, board.sfen())
+
     def test_both_explicit_flipped_positions_are_traversed(self):
         first = cshogi.Board()
         first.push_usi('7g7f')

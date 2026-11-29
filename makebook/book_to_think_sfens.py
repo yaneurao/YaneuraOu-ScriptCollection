@@ -73,19 +73,20 @@ def checked_push_usi(board: cshogi.Board, move: str, *, context: str) -> None:
 
 def append_position_move(position_cmd: str, move: str) -> str:
     position_cmd = position_cmd.strip()
-    if " moves " in position_cmd:
+    if " moves " in position_cmd or position_cmd.endswith(" moves"):
         return f"{position_cmd} {move}"
     return f"{position_cmd} moves {move}"
 
 
 def parse_position_string(position_cmd: str) -> tuple[str, list[str]]:
-    text = position_cmd.strip()
-    if text.startswith("position "):
-        text = text[len("position ") :].strip()
-
-    head, sep, moves_part = text.partition(" moves ")
-    moves = moves_part.split() if sep else []
-    head = head.strip()
+    tokens = position_cmd.split()
+    if tokens and tokens[0] == "position":
+        tokens.pop(0)
+    if "moves" in tokens:
+        index = tokens.index("moves")
+        head, moves = " ".join(tokens[:index]), tokens[index + 1:]
+    else:
+        head, moves = " ".join(tokens), []
 
     if not head or head == "startpos":
         return SFEN_START_PLY1, moves
@@ -103,7 +104,7 @@ def decode_position_string(position_cmd: str) -> str:
 
 
 def normalize_position_command(position_cmd: str, sfen_with_ply: str) -> str:
-    text = position_cmd.strip()
+    text = " ".join(position_cmd.split())
     if text.startswith("position "):
         text = text[len("position ") :].strip()
     if not text:
