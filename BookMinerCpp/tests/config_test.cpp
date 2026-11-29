@@ -40,6 +40,26 @@ int main(int argc, char** argv)
     const auto guarded = bookminer::load_book_miner_settings({path});
     if (guarded.max_book_ply != 180 || guarded.peta_shock_threads != 4)
         throw std::runtime_error("nested fields or string contents were mistaken for top-level settings");
+    for (const char* text : {R"({"max_book_\u0070ly": 111})", R"({max_book_\u0070ly: 111})",
+                             R"({\u006dax_book_ply: 111})"})
+    {
+        { std::ofstream out(path); out << text; }
+        if (bookminer::load_book_miner_settings({path}).max_book_ply != 111)
+            throw std::runtime_error("escaped JSON5 field name was not decoded");
+    }
+    {
+        std::ofstream out(path);
+        out << R"({max_book_ply: 100, "max_book_\u0070ly": 200})";
+    }
+    try
+    {
+        (void)bookminer::load_book_miner_settings({path});
+        throw std::runtime_error("escaped duplicate BookMiner setting accepted");
+    }
+    catch (const std::runtime_error& error)
+    {
+        if (std::string(error.what()).find("duplicate setting: max_book_ply") == std::string::npos) throw;
+    }
     {
         std::ofstream out(path);
         out << "{max_book_ply: 100, 'max_book_ply': 200}";
@@ -127,6 +147,10 @@ int main(int argc, char** argv)
     if (numeric_engines.size() != 1 || numeric_engines[0].nodes != 4096
         || numeric_engines[0].multi != 2 || numeric_engines[0].multipv_delta != 0)
         throw std::runtime_error("engine JSON5 integer fields were not parsed correctly");
+    { std::ofstream out(path); out << R"([{path: 'engine', "n\x6fdes": 321}])"; }
+    const auto escaped_engines = bookminer::load_engine_settings(path);
+    if (escaped_engines.size() != 1 || escaped_engines[0].nodes != 321)
+        throw std::runtime_error("escaped engine field name was not decoded");
     for (const char* name : {"nodes", "multi", "multipv", "multipv_delta"})
     {
         for (const char* value : {"-1", "1.5", "true", "12oops", "18446744073709551616"})

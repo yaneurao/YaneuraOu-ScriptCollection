@@ -208,6 +208,34 @@ std::vector<std::string> leaf_object_blocks(const std::string& text)
     return blocks;
 }
 
+unsigned parse_hex_escape(const std::string& text, std::size_t& pos, int digits, const std::string& name);
+void append_utf8(std::string& out, unsigned codepoint);
+
+std::string decode_field_name(const std::string& raw)
+{
+    std::string result;
+    for (std::size_t pos = 0; pos < raw.size();)
+    {
+        const char ch = raw[pos++];
+        if (ch != '\\') { result += ch; continue; }
+        if (pos >= raw.size()) throw std::runtime_error("invalid JSON5 field name escape");
+        const char escape = raw[pos++];
+        if (escape == 'u' || escape == 'x')
+            append_utf8(result, parse_hex_escape(raw, pos, escape == 'u' ? 4 : 2, "field name"));
+        else if (escape == '\n') continue;
+        else if (escape == '\r') { if (pos < raw.size() && raw[pos] == '\n') ++pos; }
+        else if (escape == 'n') result += '\n';
+        else if (escape == 'r') result += '\r';
+        else if (escape == 't') result += '\t';
+        else if (escape == 'b') result += '\b';
+        else if (escape == 'f') result += '\f';
+        else if (escape == 'v') result += '\v';
+        else if (escape == '0') result += '\0';
+        else result += escape;
+    }
+    return result;
+}
+
 std::optional<std::size_t> field_value_position(const std::string& object, const std::string& name)
 {
     int depth = 0;
@@ -233,12 +261,17 @@ std::optional<std::size_t> field_value_position(const std::string& object, const
             if (pos > begin && object[pos - 1] == quote)
                 key = object.substr(begin, pos - begin - 1);
         }
-        else if (std::isalpha(static_cast<unsigned char>(ch)) || ch == '_' || ch == '$')
+        else if (std::isalpha(static_cast<unsigned char>(ch)) || ch == '_' || ch == '$' || ch == '\\')
         {
             const auto begin = pos++;
             while (pos < object.size())
             {
                 const unsigned char current = static_cast<unsigned char>(object[pos]);
+                if (current == '\\' && pos + 1 < object.size() && object[pos + 1] == 'u')
+                {
+                    pos += std::min<std::size_t>(6, object.size() - pos);
+                    continue;
+                }
                 if (!std::isalnum(current) && current != '_' && current != '$') break;
                 ++pos;
             }
@@ -246,10 +279,11 @@ std::optional<std::size_t> field_value_position(const std::string& object, const
         }
         else { ++pos; continue; }
 
-        if (depth != 1 || key != name) continue;
+        if (depth != 1) continue;
         auto value = pos;
         while (value < object.size() && std::isspace(static_cast<unsigned char>(object[value]))) ++value;
         if (value >= object.size() || object[value] != ':') continue;
+        if (decode_field_name(key) != name) continue;
         ++value;
         while (value < object.size() && std::isspace(static_cast<unsigned char>(object[value]))) ++value;
         if (found)
