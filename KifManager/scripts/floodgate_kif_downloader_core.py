@@ -43,12 +43,16 @@ def unique_temporary_path(destination: Path) -> Path:
         return Path(temporary.name)
 
 
-def same_file_contents(first: Path, second: Path) -> bool:
+def same_file_contents(first: Path, second: Path, should_stop: Callable[[], bool] | None = None) -> bool:
     """Compare downloaded files without loading an archive into memory."""
     with first.open("rb") as left, second.open("rb") as right:
         while True:
+            if stop_requested(should_stop):
+                raise FloodgateDownloadError("停止要求を受け付けました。")
             left_chunk = left.read(DOWNLOAD_CHUNK_SIZE)
             right_chunk = right.read(DOWNLOAD_CHUNK_SIZE)
+            if stop_requested(should_stop):
+                raise FloodgateDownloadError("停止要求を受け付けました。")
             if left_chunk != right_chunk:
                 return False
             if not left_chunk:
@@ -193,6 +197,8 @@ def download_to_file(
                 break
             output.write(chunk)
             bytes_written += len(chunk)
+        if stop_requested(should_stop):
+            raise FloodgateDownloadError("停止要求を受け付けました。")
         if response_bytes is not None and bytes_written != response_bytes:
             raise FloodgateDownloadError(
                 f"ダウンロードサイズが一致しません: expected={response_bytes} actual={bytes_written}"
@@ -224,14 +230,20 @@ def download_changed_file(
     temporary = unique_temporary_path(destination)
     try:
         bytes_written = download_to_file(url, temporary, timeout, should_stop)
+        if stop_requested(should_stop):
+            raise FloodgateDownloadError("停止要求を受け付けました。")
         if remote_bytes is not None and bytes_written != remote_bytes:
             raise FloodgateDownloadError(
                 f"ダウンロードサイズが一致しません: expected={remote_bytes} actual={bytes_written}"
             )
         if (remote_bytes is None and local_bytes == bytes_written
-                and same_file_contents(destination, temporary)):
+                and same_file_contents(destination, temporary, should_stop)):
+            if stop_requested(should_stop):
+                raise FloodgateDownloadError("停止要求を受け付けました。")
             temporary.unlink(missing_ok=True)
             return bytes_written, True, remote_bytes, local_bytes
+        if stop_requested(should_stop):
+            raise FloodgateDownloadError("停止要求を受け付けました。")
     except Exception:
         temporary.unlink(missing_ok=True)
         raise
@@ -548,7 +560,7 @@ def download_floodgate_kif(
                 f"ダウンロードサイズが一致しません: expected={remote_bytes} actual={bytes_written}"
             )
         if (remote_bytes is None and local_bytes == bytes_written
-                and same_file_contents(destination, temporary)):
+                and same_file_contents(destination, temporary, should_stop)):
             if log is not None:
                 log(f"skip     : downloaded file matches existing file ({local_bytes} bytes)\n")
             temporary.unlink(missing_ok=True)
@@ -561,6 +573,8 @@ def download_floodgate_kif(
                 remote_bytes=remote_bytes,
                 local_bytes=local_bytes,
             )
+        if stop_requested(should_stop):
+            raise FloodgateDownloadError("停止要求を受け付けました。")
     except Exception:
         temporary.unlink(missing_ok=True)
         raise

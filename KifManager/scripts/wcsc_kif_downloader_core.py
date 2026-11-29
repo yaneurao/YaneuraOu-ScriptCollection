@@ -253,6 +253,8 @@ def download_to_file(
                 output.write(chunk)
                 bytes_written += len(chunk)
 
+        if stop_requested(should_stop):
+            raise DownloadError("停止要求を受け付けました。")
         if response_bytes is not None and bytes_written != response_bytes:
             raise DownloadError(f"ダウンロードサイズが一致しません: expected={response_bytes} actual={bytes_written}")
 

@@ -13,6 +13,33 @@ import shogidb2_kif_downloader as shogidb2
 
 
 class DownloadTemporaryTests(unittest.TestCase):
+    def test_stop_during_final_read_preserves_existing_output(self):
+        for module in (floodgate, denryu, wcsc):
+            with self.subTest(module=module.__name__), tempfile.TemporaryDirectory() as directory:
+                output = Path(directory) / 'game.csa'
+                output.write_bytes(b'previous')
+                stopped = False
+                class Response(io.BytesIO):
+                    def read(self, size=-1):
+                        nonlocal stopped
+                        data = super().read(size)
+                        if not data:
+                            stopped = True
+                        return data
+                response = Response(b'new data')
+                with patch.object(module, 'urlopen', return_value=response):
+                    if module is floodgate:
+                        with patch.object(module, 'fetch_content_length', return_value=None):
+                            with self.assertRaisesRegex(module.FloodgateDownloadError, '停止要求'):
+                                module.download_changed_file('https://example.test/game', output, 1, lambda: stopped)
+                    else:
+                        error_type = module.DenryuDownloadError if module is denryu else module.DownloadError
+                        with self.assertRaisesRegex(error_type, '停止要求'):
+                            module.download_to_file('https://example.test/game', output,
+                                                    Mock(wait=Mock(return_value=True)), 1, lambda: stopped)
+                self.assertEqual(output.read_bytes(), b'previous')
+                self.assertEqual(list(output.parent.iterdir()), [output])
+
     def test_floodgate_unknown_remote_size_compares_downloaded_content(self):
         for archive in (False, True):
             for new_data in (b'old!', b'new!'):
