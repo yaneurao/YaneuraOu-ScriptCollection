@@ -22,6 +22,25 @@ from YaneuraOuBookLib import read_yaneuraou_book
 
 
 class PureYbbTests(unittest.TestCase):
+    def test_duplicate_move_and_unsorted_values_round_trip_in_eval_order(self):
+        for to_ybb in (pure.convert_db_to_ybb, native_to_ybb.convert_db_to_ybb):
+            for to_db in (pure.convert_ybb_to_db, native_to_db.convert_ybb_to_db):
+                with self.subTest(to_ybb=to_ybb.__module__, to_db=to_db.__module__), \
+                        tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    source, binary, output = root / 'source.db', root / 'book.ybb', root / 'output.db'
+                    work1, work2 = root / 'work1', root / 'work2'
+                    work1.mkdir()
+                    work2.mkdir()
+                    source.write_text(f'#YANEURAOU-DB2016 1.00\nsfen {cshogi.Board().sfen()}\n'
+                                      '7g7f none 100 10 1\n2g2f none 20 20 1\n'
+                                      '7g7f none -30 40 1\n')
+                    to_ybb(source, binary, work1, 10, 1024, 2, True)
+                    to_db(binary, output, work2, 10, 1024, 2)
+                    moves = next(iter(read_yaneuraou_book(str(output)).values()))
+                    self.assertEqual([(move.move, move.value, move.depth) for move in moves],
+                                     [('2g2f', 20, 20), ('7g7f', -30, 40)])
+
     def test_cleanup_failure_reports_retained_work_directory(self):
         for cleanup in (pure.cleanup_work_dir, booklib.cleanup_work_dir):
             with self.subTest(cleanup=cleanup.__module__), tempfile.TemporaryDirectory() as directory:
