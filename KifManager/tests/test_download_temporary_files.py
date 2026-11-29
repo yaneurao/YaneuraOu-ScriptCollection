@@ -18,6 +18,35 @@ import shogidb2_kif_downloader as shogidb2
 
 
 class DownloadTemporaryTests(unittest.TestCase):
+    def test_live_download_write_failure_preserves_existing_kifu(self):
+        for module in (denryu, wcsc):
+            with self.subTest(module=module.__name__), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                output = root / ('denryu' if module is denryu else 'wcsc35')
+                output.mkdir()
+                existing = output / 'game.csa'
+                existing.write_bytes(b'previous')
+                def fail_after_partial_write(path, data):
+                    with path.open('wb') as file:
+                        file.write(data[:2])
+                    raise OSError('disk full')
+                with patch.object(Path, 'write_bytes', new=fail_after_partial_write), \
+                     patch.object(module, 'fetch_bytes', return_value=b'new content'):
+                    if module is denryu:
+                        with patch.object(module, 'fetch_live_game_list', return_value=('list', [('game', 'Game')])):
+                            with self.assertRaisesRegex(OSError, 'disk full'):
+                                module.download_denryu_from_live(
+                                    key='denryu', source_url='https://example.test/denryusen/dr7_prd/',
+                                    output_dir=output, limiter=module.RateLimiter(0), overwrite=True,
+                                    timeout=1, log=None)
+                    else:
+                        with patch.object(module, 'fetch_kifu_urls', return_value=('list', ['https://example.test/game.csa'])):
+                            with self.assertRaisesRegex(OSError, 'disk full'):
+                                module.download_wcsc_kif(module.WcscDownloadJob(
+                                    'wcsc35', root, 0, overwrite=True, timeout=1, use_live_page=True))
+                self.assertEqual(existing.read_bytes(), b'previous')
+                self.assertEqual(list(output.iterdir()), [existing])
+
     def test_floodgate_rejects_colliding_destinations_before_downloading(self):
         from datetime import date
         with tempfile.TemporaryDirectory() as directory:

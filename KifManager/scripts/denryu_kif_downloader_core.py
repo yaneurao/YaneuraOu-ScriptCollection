@@ -679,7 +679,7 @@ def download_denryu_from_live(
         data = fetch_bytes(csa_url_for_game(base_url, game_id), limiter, timeout, should_stop)
         if stop_requested(should_stop):
             break
-        destination.write_bytes(data)
+        write_bytes_atomically(destination, data)
         downloaded += 1
         if log is not None:
             log(f"[{index}/{len(games)}] downloaded: {destination.name}\n")

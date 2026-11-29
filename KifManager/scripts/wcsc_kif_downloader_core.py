@@ -1180,7 +1180,7 @@ def download_wcsc_kif(
         data = fetch_bytes(url, limiter, job.timeout, should_stop)
         if stop_requested(should_stop):
             break
-        destination.write_bytes(data)
+        write_bytes_atomically(destination, data)
         downloaded += 1
         if log is not None:
             log(f"[{index}/{len(urls)}] downloaded: {destination.name}\n")
