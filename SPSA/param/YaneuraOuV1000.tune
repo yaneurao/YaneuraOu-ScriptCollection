@@ -222,8 +222,10 @@
 #context Search_Decrease_reduction_for_PvNodes_8
 
         if (capture)
-            ss->statScore = 873@ * int(PieceValue[pos.captured_piece()]) / 128
-                          + captureHistory[movedPiece][move.to_sq()][type_of(pos.captured_piece())];
+            ss->statScore =
+              (973@ * int(PieceValue[pos.captured_piece()])
+               + 124 * captureHistory[movedPiece][move.to_sq()][type_of(pos.captured_piece())])
+              / 128;
 
 #context Search_Decrease_reduction_for_PvNodes_9
 
