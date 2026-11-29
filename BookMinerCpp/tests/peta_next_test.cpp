@@ -634,12 +634,27 @@ int main(int argc, char** argv)
                 throw std::runtime_error("opponent candidate selection accepted a special move");
             bookminer::BookStore special_book;
             special_book.merge_position(board.sfen_with_ply(), 2,
-                                        {{bookminer::move16_from_usi(special), 100, 0}});
+                                        {{bookminer::move16_from_usi(special), 500, 0}});
             special_book.merge_position(flipped, 2,
                 {{bookminer::flipped_move16(bookminer::move16_from_usi("3c3d")), 0, 0}});
             const auto book_candidates = candidate_best_moves_for_sfen(special_book, board.sfen(), 0);
             if (book_candidates.size() != 1 || book_candidates.front().move != "3c3d")
                 throw std::runtime_error("opponent book ignored flipped entry behind a special move");
+            if (opponent_peta_cut_by_eval_limit(special_book, board.sfen(), board.sfen_with_ply(), 400))
+                throw std::runtime_error("opponent eval limit used a special move instead of the flipped entry");
+            bookminer::BookStore mixed_book;
+            mixed_book.merge_position(board.sfen_with_ply(), 2,
+                                      {{bookminer::move16_from_usi(special), 500, 0},
+                                       {bookminer::move16_from_usi("3c3d"), 0, 0}});
+            if (opponent_peta_cut_by_eval_limit(mixed_book, board.sfen(), board.sfen_with_ply(), 400))
+                throw std::runtime_error("opponent eval limit used a special move instead of a board move");
+            bookminer::BookStore high_flipped_book;
+            high_flipped_book.merge_position(board.sfen_with_ply(), 2,
+                                             {{bookminer::move16_from_usi(special), 500, 0}});
+            high_flipped_book.merge_position(flipped, 2,
+                {{bookminer::flipped_move16(bookminer::move16_from_usi("3c3d")), 500, 0}});
+            if (!opponent_peta_cut_by_eval_limit(high_flipped_book, board.sfen(), board.sfen_with_ply(), 400))
+                throw std::runtime_error("opponent eval limit ignored the high-eval flipped entry");
             struct SpecialProbe : bookminer::BookProbe {
                 bookminer::BookStore& book;
                 std::string direct;

@@ -16,6 +16,30 @@ spec.loader.exec_module(miner)
 
 
 class PetaNextFallbackTest(unittest.TestCase):
+    def test_opponent_eval_limit_ignores_special_moves_and_checks_flipped(self):
+        board = miner.cshogi.Board()
+        board.push_usi('7g7f')
+        sfen, sfen_with_ply = miner.trim_sfen(board.sfen()), board.sfen()
+        flipped = miner.flipped_sfen(sfen)
+        for special in ('none', 'null', 'resign', 'win'):
+            with self.subTest(special=special):
+                book = miner.Book()
+                book.body[sfen] = miner.PositionInfo([miner.MoveInfo(special, 500, 0),
+                                                      miner.MoveInfo('3c3d', 0, 0)], 2)
+                self.assertFalse(miner.opponent_peta_cut_by_eval_limit(book, sfen, sfen_with_ply, 400))
+                with patch.object(miner, 'peta_book', book):
+                    leaf = miner.peta_pv_leaf_position_cmd_from_position_random(
+                        'sfen ' + sfen_with_ply, sfen_with_ply, 100, 10, 0, random.Random(1), 400)
+                self.assertTrue(leaf.endswith(' moves 3c3d'))
+                book.body[sfen].moveinfos.pop()
+                book.body[flipped] = miner.PositionInfo([
+                    miner.MoveInfo(miner.flipped_move('3c3d'), 0, 0)], 2)
+                self.assertFalse(miner.opponent_peta_cut_by_eval_limit(book, sfen, sfen_with_ply, 400))
+                book.body[flipped].moveinfos[0].eval = 500
+                self.assertTrue(miner.opponent_peta_cut_by_eval_limit(book, sfen, sfen_with_ply, 400))
+                book.body[flipped].moveinfos[0].depth = 1
+                self.assertFalse(miner.opponent_peta_cut_by_eval_limit(book, sfen, sfen_with_ply, 400))
+
     def test_opponent_excludes_special_moves_before_selecting_and_flipping(self):
         board = miner.cshogi.Board()
         board.push_usi('7g7f')

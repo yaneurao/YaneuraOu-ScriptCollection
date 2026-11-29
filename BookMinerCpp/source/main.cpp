@@ -3321,6 +3321,27 @@ bool has_opponent_board_move(const bookminer::PositionInfo* position)
         [](const auto& move) { return is_opponent_board_move(move.move16); });
 }
 
+bool opponent_peta_cut_by_eval_limit(const bookminer::BookStore& book, const std::string& sfen,
+                                     const std::string& sfen_with_ply, std::optional<int> eval_limit)
+{
+    if (!eval_limit)
+        return false;
+    const auto key = bookminer::PackedSfen::from_sfen(sfen);
+    for (const bool flipped : {false, true})
+    {
+        const auto* position = book.find_position(flipped ? key.flipped() : key);
+        if (!has_opponent_board_move(position))
+            continue;
+        bookminer::PositionInfo filtered;
+        filtered.ply = position->ply;
+        for (const auto& move : position->moves)
+            if (is_opponent_board_move(move.move16))
+                filtered.moves.push_back(move);
+        return peta_cut_by_eval_limit(filtered, flipped, sfen_with_ply, eval_limit);
+    }
+    return false;
+}
+
 std::vector<CandidateBookMove> candidate_best_moves_from_position(
     const bookminer::PositionInfo& position,
     bool flipped,
@@ -3444,8 +3465,7 @@ std::optional<std::string> peta_pv_leaf_position_command_from_position_random(
             return std::nullopt;
         visited.insert(bookminer::PackedSfen::from_sfen(current_sfen));
 
-        const auto hit = find_peta_position_with_flip(peta_book, current_sfen);
-        if (hit.position && peta_cut_by_eval_limit(*hit.position, hit.flipped, current_sfen_with_ply, eval_limit))
+        if (opponent_peta_cut_by_eval_limit(peta_book, current_sfen, current_sfen_with_ply, eval_limit))
             return std::nullopt;
         const auto moves = candidate_best_moves_for_sfen(peta_book, current_sfen, eval_diff);
         const auto selected = choose_random_candidate_move(moves, rng);
@@ -3540,8 +3560,7 @@ std::string peta_opponent(
                 }
                 visited.insert(visited_key);
 
-                const auto own_hit = find_peta_position_with_flip(peta_book, sfen);
-                if (own_hit.position && peta_cut_by_eval_limit(*own_hit.position, own_hit.flipped, sfen_with_ply, eval_limit))
+                if (opponent_peta_cut_by_eval_limit(peta_book, sfen, sfen_with_ply, eval_limit))
                     break;
 
                 const auto moves = (ply % 2 == current_side)

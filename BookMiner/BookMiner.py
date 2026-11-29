@@ -4226,6 +4226,22 @@ def candidate_best_moves_for_sfen(book:Book, sfen:Sfen, eval_diff:int)->list[tup
     return candidate_best_moves_from_moveinfos(flipped.moveinfos, True, eval_diff)
 
 
+def opponent_peta_cut_by_eval_limit(book:Book, sfen:Sfen, sfen_with_ply:Sfen,
+                                    eval_limit:int|None)->bool:
+    if eval_limit is None:
+        return False
+    for flipped in (False, True):
+        key = flipped_sfen(sfen) if flipped else sfen
+        position = book.body.get(key)
+        if position is None:
+            continue
+        moves = [move for move in position.moveinfos
+                 if move.move not in OPPONENT_NON_BOARD_MOVES and isinstance(move.eval, int)]
+        if moves:
+            return peta_cut_by_eval_limit(PositionInfo(moves, position.ply), flipped, sfen_with_ply, eval_limit)
+    return False
+
+
 def find_probe_moves_with_flip(probe:BookLib.BookProbe, sfen:Sfen)->tuple[list[BookLib.BookMove] | None, bool]:
     moves = probe.probe(sfen)
     if moves and any(move.move not in OPPONENT_NON_BOARD_MOVES for move in moves):
@@ -4300,8 +4316,7 @@ def peta_pv_leaf_position_cmd_from_position_random(
             return None
         visited.add(current_sfen)
 
-        position, flipped = find_peta_position_with_flip(peta_book, current_sfen)
-        if position is not None and peta_cut_by_eval_limit(position, flipped, current_sfen_with_ply, eval_limit):
+        if opponent_peta_cut_by_eval_limit(peta_book, current_sfen, current_sfen_with_ply, eval_limit):
             return None
         moves = candidate_best_moves_for_sfen(peta_book, current_sfen, eval_diff)
         selected = choose_random_candidate_move(moves, rng)
@@ -4390,8 +4405,7 @@ def peta_opponent(
                         break
                     visited.add(sfen)
 
-                    position, flipped = find_peta_position_with_flip(peta_book, sfen)
-                    if position is not None and peta_cut_by_eval_limit(position, flipped, sfen_with_ply, eval_limit):
+                    if opponent_peta_cut_by_eval_limit(peta_book, sfen, sfen_with_ply, eval_limit):
                         break
 
                     if ply % 2 == current_side:
