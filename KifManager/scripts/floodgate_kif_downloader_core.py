@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import sys
 import tempfile
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -10,6 +11,11 @@ from pathlib import Path
 from typing import Callable, Iterable
 from urllib.parse import unquote, urljoin, urlparse
 from urllib.request import Request, urlopen
+
+COMMON_LIB_DIR = Path(__file__).resolve().parents[2] / "CommonLib"
+if str(COMMON_LIB_DIR) not in sys.path:
+    sys.path.insert(0, str(COMMON_LIB_DIR))
+from CsaSafety import iter_csa_statements
 
 
 FLOODGATE_TOP_URL = "https://wdoor.c.u-tokyo.ac.jp/shogi/"
@@ -220,13 +226,12 @@ def is_complete_csa_file(path: Path) -> bool:
         text = decode_text(path.read_bytes())
     except OSError:
         return False
-    for line in reversed(text.splitlines()):
-        marker = line.strip().split(",", 1)[0]
-        if not marker:
-            continue
-        if marker in CSA_TERMINAL_MARKERS:
-            return True
-    return False
+    last_statement = None
+    for statement in iter_csa_statements(text.splitlines()):
+        statement = statement.strip()
+        if statement and not statement.startswith("'"):
+            last_statement = statement
+    return last_statement in CSA_TERMINAL_MARKERS
 
 
 def decode_text(data: bytes) -> str:

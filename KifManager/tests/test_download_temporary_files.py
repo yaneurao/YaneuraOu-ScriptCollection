@@ -13,6 +13,37 @@ import shogidb2_kif_downloader as shogidb2
 
 
 class DownloadTemporaryTests(unittest.TestCase):
+    def test_floodgate_completion_checks_last_game_and_inline_statements(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'game.csa'
+            cases = [
+                ('PI,+,+7776FU,%TORYO\n', True),
+                ('PI\n+\n+7776FU\n%TORYO\n\'final comment\n', True),
+                ('PI,+,+7776FU,%TORYO,/\nPI,+,+2726FU\n', False),
+                ('PI\n+\n+7776FU\n%TORYO\n/\n', False),
+                ('PI\n+\n+7776FU\n\'comment %TORYO\n', False),
+            ]
+            for contents, expected in cases:
+                with self.subTest(contents=contents):
+                    path.write_text(contents)
+                    self.assertEqual(floodgate.is_complete_csa_file(path), expected)
+
+    def test_partial_multigame_is_not_skipped_as_complete(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'game.csa'
+            partial = b'PI,+,+7776FU,%TORYO,/\nPI,+,+2726FU\n'
+            complete = partial + b'%TORYO\n'
+            output.write_bytes(partial)
+            def fake_download(url, path, timeout, stop):
+                path.write_bytes(complete)
+                return len(complete)
+            with patch.object(floodgate, 'fetch_content_length', return_value=len(complete)), \
+                 patch.object(floodgate, 'download_to_file', side_effect=fake_download) as download:
+                _, skipped, _, _ = floodgate.download_changed_file('https://example.test/game', output, 1, None)
+            self.assertFalse(skipped)
+            download.assert_called_once()
+            self.assertEqual(output.read_bytes(), complete)
+
     def test_atomic_write_and_copy_keep_existing_files_on_failure(self):
         for module in (denryu, wcsc):
             for operation in ('write', 'copy'):
