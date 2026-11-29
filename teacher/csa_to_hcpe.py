@@ -327,12 +327,11 @@ def main() -> None:
                         stats.skipped_rating += 1
                         continue
 
-                if args.uniq:
-                    key = duplicate_key(kif)
+                key = duplicate_key(kif) if args.uniq else None
+                if key is not None:
                     if key in duplicates:
                         stats.skipped_duplicate += 1
                         continue
-                    duplicates.add(key)
 
                 try:
                     positions = write_game_hcpe(kif, output, args.teacher_eval)
@@ -349,6 +348,8 @@ def main() -> None:
                     stats.skipped_moves += 1
                     continue
 
+                if key is not None:
+                    duplicates.add(key)
                 stats.output_games += 1
                 stats.positions += positions
 

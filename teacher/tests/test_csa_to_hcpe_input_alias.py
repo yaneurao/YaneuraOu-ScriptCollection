@@ -14,6 +14,33 @@ sys.path.insert(0, str(SCRIPT.parent))
 
 
 class CsaInputAliasTests(unittest.TestCase):
+    def test_failed_game_does_not_hide_a_later_duplicate(self):
+        import cshogi
+        import csa_to_hcpe as module
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'games.csa', root / 'output.hcpe'
+            source.write_text('fixture')
+            board = cshogi.Board()
+            game = SimpleNamespace(endgame='%TORYO', moves=[board.move_from_usi('7g7f')],
+                                   sfen=board.sfen(), win=cshogi.BLACK_WIN)
+            args = SimpleNamespace(input=source, output=output, no_recursive=False,
+                                   include_draw=True, out_maxmove=False, filter_moves=0,
+                                   filter_rating=0, uniq=True, progress_interval=0, teacher_eval=0)
+            real_write = module.write_game_hcpe
+            attempts = []
+            def fail_then_write(kif, stream, teacher_eval):
+                attempts.append(kif)
+                if len(attempts) == 1:
+                    raise ValueError('bad game')
+                return real_write(kif, stream, teacher_eval)
+            with patch.object(module, 'parse_args', return_value=args), \
+                 patch.object(module, 'parse_csa_games', return_value=[game, game]), \
+                 patch.object(module, 'write_game_hcpe', side_effect=fail_then_write):
+                module.main()
+            self.assertEqual(len(attempts), 2)
+            self.assertEqual(output.stat().st_size, module.HCPE.itemsize)
+
     def test_max_moves_requires_opt_in_and_writes_draw_result(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
