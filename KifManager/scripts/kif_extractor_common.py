@@ -294,8 +294,7 @@ def load_floodgate14_ratings(
     try:
         text = fetch_floodgate14_rating_page(rating_date)
     except (OSError, urllib.error.URLError) as exc:
-        log_progress(f"floodgate14 rating取得失敗: {rating_date.isoformat()} {exc}")
-        return {}
+        raise RuntimeError(f"floodgate14 rating取得失敗: {rating_date.isoformat()} {exc}") from exc
 
     if cacheable:
         cache_path.parent.mkdir(parents=True, exist_ok=True)

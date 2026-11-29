@@ -12,6 +12,22 @@ import kif_extractor_common as extractor
 
 
 class ExtractorScanErrorsTest(unittest.TestCase):
+    def test_floodgate14_fetch_failure_preserves_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'source', root / 'output.txt'
+            source.mkdir()
+            (source / 'game.csa').write_text(
+                "V2.2\nN+Alice\nN-Bob\n'black_rate: 1000\n'white_rate: 1000\n"
+                'PI\n+\n+7776FU\n%TORYO\n')
+            output.write_text('previous\n')
+            with patch.object(extractor, 'fetch_floodgate14_rating_page', side_effect=OSError('network error')):
+                with self.assertRaisesRegex(RuntimeError, 'floodgate14 rating取得失敗'):
+                    extractor.run_extractor(source, output, source_kind='floodgate',
+                                            min_rating=3800, require_rating=True,
+                                            use_floodgate14_rating=True)
+            self.assertEqual(output.read_text(), 'previous\n')
+
     def test_entry_stat_error_preserves_previous_output(self):
         for entry_type in ('directory', 'csa', 'archive'):
             with self.subTest(entry_type=entry_type), tempfile.TemporaryDirectory() as directory:
