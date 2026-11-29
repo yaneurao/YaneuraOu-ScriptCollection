@@ -352,6 +352,46 @@ class PetaNextFallbackTest(unittest.TestCase):
                 miner.MoveInfo(miner.flipped_move('3c3d'), 0, 0)], 2)
             self.assertTrue(miner.peta_leaf_rejoins_peta_book(miner.SFEN_START_PLY1))
 
+    def test_rejoin_ignores_none_and_checks_playable_flipped_child(self):
+        board = miner.cshogi.Board()
+        board.push_usi('7g7f')
+        child = miner.trim_sfen(board.sfen())
+        flipped = miner.flipped_sfen(child)
+        peta = miner.Book()
+        peta.body[child] = miner.PositionInfo([miner.MoveInfo('none', 100, 0)], 2)
+        with patch.object(miner, 'peta_book', peta):
+            self.assertFalse(miner.peta_leaf_rejoins_peta_book(miner.SFEN_START_PLY1))
+            peta.body[flipped] = miner.PositionInfo([
+                miner.MoveInfo(miner.flipped_move('3c3d'), -20, 0)], 2)
+            self.assertTrue(miner.peta_leaf_rejoins_peta_book(miner.SFEN_START_PLY1))
+            self.assertTrue(miner.peta_leaf_rejoins_peta_book(miner.SFEN_START_PLY1, 0, 10))
+            peta.body[child].moveinfos.append(miner.MoveInfo('3c3d', 0, 0))
+            self.assertFalse(miner.peta_leaf_rejoins_peta_book(miner.SFEN_START_PLY1, 0, 10))
+
+    def test_rejoin_treats_none_as_missing_move(self):
+        board = miner.cshogi.Board()
+        board.push_usi('7g7f')
+        child = miner.trim_sfen(board.sfen())
+        board.push_usi('3c3d')
+        grandchild = miner.trim_sfen(board.sfen())
+        with tempfile.TemporaryDirectory() as directory, patch.object(miner, 'BOOK_DIR', directory):
+            roots = Path(directory) / 'roots.txt'
+            roots.write_text('startpos\n')
+            peta = miner.Book()
+            peta.body[miner.SFEN_START] = miner.PositionInfo([miner.MoveInfo('none', 100, 0)], 1)
+            peta.body[child] = miner.PositionInfo([miner.MoveInfo('3c3d', 0, 0)], 2)
+            with patch.object(miner, 'peta_book', peta):
+                miner.peta_rejoin(0, 10, 200, str(roots))
+                output = (Path(directory) / 'think_sfens.txt').read_text()
+                self.assertTrue(any(line.startswith('startpos,') for line in output.splitlines()))
+                peta.body[miner.SFEN_START].moveinfos.append(miner.MoveInfo('7g7f', 0, 0))
+                peta.body[child] = miner.PositionInfo([miner.MoveInfo('none', 0, 0)], 2)
+                peta.body[grandchild] = miner.PositionInfo([miner.MoveInfo('2g2f', 0, 0)], 3)
+                miner.peta_rejoin(0, 10, 200, str(roots))
+                output = (Path(directory) / 'think_sfens.txt').read_text()
+                self.assertIn('startpos moves 7g7f', output)
+
+
     def test_refutation_treats_empty_peta_child_as_leaf(self):
         peta, old = miner.Book(), miner.Book()
         peta.body[miner.SFEN_START] = miner.PositionInfo([

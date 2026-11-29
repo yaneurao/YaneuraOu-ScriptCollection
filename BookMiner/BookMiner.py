@@ -3717,6 +3717,19 @@ def load_peta_root_positions(start_sfens_path:str, cancel:Event|None = None)->li
     return root_positions
 
 
+def find_peta_rejoin_position_with_flip(sfen:Sfen)->tuple[PositionInfo|None, bool]:
+    for flipped in (False, True):
+        key = flipped_sfen(sfen) if flipped else sfen
+        position = peta_book.body.get(key)
+        if position is None:
+            continue
+        playable = [move for move in position.moveinfos
+                    if move.move not in ('none', 'None') and isinstance(move.eval, int)]
+        if playable:
+            return PositionInfo(playable, position.ply), flipped
+    return None, False
+
+
 def peta_leaf_rejoins_peta_book(
     sfen_with_ply:Sfen,
     leaf_eval:int|None = None,
@@ -3732,8 +3745,8 @@ def peta_leaf_rejoins_peta_book(
         next_board = cshogi.Board(sfen_with_ply)
         next_board.push(move32)
         next_sfen, _ = trim_sfen_ply(next_board.sfen())
-        position_info, flipped_bookhit = find_peta_position_with_flip(peta_book, next_sfen)
-        if position_info is None or not position_info.moveinfos:
+        position_info, _ = find_peta_rejoin_position_with_flip(next_sfen)
+        if position_info is None:
             continue
 
         if not filter_by_eval_drop:
@@ -3742,10 +3755,7 @@ def peta_leaf_rejoins_peta_book(
         if leaf_eval is None:
             continue
 
-        best_info, _ = best_moveinfo_in_sfen_orientation(position_info, flipped_bookhit)
-        if best_info is None or not isinstance(best_info.eval, int):
-            continue
-
+        best_info = max(position_info.moveinfos, key=lambda move: move.eval)
         if leaf_eval - best_info.eval >= eval_drop:
             return True
 
@@ -3797,7 +3807,7 @@ def peta_rejoin(
             if ply >= max_book_ply:
                 continue
 
-            position_info, _ = find_peta_position_with_flip(peta_book, sfen)
+            position_info, _ = find_peta_rejoin_position_with_flip(sfen)
             if position_info is None or not position_info.moveinfos:
                 total_leaf_nodes += 1
                 if peta_leaf_rejoins_peta_book(sfen_with_ply, None, eval_drop) and add_unique_peta_leaf(
@@ -3834,7 +3844,7 @@ def peta_rejoin(
                 if ply >= max_book_ply:
                     continue
 
-                position_info, flipped_bookhit = find_peta_position_with_flip(peta_book, sfen)
+                position_info, flipped_bookhit = find_peta_rejoin_position_with_flip(sfen)
                 is_leaf = position_info is None or not position_info.moveinfos
                 needs_leaf_eval = is_leaf and eval_drop is not None and eval_drop > PETA_REJOIN_EVAL_DROP_DISABLED
                 visit_key = (sfen, root_best_eval, leaf_eval if needs_leaf_eval else None, peta_eval_diff0)
