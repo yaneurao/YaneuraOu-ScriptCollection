@@ -9,6 +9,31 @@ import kif_extractor_common as extractor
 
 
 class FloodgateDateBoundaryTest(unittest.TestCase):
+    def test_multigame_header_datetimes_obey_midnight_boundaries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'games.csa'
+            def game(day, clock, black, white, move):
+                return (f'V2.2\nN+{black}\nN-{white}\n$START_TIME:2025/01/{day} {clock}\n'
+                        f"'black_rate: 4000\n'white_rate: 4000\nPI\n+\n{move}\n-3334FU\n%TORYO\n")
+            source.write_text('/\n'.join([
+                game('01', '00:00:00', 'StartA', 'StartB', '+7776FU'),
+                game('01', '12:00:00', 'DayA', 'DayB', '+2726FU'),
+                game('02', '00:00:00', 'EndA', 'EndB', '+9796FU'),
+                game('02', '00:00:01', 'LateA', 'LateB', '+1716FU'),
+            ]))
+            date_filter = extractor.make_date_filter('floodgate', '2025-01-01', '2025-01-01')
+            year_filter = extractor.make_effective_year_filter('floodgate', None, None, date_filter)
+            ratings = extractor.collect_high_rating_players_from_headers(
+                [source], thresholds=[3800], year_filter=year_filter, date_filter=date_filter, verbose=False)
+            self.assertEqual(ratings[3800], {'daya', 'dayb', 'enda', 'endb'})
+            output = root / 'output.txt'
+            stats = extractor.run_extractor(root, output, source_kind='floodgate',
+                                             start_date='2025-01-01', end_date='2025-01-01')
+            self.assertEqual(stats.selected, 2)
+            self.assertEqual(set(output.read_text().splitlines()),
+                             {'startpos moves 2g2f 3c3d', 'startpos moves 9g9f 3c3d'})
+
     def test_multigame_header_date_in_out_of_range_zip(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

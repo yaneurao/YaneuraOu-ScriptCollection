@@ -166,6 +166,7 @@ class GameRecord:
     winner: int | None = None
     draw: bool = False
     date_from_csa_game: bool = False
+    csa_game_datetime: datetime | None = None
 
 
 @dataclass
@@ -175,6 +176,7 @@ class CsaHeader:
     black_rating: float | None = None
     white_rating: float | None = None
     game_date: date | None = None
+    game_datetime: datetime | None = None
 
 
 @dataclass
@@ -1193,7 +1195,9 @@ def scan_csa_header_lines(
                 break
             continue
         if header.game_date is None:
-            header.game_date = find_date_in_text(line)
+            header.game_datetime = find_datetime_in_text(line)
+            header.game_date = (header.game_datetime.date() if header.game_datetime is not None
+                                else find_date_in_text(line))
         if csa_header_has_required_fields(
             header,
             require_names=require_names,
@@ -1276,7 +1280,7 @@ def collect_high_rating_players_from_headers(
             headers = list(iter_csa_headers(path, require_date=date_filter is not None or year_filter is not None))
             for header in headers:
                 use_game_date = len(headers) > 1 and header.game_date is not None
-                game_datetime = None if use_game_date else infer_game_datetime_from_path(path)
+                game_datetime = header.game_datetime if use_game_date else infer_game_datetime_from_path(path)
                 game_date = header.game_date or (game_datetime.date() if game_datetime is not None else infer_game_date_from_path(path))
                 if not game_year_filter_passes(path, game_date, year_filter, use_game_date=use_game_date):
                     continue
@@ -1471,6 +1475,7 @@ def parse_csa(
                 winner=csa_winner_side(getattr(parsed, "win", None)),
                 draw=csa_is_draw(getattr(parsed, "endgame", None), getattr(parsed, "win", None)),
                 date_from_csa_game=date_from_csa_game,
+                csa_game_datetime=header.game_datetime if date_from_csa_game else None,
             )
         )
     return records
@@ -1816,7 +1821,7 @@ def collect_games_from_roots(
                 stats.skipped_finalist += 1
                 continue
 
-            game_datetime = None if game.date_from_csa_game else infer_game_datetime_from_path(game.path)
+            game_datetime = game.csa_game_datetime if game.date_from_csa_game else infer_game_datetime_from_path(game.path)
             if not date_filter_passes(game.game_date, date_filter, game_datetime):
                 stats.skipped_date += 1
                 continue
