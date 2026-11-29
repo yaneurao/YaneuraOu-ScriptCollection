@@ -22,7 +22,7 @@ class Entry:
     # パラメーター名
     name: str
 
-    # パラメーターの型("int" | "str")
+    # パラメーターの型("int" | "float")
     type : str
 
     # パラメーターの現在値
@@ -93,6 +93,8 @@ def read_parameters(params_file : str)->list[Entry]:
         if not e.name or key in names:
             raise ValueError(f"{params_file}({lineNo}): パラメーター名が空欄または重複: {e.name}")
         names.add(key)
+        if e.type not in ("int", "float"):
+            raise ValueError(f"{params_file}({lineNo}): {e.name} の型は int または float で指定してください: {e.type}")
         if not all(math.isfinite(v) for v in (e.v, e.min, e.max, e.step, e.delta)):
             raise ValueError(f"{params_file}({lineNo}): {e.name} の値は有限数で指定してください")
         if not e.not_used and (e.min >= e.max or not e.min <= e.v <= e.max or e.step <= 0 or e.delta < 0):

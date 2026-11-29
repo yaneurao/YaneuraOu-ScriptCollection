@@ -8,10 +8,23 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import tune
 import BloodgateSPSA
-from ParamLib import Entry, round_parameter_int
+from ParamLib import Entry, read_parameters, round_parameter_int
 
 
 class ParameterSafetyTests(unittest.TestCase):
+    def test_parameter_type_is_validated_before_apply(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'settings.params'
+            for type_name in ('integer', 'INT', ''):
+                with self.subTest(type_name=type_name):
+                    path.write_text(f'X_1,{type_name},8,0,20,1,0.002\n', encoding='utf-8')
+                    with patch.object(tune, 'read_tune_file') as read_tune:
+                        with self.assertRaisesRegex(ValueError, 'X_1.*int.*float'):
+                            tune.apply_parameters('unused.tune', str(path), directory)
+                        read_tune.assert_not_called()
+            path.write_text('X_1,float,8.5,0,20,1,0.002\n', encoding='utf-8')
+            self.assertEqual(read_parameters(str(path))[0].type, 'float')
+
     def test_rounding_negative_and_positive_integers(self):
         for value, expected in ((-5.5, -6), (-5.2, -5), (-5.0, -5),
                                 (-0.5, -1), (0.5, 1), (5.2, 5), (5.5, 6)):
