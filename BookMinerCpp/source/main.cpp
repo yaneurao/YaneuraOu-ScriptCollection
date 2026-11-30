@@ -2358,7 +2358,8 @@ std::vector<std::string> peta_next_for_turn(
                 continue;
             }
 
-            if (peta_cut_by_eval_limit(*position, hit.flipped, node.sfen_with_ply, eval_limit, fallback_book, hit.normal.has_value(), cancelled))
+            // peta next の探索条件は評価値だけで決める。depth は使用しない。
+            if (eval_limit && std::abs(*best_playable_eval) > *eval_limit)
                 continue;
 
             const int best_eval = *best_playable_eval;

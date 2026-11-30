@@ -887,8 +887,13 @@ int main(int argc, char** argv)
         normal.merge_position(board.sfen_with_ply(), 2, {{bookminer::move16_from_usi("3c3d"), 0, 0}});
         leaves = peta_next_for_turn(nullptr, peta, 1, 0, 10, 100, roots_path,
                                     std::nullopt, &normal, nullptr, nullptr, 400);
-        if (std::find(leaves.begin(), leaves.end(), "startpos moves 7g7f 3c3d") == leaves.end())
-            throw std::runtime_error("eval_limit ignored explored normal-book best child");
+        if (!leaves.empty())
+            throw std::runtime_error("peta next eval_limit depended on an explored normal-book child");
+        bookminer::BookStore deep;
+        deep.merge_position(bookminer::StartSfenPly1, 1, {{bookminer::move16_from_usi("7g7f"), 500, 10}});
+        if (!peta_next_for_turn(nullptr, deep, 1, 0, 10, 100, roots_path,
+                                std::nullopt, nullptr, nullptr, nullptr, 400).empty())
+            throw std::runtime_error("peta next eval_limit depended on peta depth");
         bookminer::PositionInfo normal_root;
         normal_root.moves = {{bookminer::move16_from_usi("7g7f"), -500, 99}};
         if (peta_cut_by_eval_limit(normal_root, false, bookminer::StartSfenPly1, 400, &normal, true))

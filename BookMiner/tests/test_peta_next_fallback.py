@@ -40,7 +40,7 @@ class PetaNextFallbackTest(unittest.TestCase):
             normal.body[miner.flipped_sfen(child)] = miner.PositionInfo([
                 miner.MoveInfo(miner.flipped_move('3c3d'), 0, 0)], 2)
             miner.peta_next(0, 10, 200, str(roots), eval_limit=400, fallback_book=normal)
-            self.assertIn('startpos moves 7g7f 3c3d', output.read_text())
+            self.assertEqual(output.read_text(), '')
 
     def test_next_treats_none_as_missing_and_uses_normal_fallback(self):
         peta, normal = miner.Book(), miner.Book()
@@ -62,7 +62,7 @@ class PetaNextFallbackTest(unittest.TestCase):
             board.push_usi('7g7f')
             normal.body[miner.trim_sfen(board.sfen())] = miner.PositionInfo([miner.MoveInfo('3c3d', 0, 0)], 2)
             miner.peta_next(0, 10, 200, str(roots), eval_limit=400, fallback_book=normal)
-            self.assertIn('startpos moves 7g7f 3c3d', output.read_text())
+            self.assertEqual(output.read_text(), '')
 
             peta.body[miner.SFEN_START].moveinfos.append(miner.MoveInfo('2g2f', 0, 0))
             miner.peta_next(0, 10, 200, str(roots))
@@ -537,7 +537,7 @@ class PetaNextFallbackTest(unittest.TestCase):
             self.assertEqual(miner.peta_pv_leaf_position_cmd_from_position_random(*args, 400),
                              'startpos moves 7g7f')
 
-    def test_eval_limit_checks_normal_best_child_even_with_peta_hit(self):
+    def test_eval_limit_ignores_depth_and_normal_child(self):
         peta, normal = miner.Book(), miner.Book()
         board = miner.cshogi.Board()
         root = miner.PositionInfo([miner.MoveInfo('7g7f', 500, 0)], 1)
@@ -553,13 +553,13 @@ class PetaNextFallbackTest(unittest.TestCase):
             normal.body[miner.flipped_sfen(child)] = miner.PositionInfo([
                 miner.MoveInfo(miner.flipped_move('3c3d'), 0, 0)], 2)
             miner.peta_next(0, 10, 100, str(roots), eval_limit=400, fallback_book=normal)
-            self.assertIn('startpos moves 7g7f 3c3d', (Path(directory) / 'think_sfens.txt').read_text())
+            self.assertEqual((Path(directory) / 'think_sfens.txt').read_text(), '')
             normal.body[miner.flipped_sfen(child)].moveinfos[0].eval = None
             miner.peta_next(0, 10, 100, str(roots), eval_limit=400, fallback_book=normal)
             self.assertEqual((Path(directory) / 'think_sfens.txt').read_text(), '')
             root.moveinfos[0].depth = 1
             miner.peta_next(0, 10, 100, str(roots), eval_limit=400, fallback_book=normal)
-            self.assertIn('startpos moves 7g7f', (Path(directory) / 'think_sfens.txt').read_text())
+            self.assertEqual((Path(directory) / 'think_sfens.txt').read_text(), '')
 
     def test_normal_depth_uses_child_not_stored_depth(self):
         normal = miner.Book()

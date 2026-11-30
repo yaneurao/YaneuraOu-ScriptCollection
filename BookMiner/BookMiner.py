@@ -3574,10 +3574,9 @@ def _peta_next_staged(
                     # なぜ指し手が登録されていない局面が定跡に書き出されているのであろうか…。
                     continue
 
-                peta_position, _ = find_playable_peta_position_with_flip(peta_book, sfen)
-                normal_position = peta_position is None
-                if peta_cut_by_eval_limit(position_info, flipped_bookhit, sfen_with_ply, eval_limit,
-                                          fallback_book, normal_position, cancel):
+                playable_scores = [move.eval for move in moveinfos
+                                   if move.move not in OPPONENT_NON_BOARD_MOVES and isinstance(move.eval, int)]
+                if eval_limit is not None and playable_scores and abs(max(playable_scores)) > eval_limit:
                     continue
 
                 # scoreの降順のはずなので..
