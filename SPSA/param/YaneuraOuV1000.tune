@@ -183,8 +183,8 @@
 
 #context Search_Decrease_reduction_for_PvNodes_1 // search() Step 16.
 
-		if (ss->ttPv)
-            r -= 3188@ + PvNode * 986@ + (ttData.value > alpha) * 889@
+        if (ss->ttPv)
+            r -= 3188@ + PvNode * 986@ + (is_valid(ttData.value) && ttData.value > alpha) * 889@
                + (ttData.depth >= depth) * (834@{0,1870} + cutNode * 933@);
 
 #context Search_Decrease_reduction_for_PvNodes_2
