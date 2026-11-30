@@ -5088,6 +5088,13 @@ int main(int argc, char* argv[])
 {
     configure_windows_console();
 
+    // GUI は定跡や設定を読む前に、この値で互換性を確認する。
+    if (has_arg(argc, argv, "--gui-protocol-version"))
+    {
+        std::cout << "BookMinerCpp-GUI-Protocol 1\n";
+        return 0;
+    }
+
     const bool from_gui = has_arg(argc, argv, "--from_gui");
     fs::path app_dir = executable_dir(argv[0]);
     for (int i = 1; i < argc; ++i)

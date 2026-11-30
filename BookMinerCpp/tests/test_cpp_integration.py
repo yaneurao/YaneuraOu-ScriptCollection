@@ -427,6 +427,13 @@ class CppIntegrationTest(unittest.TestCase):
         subprocess.run([str(self.executables['peta_next']), str(self.root / 'roots.txt')],
                        check=True, capture_output=True, text=True, timeout=30)
 
+    def test_gui_protocol_version_precedes_workdir_and_initialization(self):
+        missing = self.root / 'does-not-exist'
+        result = subprocess.run([str(self.binary), '--gui-protocol-version', '--work-dir', str(missing)],
+                                capture_output=True, text=True, timeout=5, check=True)
+        self.assertEqual(result.stdout, 'BookMinerCpp-GUI-Protocol 1\n')
+        self.assertFalse(missing.exists())
+
     def test_config_strings_and_threads(self):
         subprocess.run([str(self.config_exe), str(self.root / 'settings.json5')],
                        check=True, capture_output=True, text=True, timeout=30)

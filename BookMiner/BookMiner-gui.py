@@ -27,6 +27,7 @@ import json5
 BASE_DIR = Path(__file__).resolve().parent
 BOOK_MINER_SCRIPT = BASE_DIR / "BookMiner.py"
 BOOK_MINER_CPP_EXE = BASE_DIR / "BookMinerCpp.exe"
+BOOK_MINER_CPP_MIN_GUI_PROTOCOL = 1
 BOOK_MINER_SETTINGS_PATH = BASE_DIR / "settings" / "book_miner_settings.json5"
 BOOK_MINER_CPP_SETTINGS_PATH = BASE_DIR / "settings" / "book_miner_cpp_settings.json5"
 KIF_MANAGER_SCRIPT = BASE_DIR.parent / "KifManager" / "kif-manager.py"
@@ -43,6 +44,32 @@ MINING_SETTING_DEFAULTS = {
     "peta_shock_threads": 4,
     "consecutive_node_ratio": 0.8,
 }
+
+
+def check_bookminer_cpp_protocol(executable: Path) -> int:
+    """Check a copy in an empty directory so an old binary cannot load the real book."""
+    with tempfile.TemporaryDirectory(prefix="bookminer-version-") as directory:
+        isolated = Path(directory)
+        candidate = isolated / executable.name
+        shutil.copy2(executable, candidate)
+        # Dynamic Windows builds may require DLLs shipped next to the executable.
+        for dll in executable.parent.iterdir():
+            if dll.is_file() and dll.suffix.lower() == '.dll':
+                shutil.copy2(dll, isolated / dll.name)
+        try:
+            result = subprocess.run([str(candidate), '--gui-protocol-version', '--from_gui',
+                                     '--work-dir', str(isolated)], cwd=isolated,
+                                    input='!\n', stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    encoding='utf-8', errors='replace', timeout=10, check=False)
+        except subprocess.TimeoutExpired as exc:
+            raise ValueError('バージョン確認がタイムアウトしました。') from exc
+        match = re.fullmatch(r'BookMinerCpp-GUI-Protocol ([0-9]+)\s*', result.stdout)
+        if result.returncode != 0 or match is None:
+            raise ValueError('GUI 対応バージョンを確認できません。古い実行ファイルの可能性があります。')
+        version = int(match.group(1))
+        if version < BOOK_MINER_CPP_MIN_GUI_PROTOCOL:
+            raise ValueError(f'GUI 対応バージョン {version} は古すぎます（必要: {BOOK_MINER_CPP_MIN_GUI_PROTOCOL} 以上）。')
+        return version
 
 
 def auto_peta_schedule_text(next_backup: datetime | None, interval: int | None,
@@ -1533,6 +1560,11 @@ class BookMinerGui(ttk.Frame):
         if self.use_cpp:
             if not self.cpp_executable.is_file():
                 messagebox.showerror("起動失敗", f"BookMinerCpp の実行ファイルが見つかりません: {self.cpp_executable}")
+                return
+            try:
+                check_bookminer_cpp_protocol(self.cpp_executable)
+            except (OSError, ValueError) as exc:
+                messagebox.showerror("起動失敗", f"BookMinerCpp の互換性を確認できません。再ビルドして実行ファイルを差し替えてください。\n\n{exc}")
                 return
             args = [str(self.cpp_executable), "--from_gui", "--work-dir", str(BASE_DIR)]
             cwd = BASE_DIR

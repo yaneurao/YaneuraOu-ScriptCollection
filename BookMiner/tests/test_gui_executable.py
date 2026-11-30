@@ -13,6 +13,42 @@ spec.loader.exec_module(gui)
 
 
 class GuiExecutableTests(unittest.TestCase):
+    def test_cpp_protocol_checks_version_and_does_not_start_old_binary_in_workdir(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            binary = root / 'BookMinerCpp.exe'
+            binary.write_bytes(b'placeholder')
+            for output, code, expected in (('BookMinerCpp-GUI-Protocol 1\n', 0, True),
+                                           ('BookMinerCpp-GUI-Protocol 2\n', 0, True),
+                                           ('BookMinerCpp-GUI-Protocol 0\n', 0, False),
+                                           ('[StartupStage] stage=book_read\n', 0, False),
+                                           ('BookMinerCpp-GUI-Protocol 1\n', 1, False)):
+                with self.subTest(output=output, code=code), \
+                     patch.object(gui.subprocess, 'run', return_value=Mock(stdout=output, returncode=code)) as run:
+                    if expected:
+                        self.assertGreaterEqual(gui.check_bookminer_cpp_protocol(binary), 1)
+                    else:
+                        with self.assertRaises(ValueError):
+                            gui.check_bookminer_cpp_protocol(binary)
+                    args, kwargs = run.call_args
+                    self.assertNotEqual(Path(args[0][0]).parent, root)
+                    self.assertEqual(kwargs['cwd'], Path(args[0][0]).parent)
+
+    def test_gui_does_not_start_incompatible_cpp(self):
+        with tempfile.TemporaryDirectory() as directory:
+            binary = Path(directory) / 'BookMinerCpp.exe'
+            binary.touch()
+            instance = Mock()
+            instance.is_running.return_value = False
+            instance.use_cpp = True
+            instance.cpp_executable = binary
+            with patch.object(gui, 'check_bookminer_cpp_protocol', side_effect=ValueError('old')), \
+                 patch.object(gui.subprocess, 'Popen') as popen, \
+                 patch.object(gui.messagebox, 'showerror') as error:
+                gui.BookMinerGui.start_process(instance)
+            popen.assert_not_called()
+            error.assert_called_once()
+
     def test_skipped_auto_backup_does_not_count_as_a_save(self):
         instance = Mock()
         instance.settings_apply_pending = False
@@ -900,7 +936,8 @@ class GuiExecutableTests(unittest.TestCase):
             instance.is_running.return_value = False
             instance.use_cpp = True
             instance.cpp_executable = executable
-            with patch.object(gui.subprocess, 'Popen') as popen, patch.object(gui.threading, 'Thread'):
+            with patch.object(gui, 'check_bookminer_cpp_protocol', return_value=1), \
+                 patch.object(gui.subprocess, 'Popen') as popen, patch.object(gui.threading, 'Thread'):
                 gui.BookMinerGui.start_process(instance)
             args, kwargs = popen.call_args
             self.assertEqual(args[0], [str(executable), '--from_gui', '--work-dir', str(gui.BASE_DIR)])
