@@ -256,6 +256,16 @@ int main(int argc, char** argv)
         leaves = peta_rejoin_for_turn(second_book, 1, 0, 10, 200, {}, std::nullopt, stats, &roots);
         if (leaves != std::vector<std::string>{"startpos moves 7g7f"})
             throw std::runtime_error("rejoin did not traverse the playable move to a missing-move leaf");
+        for (const int depth : {0, 10})
+        {
+            bookminer::BookStore high_eval;
+            high_eval.merge_position(bookminer::StartSfenPly1, 1,
+                {{bookminer::move16_from_usi("7g7f"), 500, static_cast<std::uint16_t>(depth)}});
+            PetaRejoinStats cutoff_stats;
+            (void)peta_rejoin_for_turn(high_eval, 1, 0, 10, 200, {}, std::nullopt, cutoff_stats, &roots, 400);
+            if (cutoff_stats.processed_nodes != 1 || cutoff_stats.leaf_nodes != 0)
+                throw std::runtime_error("rejoin eval_limit depended on depth");
+        }
         const auto start = bookminer::trim_sfen_ply(bookminer::StartSfenPly1).first;
         bookminer::BookStore oriented;
         oriented.merge_position(start, 1, {{none, 0, 0}});
@@ -688,6 +698,18 @@ int main(int argc, char** argv)
                                                     roots_path, 10);
         if (std::find(refutations.begin(), refutations.end(), "startpos moves 7g7f") == refutations.end())
             throw std::runtime_error("peta refutation ignored an empty child");
+        for (const auto* special : {"none", "resign", "win"})
+        {
+            bookminer::BookStore special_child;
+            special_child.merge_position(bookminer::StartSfenPly1, 1,
+                                         {{bookminer::move16_from_usi("7g7f"), 100, 5},
+                                          {bookminer::move16_from_usi("2g2f"), 0, 0}});
+            special_child.merge_position(board.sfen(), 2, {{bookminer::move16_from_usi(special), 0, 0}});
+            const auto leaves = peta_next_for_turn(&old_book, special_child, 1, 0, 10, 200,
+                                                    roots_path, 10);
+            if (std::find(leaves.begin(), leaves.end(), "startpos moves 7g7f") == leaves.end())
+                throw std::runtime_error(std::string("peta refutation ignored special-only child: ") + special);
+        }
         const auto flipped = bookminer::flipped_sfen(board.sfen());
         normal.merge_position(flipped, 2, {{bookminer::flipped_move16(bookminer::move16_from_usi("3c3d")), 0, 0}});
         struct MemoryProbe : bookminer::BookProbe {
@@ -734,7 +756,7 @@ int main(int argc, char** argv)
                 {{bookminer::flipped_move16(bookminer::move16_from_usi("8c8d")), 10, 1}});
             bookminer::PositionInfo refuted_with_special;
             refuted_with_special.moves = {{bookminer::move16_from_usi(special), 500, 0},
-                                          {bookminer::move16_from_usi("3c3d"), 100, 0},
+                                          {bookminer::move16_from_usi("3c3d"), 100, 5},
                                           {bookminer::move16_from_usi("8c8d"), 0, 1}};
             if (!is_refuted_move_by_peta_impact(special_book, refuted_with_special, false, board.sfen(),
                                                 bookminer::move16_from_usi("3c3d"), 100, 10))
@@ -894,6 +916,25 @@ int main(int argc, char** argv)
         if (!peta_next_for_turn(nullptr, deep, 1, 0, 10, 100, roots_path,
                                 std::nullopt, nullptr, nullptr, nullptr, 400).empty())
             throw std::runtime_error("peta next eval_limit depended on peta depth");
+        bookminer::BookStore empty_fallback;
+        for (const int eval : {-401, -400, 400, 401})
+        {
+            for (const int depth : {0, 10})
+            {
+                bookminer::BookStore candidate;
+                candidate.merge_position(bookminer::StartSfenPly1, 1,
+                    {{bookminer::move16_from_usi("7g7f"), static_cast<std::int16_t>(eval),
+                      static_cast<std::uint16_t>(depth)}});
+                for (const auto* fallback : {static_cast<const bookminer::BookStore*>(nullptr),
+                                             static_cast<const bookminer::BookStore*>(&empty_fallback)})
+                {
+                    const auto result = peta_next_for_turn(nullptr, candidate, 1, 0, 10, 100, roots_path,
+                                                           std::nullopt, fallback, nullptr, nullptr, 400);
+                    if (result.empty() != (std::abs(eval) > 400))
+                        throw std::runtime_error("peta next eval_limit boundary or depth is incorrect");
+                }
+            }
+        }
         bookminer::PositionInfo normal_root;
         normal_root.moves = {{bookminer::move16_from_usi("7g7f"), -500, 99}};
         if (peta_cut_by_eval_limit(normal_root, false, bookminer::StartSfenPly1, 400, &normal, true))

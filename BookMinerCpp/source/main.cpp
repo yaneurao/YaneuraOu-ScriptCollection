@@ -2412,10 +2412,9 @@ std::vector<std::string> peta_next_for_turn(
                 if (filter_refutation)
                 {
                     const auto next_hit = find_peta_position_with_flip(peta_book, next_sfen_ply.first);
-                    if (next_hit.position == nullptr || next_hit.position->moves.empty())
+                    if (!has_playable_peta_move(next_hit.position))
                     {
                         if (&moveinfo == &*first_playable
-                            && moveinfo.depth == 0
                             && is_refuted_move_by_peta_impact(
                                 *source_book,
                                 *position,
@@ -2780,7 +2779,7 @@ std::vector<std::string> peta_rejoin_for_turn(
             }
 
             const auto& moveinfos = hit.position->moves;
-            if (peta_cut_by_eval_limit(*hit.position, hit.flipped, node.sfen_with_ply, eval_limit))
+            if (eval_limit && std::abs(*peta_next_best_eval(*hit.position)) > *eval_limit)
                 continue;
             const int best_eval = *peta_next_best_eval(*hit.position);
             const std::int64_t eval_low = peta_is_own_turn(sfen, turn)
@@ -3280,7 +3279,7 @@ std::string peta_refutation(
         }
 
         const auto playable_best = best_moveinfo_in_sfen_orientation(peta_position, false);
-        if (!playable_best.info || playable_best.info->depth != 0)
+        if (!playable_best.info)
             continue;
         const auto& peta_best = *playable_best.info;
 
@@ -3380,7 +3379,7 @@ bool has_opponent_board_move(const bookminer::PositionInfo* position)
 }
 
 bool opponent_peta_cut_by_eval_limit(const bookminer::BookStore& book, const std::string& sfen,
-                                     const std::string& sfen_with_ply, std::optional<int> eval_limit)
+                                     const std::string&, std::optional<int> eval_limit)
 {
     if (!eval_limit)
         return false;
@@ -3395,7 +3394,8 @@ bool opponent_peta_cut_by_eval_limit(const bookminer::BookStore& book, const std
         for (const auto& move : position->moves)
             if (is_opponent_board_move(move.move16))
                 filtered.moves.push_back(move);
-        return peta_cut_by_eval_limit(filtered, flipped, sfen_with_ply, eval_limit);
+        const auto best = peta_next_best_eval(filtered);
+        return best && std::abs(*best) > *eval_limit;
     }
     return false;
 }

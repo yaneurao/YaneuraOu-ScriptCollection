@@ -249,7 +249,7 @@ pr 100 30 9999 200 None 400
 
 引数は順に `eval_refutation_margin`、`eval_diff`、`max_step`、`game_ply_limit`、`book_extend_ply`、`eval_limit` です。`eval_refutation_margin` の省略時は `100` です。共通引数を省略または `None` 指定した場合は `sd` の値を使います。
 
-leaf を作る最後の1手について、peta shock 後のDBでは depth 0 の best であり、peta shock 前の通常bookでは best ではなく、次の条件を満たすものだけを `book/think_sfens.txt` へ書き出します。
+leaf を作る最後の1手について、peta shock 後のDBでは best であり、peta shock 前の通常bookでは best ではなく、次の条件を満たすものだけを `book/think_sfens.txt` へ書き出します。depth は判定に使いません。
 
 ```text
 peta shock後の反駁候補手評価値 - peta shock後の旧best手評価値 >= eval_refutation_margin

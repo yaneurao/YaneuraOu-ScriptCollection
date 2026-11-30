@@ -3619,7 +3619,6 @@ def _peta_next_staged(
                             if next_position_info is None or not next_position_info.moveinfos:
                                 if (
                                     move_index == 0
-                                    and moveinfo.depth == 0
                                     and eval_refutation_margin is not None
                                     and isinstance(moveinfo.eval, int)
                                     and is_refuted_move_by_peta_impact(
@@ -3924,7 +3923,8 @@ def _peta_rejoin_staged(
                         total_rejoin_nodes += 1
                     continue
 
-                if peta_cut_by_eval_limit(position_info, flipped_bookhit, sfen_with_ply, eval_limit):
+                scores = [move.eval for move in position_info.moveinfos if isinstance(move.eval, int)]
+                if eval_limit is not None and scores and abs(max(scores)) > eval_limit:
                     continue
 
                 moveinfos = position_info.moveinfos
@@ -4323,7 +4323,7 @@ def opponent_peta_cut_by_eval_limit(book:Book, sfen:Sfen, sfen_with_ply:Sfen,
         moves = [move for move in position.moveinfos
                  if move.move not in OPPONENT_NON_BOARD_MOVES and isinstance(move.eval, int)]
         if moves:
-            return peta_cut_by_eval_limit(PositionInfo(moves, position.ply), flipped, sfen_with_ply, eval_limit)
+            return abs(max(move.eval for move in moves)) > eval_limit
     return False
 
 

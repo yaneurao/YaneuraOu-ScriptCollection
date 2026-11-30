@@ -142,7 +142,7 @@ class PetaNextFallbackTest(unittest.TestCase):
                 book.body[flipped].moveinfos[0].eval = 500
                 self.assertTrue(miner.opponent_peta_cut_by_eval_limit(book, sfen, sfen_with_ply, 400))
                 book.body[flipped].moveinfos[0].depth = 1
-                self.assertFalse(miner.opponent_peta_cut_by_eval_limit(book, sfen, sfen_with_ply, 400))
+                self.assertTrue(miner.opponent_peta_cut_by_eval_limit(book, sfen, sfen_with_ply, 400))
 
     def test_opponent_excludes_special_moves_before_selecting_and_flipping(self):
         board = miner.cshogi.Board()
@@ -490,7 +490,7 @@ class PetaNextFallbackTest(unittest.TestCase):
     def test_refutation_treats_empty_peta_child_as_leaf(self):
         peta, old = miner.Book(), miner.Book()
         peta.body[miner.SFEN_START] = miner.PositionInfo([
-            miner.MoveInfo('7g7f', 100, 0), miner.MoveInfo('2g2f', 0, 0)], 1)
+            miner.MoveInfo('7g7f', 100, 5), miner.MoveInfo('2g2f', 0, 0)], 1)
         old.body[miner.SFEN_START] = miner.PositionInfo([
             miner.MoveInfo('2g2f', 10, 1), miner.MoveInfo('7g7f', 0, 1)], 1)
         board = miner.cshogi.Board()
@@ -525,7 +525,7 @@ class PetaNextFallbackTest(unittest.TestCase):
             rejoins.assert_not_called()
             peta.body[miner.SFEN_START].moveinfos[0].depth = 1
             miner.peta_rejoin(0, 10, 100, str(roots), eval_limit=400)
-            self.assertGreater(rejoins.call_count, 0)
+            rejoins.assert_not_called()
 
     def test_opponent_pv_honors_depth_zero_eval_limit(self):
         peta = miner.Book()
@@ -534,8 +534,7 @@ class PetaNextFallbackTest(unittest.TestCase):
             args = ('startpos', miner.SFEN_START_PLY1, 100, 10, 0, random.Random(1))
             self.assertIsNone(miner.peta_pv_leaf_position_cmd_from_position_random(*args, 400))
             peta.body[miner.SFEN_START].moveinfos[0].depth = 1
-            self.assertEqual(miner.peta_pv_leaf_position_cmd_from_position_random(*args, 400),
-                             'startpos moves 7g7f')
+            self.assertIsNone(miner.peta_pv_leaf_position_cmd_from_position_random(*args, 400))
 
     def test_eval_limit_ignores_depth_and_normal_child(self):
         peta, normal = miner.Book(), miner.Book()

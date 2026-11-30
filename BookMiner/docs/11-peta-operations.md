@@ -113,7 +113,7 @@ BookMinerCpp では、件数が予想より少ない場合に確認できるよ�
 
 `peta refutation` は、`peta next` の leaf のうち、定跡から抜ける最後の1手が反駁された手だけを書き出します。
 
-反駁とは、peta shock 化前は best ではなかった指し手が、peta shock 化後に best へ入れ替わることです。反駁された指し手が depth 0 のままだと、その先はまだ十分に延長されていない可能性があります。
+反駁とは、peta shock 化前は best ではなかった指し手が、peta shock 化後に best へ入れ替わることです。候補の判定に depth は使いません。
 
 GUIでは `peta refutation`、CLIでは `pr` コマンドです。
 
@@ -248,7 +248,7 @@ po 0 99999 200 20 400
 
 GUIの `peta next` で「通常DBも」を有効にすると、peta bookにない局面は通常DBも参照します。その場合も評価値による打ち切りに depth や移動先の有無は使いません。盤面を180度回転して先後を反転した局面も検索します。
 
-`peta rejoin` や `peta opponent` では、従来どおり bestmove の depth が 0 かつ評価値が範囲外のときに打ち切ります。`peta unsolved` の判定は上記の説明を参照してください。
+`peta rejoin`、`peta refutation`、`peta opponent` でも評価値の判定に depth は使いません。`peta unsolved` の判定は上記の説明を参照してください。
 
 この判定では、`none` しか登録されていない局面は探索済みの指し手がないものとして扱い、反転側に有効手があればそちらも調べます。
 
