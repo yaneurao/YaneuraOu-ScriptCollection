@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import argparse
-import contextlib
+import json
+import os
 from datetime import date, datetime, timedelta
 import pickle
 import queue
+import subprocess
 import sys
 import threading
 from collections.abc import Callable
@@ -1853,6 +1855,9 @@ class KifManager(tk.Tk):
         self.running = False
         self.running_action: str | None = None
         self.cancel_event = threading.Event()
+        self.extract_process_lock = threading.Lock()
+        self.extract_process: subprocess.Popen | None = None
+        self.closing = False
         self.verbose = tk.BooleanVar(value=False)
         self.log_target_files = tk.BooleanVar(value=False)
         self.status = tk.StringVar(value="待機中")
@@ -2214,18 +2219,17 @@ class KifManager(tk.Tk):
                 self._put_log(f"[{job.kind.title}] log target files: True\n")
 
             try:
-                with contextlib.redirect_stderr(QueueWriter(self.log_queue, job.kind.title)):
-                    stats = run_extractor(
-                        job.input_dir,
-                        job.output_path,
-                        job.both_player_list,
-                        job.either_player_list,
-                        job.min_rating,
+                options = dict(
+                        input_dir=str(job.input_dir),
+                        output_path=str(job.output_path),
+                        both_player_list=str(job.both_player_list) if job.both_player_list is not None else None,
+                        either_player_list=str(job.either_player_list) if job.either_player_list is not None else None,
+                        min_rating=job.min_rating,
                         source_kind=extractor_source_kind(job.kind.key),
                         start_year=job.start_year,
                         end_year=job.end_year,
-                        start_date=job.start_date,
-                        end_date=job.end_date,
+                        start_date=job.start_date.isoformat() if job.start_date is not None else None,
+                        end_date=job.end_date.isoformat() if job.end_date is not None else None,
                         wcsc_finalists_only=job.wcsc_finalists_only,
                         reversal_threshold=None,
                         exclude_handicap=job.exclude_handicap,
@@ -2237,6 +2241,7 @@ class KifManager(tk.Tk):
                         log_target_files=job.log_target_files,
                         verbose=job.verbose,
                     )
+                stats = self._run_extract_process(options, job.kind.title)
             except Exception as exc:
                 failed = True
                 self._put_log(f"[{job.kind.title}] failed: {exc}\n")
@@ -2246,6 +2251,41 @@ class KifManager(tk.Tk):
             self._put_log(f"[{job.kind.title}] done\n")
 
         self.log_queue.put(("done", "失敗あり" if failed else "完了"))
+
+    def _run_extract_process(self, options: dict, prefix: str) -> Stats:
+        with self.extract_process_lock:
+            if self.closing:
+                raise RuntimeError("終了中です")
+            process = subprocess.Popen(
+                [sys.executable, '-u', str(SCRIPTS_DIR / 'kif_extract_subprocess.py')],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, encoding='utf-8', errors='replace',
+                env={**os.environ, 'PYTHONIOENCODING': 'utf-8'},
+                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            self.extract_process = process
+        try:
+            assert process.stdin is not None and process.stdout is not None
+            process.stdin.write(json.dumps(options, ensure_ascii=True))
+            process.stdin.close()
+            stats = None
+            for line in process.stdout:
+                if line.startswith('KIF_MANAGER_RESULT '):
+                    stats = Stats(**json.loads(line.removeprefix('KIF_MANAGER_RESULT ')))
+                else:
+                    self._put_log(f'[{prefix}] {line}')
+            result = process.wait()
+            if result != 0 or stats is None:
+                raise RuntimeError(f'棋譜抽出プロセスが終了しました (code={result})')
+            return stats
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                process.wait()
+            if process.stdout is not None:
+                process.stdout.close()
+            with self.extract_process_lock:
+                if self.extract_process is process:
+                    self.extract_process = None
 
     def _floodgate_download_worker(self, jobs: list[FloodgateDownloadJob]) -> None:
         self._put_log("[floodgate年次] start\n")
@@ -2452,7 +2492,7 @@ class KifManager(tk.Tk):
         self.log_queue.put(("log", text))
 
     def _poll_log_queue(self) -> None:
-        while True:
+        for _ in range(100):
             try:
                 kind, text = self.log_queue.get_nowait()
             except queue.Empty:
@@ -2617,6 +2657,10 @@ class KifManager(tk.Tk):
         if self.running:
             if not messagebox.askyesno("終了", "処理中です。終了しますか？", parent=self):
                 return
+        with self.extract_process_lock:
+            self.closing = True
+            if self.extract_process is not None and self.extract_process.poll() is None:
+                self.extract_process.terminate()
         self._save_settings()
         self.destroy()
 
