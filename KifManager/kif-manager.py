@@ -9,6 +9,7 @@ import pickle
 import queue
 import subprocess
 import sys
+import tempfile
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -34,6 +35,11 @@ FLOODGATE_DAILY_DEFAULT_OUTPUT_DIR = "downloaded-kif/floodgate-daily"
 UNSOLVED_DEFAULT_INPUT_DIR = "downloaded-kif/unsolved"
 LOG_MAX_LINES = 1000
 LOG_TRIM_THRESHOLD = 1200
+
+
+class ExtractionCancelled(Exception):
+    pass
+
 sys.path.insert(0, str(SCRIPTS_DIR))
 
 from floodgate_kif_downloader_core import (  # noqa: E402
@@ -1857,6 +1863,7 @@ class KifManager(tk.Tk):
         self.cancel_event = threading.Event()
         self.extract_process_lock = threading.Lock()
         self.extract_process: subprocess.Popen | None = None
+        self.extract_published = False
         self.closing = False
         self.verbose = tk.BooleanVar(value=False)
         self.log_target_files = tk.BooleanVar(value=False)
@@ -1970,7 +1977,7 @@ class KifManager(tk.Tk):
 
     def _run_current_action(self) -> None:
         if self.running:
-            if self.running_action == "download":
+            if self.running_action in ("download", "extract"):
                 self._request_stop()
                 return
             messagebox.showinfo("実行中", "現在の処理が終わるまで待ってください。", parent=self)
@@ -1984,7 +1991,20 @@ class KifManager(tk.Tk):
     def _request_stop(self) -> None:
         if self.cancel_event.is_set():
             return
-        self.cancel_event.set()
+        if self.running_action == "extract":
+            with self.extract_process_lock:
+                if self.extract_published:
+                    self._put_log("[KIF Manager] 抽出は既に完了しています。\n")
+                    return
+                self.cancel_event.set()
+                if self.extract_process is not None and self.extract_process.poll() is None:
+                    try:
+                        self.extract_process.terminate()
+                    except OSError:
+                        if self.extract_process.poll() is None:
+                            raise
+        else:
+            self.cancel_event.set()
         self.status.set("停止要求中")
         self._put_log("[KIF Manager] stop requested\n")
         self._set_buttons_enabled(False)
@@ -2091,6 +2111,7 @@ class KifManager(tk.Tk):
         self.running = True
         self.running_action = "extract"
         self.cancel_event.clear()
+        self.extract_published = False
         self._save_settings()
         self._set_buttons_enabled(False)
         self._clear_log()
@@ -2182,6 +2203,11 @@ class KifManager(tk.Tk):
     def _worker(self, jobs: list[ExtractJob]) -> None:
         failed = False
         for job in jobs:
+            if self.cancel_event.is_set():
+                self.log_queue.put(("done", "キャンセル"))
+                return
+            with self.extract_process_lock:
+                self.extract_published = False
             self._put_log(f"[{job.kind.title}] start\n")
             self._put_log(f"[{job.kind.title}] input  : {job.input_dir}\n")
             self._put_log(f"[{job.kind.title}] output : {job.output_path}\n")
@@ -2242,7 +2268,15 @@ class KifManager(tk.Tk):
                         verbose=job.verbose,
                     )
                 stats = self._run_extract_process(options, job.kind.title)
+            except ExtractionCancelled:
+                self._put_log(f"[{job.kind.title}] cancelled\n")
+                self.log_queue.put(("done", "キャンセル"))
+                return
             except Exception as exc:
+                if self.cancel_event.is_set():
+                    self._put_log(f"[{job.kind.title}] cancelled\n")
+                    self.log_queue.put(("done", "キャンセル"))
+                    return
                 failed = True
                 self._put_log(f"[{job.kind.title}] failed: {exc}\n")
                 continue
@@ -2253,13 +2287,27 @@ class KifManager(tk.Tk):
         self.log_queue.put(("done", "失敗あり" if failed else "完了"))
 
     def _run_extract_process(self, options: dict, prefix: str) -> Stats:
+        options = dict(options)
+        # 子プロセスの作業場所を一時フォルダにしても、入力先は GUI 起動時と同じにする。
+        for key in ('input_dir', 'output_path', 'both_player_list', 'either_player_list'):
+            if options.get(key) is not None:
+                options[key] = str(Path(options[key]).absolute())
+        output = Path(options['output_path'])
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix='.kif-extract-', dir=output.parent) as directory:
+            staged = Path(directory) / output.name
+            child_options = {**options, 'output_path': str(staged), 'original_output_path': str(output)}
+            return self._run_staged_extract_process(child_options, output, staged, prefix)
+
+    def _run_staged_extract_process(self, options: dict, output: Path, staged: Path, prefix: str) -> Stats:
         with self.extract_process_lock:
-            if self.closing:
-                raise RuntimeError("終了中です")
+            if self.closing or self.cancel_event.is_set():
+                raise ExtractionCancelled()
             process = subprocess.Popen(
                 [sys.executable, '-u', str(SCRIPTS_DIR / 'kif_extract_subprocess.py')],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True, encoding='utf-8', errors='replace',
+                cwd=staged.parent,
                 env={**os.environ, 'PYTHONIOENCODING': 'utf-8'},
                 creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
             self.extract_process = process
@@ -2274,8 +2322,15 @@ class KifManager(tk.Tk):
                 else:
                     self._put_log(f'[{prefix}] {line}')
             result = process.wait()
+            if self.cancel_event.is_set():
+                raise ExtractionCancelled()
             if result != 0 or stats is None:
                 raise RuntimeError(f'棋譜抽出プロセスが終了しました (code={result})')
+            with self.extract_process_lock:
+                if self.cancel_event.is_set():
+                    raise ExtractionCancelled()
+                os.replace(staged, output)
+                self.extract_published = True
             return stats
         finally:
             if process.poll() is None:
@@ -2531,11 +2586,11 @@ class KifManager(tk.Tk):
         self.log_text.configure(state="disabled")
 
     def _set_buttons_enabled(self, enabled: bool) -> None:
-        if not enabled and self.running_action == "download":
+        if not enabled and self.running_action in ("download", "extract"):
             if self.cancel_event.is_set():
                 self.action_button.configure(text="停止中...", state="disabled")
             else:
-                self.action_button.configure(text="停止", state="normal")
+                self.action_button.configure(text="cancel" if self.running_action == "extract" else "停止", state="normal")
         else:
             state = "normal" if enabled else "disabled"
             self.action_button.configure(state=state)

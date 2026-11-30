@@ -62,6 +62,8 @@ python3 kif-manager.py --from_bookminer
 
 `棋譜抽出` には、floodgate年次、floodgate日別、WCSC、電竜戦、unsolved、その他の抽出タブがあります。`--shogidb` 指定時は、shogidbタブがunsolvedの左に追加されます。各タブで入力フォルダと出力ファイルを指定し、必要ならプレイヤー名フィルタを指定して `抽出` を押します。出力ファイルは `think_sfens.txt` がデフォルトです。floodgate年次の入力フォルダは `downloaded-kif/floodgate`、floodgate日別の入力フォルダは `downloaded-kif/floodgate-daily`、WCSC の入力フォルダは `downloaded-kif/wcsc` がデフォルトです。shogidbの入力フォルダは `downloaded-kif/shogidb2`、unsolvedの入力フォルダは `downloaded-kif/unsolved`、unsolvedの出力ファイルは `BookMiner/book/think_unsolved_sfens.txt` がデフォルトです。
 
+抽出中はボタンが `cancel` に変わり、途中で停止できます。キャンセルした場合、抽出前の出力ファイルはそのまま残ります。抽出が完了して出力を反映済みの場合はキャンセルできません。
+
 floodgate年次では `開始年` / `終了年` を指定して、年別アーカイブ `wdoorYYYY.7z` から抽出します。floodgate日別では `開始日` / `終了日` を指定して、`downloaded-kif/floodgate-daily/YYYYMMDD/` に保存された日別棋譜から抽出します。日付は `2026/1/1` や `2026-1-1` のように月日を1桁で指定しても構いません。範囲の境界は、開始日の 0:00 より後から、終了日の翌日 0:00 までです。例えば開始日と終了日に `2025` を指定した場合は、`2025/01/01 00:00:00 < 対局時刻 <= 2026/01/01 00:00:00` として扱います。
 
 floodgate の `min-rating` は、指定期間内に一度でもそのrating以上になったプレイヤー同士の棋譜を抽出します。`負けた棋譜` にratingを指定すると、指定期間内に一度でもそのrating以上になったプレイヤーが負けた棋譜も追加します。`引き分けた棋譜` にratingを指定すると、指定期間内に一度でもそのrating以上になったプレイヤーが引き分けた棋譜も追加します。相手のratingは問いません。GUIでは `負けた棋譜` と `引き分けた棋譜` のデフォルトは4000です。空欄にするとそれぞれのrating条件は無効です。
