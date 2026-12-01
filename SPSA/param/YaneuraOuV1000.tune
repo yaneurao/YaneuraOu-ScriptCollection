@@ -396,11 +396,6 @@ int Search::Worker::reduction(bool i, Depth d, int mn) const {
 
     return 2989@base{16,6000} + 6 * (d - 9) * (d - 8);
 
-#context Search_LMR_eval_margin
-
-        if (!capture && !is_decisive(alpha))
-            r += 3@scale * std::clamp(alpha - eval, -64@min, 96@max);
-
 #context Search_ttMoveHistoryPenalty
 
                 ttMoveHistory << -396@1 - 102@2 * depth;
