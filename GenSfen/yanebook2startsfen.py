@@ -8,17 +8,80 @@ import tempfile
 import struct
 from pathlib import Path
 import cshogi
+import numpy as np
 from tqdm import tqdm
 
 COMMON_LIB_DIR = Path(__file__).resolve().parents[1] / "CommonLib"
 sys.path.insert(0, str(COMMON_LIB_DIR))
 
 from YaneShogiLib import *
-from YaneuraOuBookLib import (YBB_HEADER_STRUCT, YBB_INDEX_STRUCT, YBB_MAGIC,
-                              pack_sfen, read_ybb_book_blocks, read_ybb_header)
+from YaneuraOuBookLib import (BookMove, YBB_HEADER_STRUCT, YBB_INDEX_STRUCT, YBB_MAGIC,
+                              YBB_KNOWN_FLAGS, YBB_FLAG_MOVE_DEPTH, YBB_MOVE_STRUCT,
+                              YBB_MOVE_DEPTH_STRUCT, board_from_packed_sfen, insert_book_move,
+                              move16_to_usi, pack_sfen, sorted_book_moves)
 
 # やねうら王定跡DBのheader
 YANEURAOU_BOOK_HEADER_V1 = "#YANEURAOU-DB2016 1.00"
+
+
+class InMemoryYbb:
+    """YBB全体を読み込み、元の索引をコピーせず参照する。"""
+    def __init__(self, path: Path):
+        with path.open('rb') as source:
+            initial = os.fstat(source.fileno())
+            self.data = bytearray(initial.st_size)
+            view = memoryview(self.data)
+            try:
+                with tqdm(total=len(view), desc='YBB読込', unit='B', unit_scale=True) as progress:
+                    offset = 0
+                    while offset < len(view):
+                        count = source.readinto(view[offset:min(offset + 8 * 1024 * 1024, len(view))])
+                        if not count:
+                            raise ValueError(f'YBB changed or was truncated while reading: {path}')
+                        offset += count
+                        progress.update(count)
+                if source.read(1) or os.fstat(source.fileno()).st_mtime_ns != initial.st_mtime_ns:
+                    raise ValueError(f'YBB changed while reading: {path}')
+            finally:
+                view.release()
+        if len(self.data) < YBB_HEADER_STRUCT.size:
+            raise ValueError(f'broken ybb header: {path}')
+        magic, self.count, flags = YBB_HEADER_STRUCT.unpack_from(self.data)
+        if magic != YBB_MAGIC or flags & ~YBB_KNOWN_FLAGS:
+            raise ValueError(f'invalid ybb header: {path}')
+        self.move_struct = YBB_MOVE_DEPTH_STRUCT if flags & YBB_FLAG_MOVE_DEPTH else YBB_MOVE_STRUCT
+        self.moves_base = YBB_HEADER_STRUCT.size + self.count * YBB_INDEX_STRUCT.size
+        if self.moves_base > len(self.data):
+            raise ValueError(f'broken ybb index area: {path}')
+        self.keys = np.ndarray((self.count,), dtype='V32', buffer=self.data,
+                               offset=YBB_HEADER_STRUCT.size, strides=(YBB_INDEX_STRUCT.size,))
+
+    def contains(self, packed: bytes) -> bool:
+        key = np.void(packed)
+        index = int(self.keys.searchsorted(key))
+        return index < self.count and self.keys[index] == key
+
+    def blocks(self):
+        previous = None
+        for index in range(self.count):
+            offset = YBB_HEADER_STRUCT.size + index * YBB_INDEX_STRUCT.size
+            key, move_offset, ply, move_count = YBB_INDEX_STRUCT.unpack_from(self.data, offset)
+            if previous is not None and key <= previous:
+                raise ValueError(f'ybb index is not strictly sorted at record {index}')
+            previous = key
+            start = self.moves_base + move_offset
+            end = start + move_count * self.move_struct.size
+            if end > len(self.data):
+                raise ValueError(f'moves offset is out of range at record {index}')
+            board = board_from_packed_sfen(key)
+            board.move_number = max(1, ply)
+            moves = []
+            for move_index in range(move_count):
+                record = self.move_struct.unpack_from(self.data, start + move_index * self.move_struct.size)
+                move16, value = record[:2]
+                depth = record[2] if len(record) == 3 else 0
+                insert_book_move(moves, BookMove(move16_to_usi(board, move16), 'none', value, depth, 0))
+            yield board.sfen(), sorted_book_moves(moves)
 
 
 def retrieve_yanebook(yanebook_path: str, startsfens_path: str, eval_limit: int | None = None,
@@ -44,6 +107,7 @@ def retrieve_yanebook(yanebook_path: str, startsfens_path: str, eval_limit: int 
 
     # 定跡局面
     book : set[str] = set()
+    memory_book: InMemoryYbb | None = None
 
     # 現在のparse中の局面と手数
     sfen : str | None = None
@@ -57,11 +121,12 @@ def retrieve_yanebook(yanebook_path: str, startsfens_path: str, eval_limit: int 
         if sfen == None:
             return
 
-        # A frontier found earlier may later appear as a book position.
-        sfen_f = flipped_sfen(sfen)
-        startsfens.pop(sfen, None)
-        startsfens.pop(sfen_f, None)
-        book.add(sfen)
+        if memory_book is None:
+            # テキスト定跡は従来通り逐次処理する。
+            sfen_f = flipped_sfen(sfen)
+            startsfens.pop(sfen, None)
+            startsfens.pop(sfen_f, None)
+            book.add(sfen)
         board = cshogi.Board(sfen)
         board.move_number = ply
         for move, value in moves:
@@ -79,9 +144,13 @@ def retrieve_yanebook(yanebook_path: str, startsfens_path: str, eval_limit: int 
                 raise ValueError(f"illegal book move {move!r}: {board.sfen()}")
             board.push(move32)
             next_sfen, next_ply = trim_sfen_ply(board.sfen())
+            packed_next = pack_sfen(board) if memory_book is not None else None
             board.pop()
             next_sfen_f = flipped_sfen(next_sfen)
-            if next_sfen in book or next_sfen_f in book:
+            if memory_book is not None:
+                if memory_book.contains(packed_next) or memory_book.contains(pack_sfen(cshogi.Board(next_sfen_f))):
+                    continue
+            elif next_sfen in book or next_sfen_f in book:
                 continue
             existing = next_sfen if next_sfen in startsfens else next_sfen_f
             if existing in startsfens:
@@ -138,17 +207,21 @@ def retrieve_yanebook(yanebook_path: str, startsfens_path: str, eval_limit: int 
                 yield current_sfen, current_moves
 
     if source_path.suffix.lower() == '.ybb':
-        total, _flags = read_ybb_header(source_path)
-        blocks = ((s, [(m.move, m.value) for m in ms]) for s, ms in read_ybb_book_blocks(source_path))
+        memory_book = InMemoryYbb(source_path)
+        total = memory_book.count
+        blocks = ((s, [(m.move, m.value) for m in ms]) for s, ms in memory_book.blocks())
     else:
         total = None
         blocks = read_db_blocks()
-    with tqdm(total=total, desc='読込・末端判定', unit='局面') as progress:
+    with tqdm(total=total, desc='末端判定' if memory_book is not None else '読込・末端判定', unit='局面') as progress:
         for sfen_with_ply, moves in blocks:
             sfen, ply = trim_sfen_ply(sfen_with_ply)
             ply = max(1, ply)
             append_to_book()
             progress.update(1)
+    # 出力用の局面配列を作る前に、入力YBBのバッファを解放する。
+    del blocks
+    memory_book = None
     print(f'末端局面: {len(startsfens):,}', flush=True)
 
     # ファイルに書き出す。

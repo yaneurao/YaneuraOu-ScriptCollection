@@ -10,9 +10,9 @@ import cshogi
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'GenSfen'))
-from yanebook2startsfen import retrieve_yanebook
+from yanebook2startsfen import InMemoryYbb, retrieve_yanebook
 from YaneShogiLib import flipped_sfen, trim_sfen_ply
-from YaneuraOuBookLib import BookMove, read_ybb_book_blocks, write_ybb_book
+from YaneuraOuBookLib import BookMove, pack_sfen, read_ybb_book_blocks, write_ybb_book
 from gensfen import SharedState
 from types import SimpleNamespace
 
@@ -45,7 +45,7 @@ class StartSfenExtractionTests(unittest.TestCase):
                                          str(source), str(output), '--eval-min', '-150', '--eval-max', '100'],
                                         capture_output=True, text=True, check=True)
                 self.assertEqual({line.strip() for line in output.read_text().splitlines()}, expected)
-                self.assertIn('読込・末端判定', result.stderr)
+                self.assertIn('末端判定', result.stderr)
                 self.assertIn('テキスト書出', result.stderr)
 
     def test_incompatible_eval_options_leave_output_untouched(self):
@@ -65,10 +65,40 @@ class StartSfenExtractionTests(unittest.TestCase):
             write_ybb_book({cshogi.Board().sfen(): [BookMove('7g7f', 'none', 10, 0, 1)]}, source)
             result = subprocess.run([sys.executable, str(ROOT / 'GenSfen/yanebook2startsfen.py'),
                                      str(source), str(output)], capture_output=True, text=True, check=True)
-            self.assertIn('読込・末端判定', result.stderr)
+            self.assertIn('YBB読込', result.stderr)
+            self.assertIn('末端判定', result.stderr)
             self.assertIn('YBB変換', result.stderr)
             self.assertIn('YBB書出', result.stderr)
             self.assertIn('ソート中', result.stdout)
+
+    def test_ybb_is_fully_loaded_before_positions_are_decoded(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'input.ybb'
+            board = cshogi.Board()
+            write_ybb_book({board.sfen(): [BookMove('7g7f', 'none', 10, 0, 1)]}, source)
+            memory_book = InMemoryYbb(source)
+            source.unlink()
+            blocks = list(memory_book.blocks())
+            self.assertEqual(blocks[0][0], board.sfen())
+            self.assertEqual(blocks[0][1][0].move, '7g7f')
+            self.assertTrue(memory_book.contains(pack_sfen(board)))
+
+    def test_corrupt_ybb_index_preserves_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'input.ybb', root / 'output.txt'
+            board = cshogi.Board()
+            child = cshogi.Board()
+            child.push_usi('7g7f')
+            write_ybb_book({board.sfen(): [BookMove('7g7f', 'none', 0, 0, 1)],
+                            child.sfen(): [BookMove('3c3d', 'none', 0, 0, 1)]}, source)
+            data = bytearray(source.read_bytes())
+            data[32:76], data[76:120] = data[76:120], data[32:76]
+            source.write_bytes(data)
+            output.write_text('previous')
+            with self.assertRaisesRegex(ValueError, 'not strictly sorted'):
+                retrieve_yanebook(str(source), str(output))
+            self.assertEqual(output.read_text(), 'previous')
 
     def test_db_ybb_input_output_and_eval_limit(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -208,6 +238,21 @@ class StartSfenExtractionTests(unittest.TestCase):
                 source.write_text('#YANEURAOU-DB2016 1.00\n' + ''.join(order), encoding='utf-8')
                 retrieve_yanebook(str(source), str(output))
                 self.assertEqual(output.read_text().splitlines(), [leaf.sfen() + ' '])
+
+    def test_ybb_loaded_index_excludes_direct_and_flipped_book_positions(self):
+        root = cshogi.Board()
+        child = cshogi.Board()
+        child.push_usi('7g7f')
+        for flip in (False, True):
+            with self.subTest(flip=flip), tempfile.TemporaryDirectory() as directory:
+                source, output = Path(directory) / 'input.ybb', Path(directory) / 'out.txt'
+                target_sfen = flipped_sfen(child.sfen()) + ' 2' if flip else child.sfen()
+                target_board = cshogi.Board(target_sfen)
+                reply = cshogi.move_to_usi(next(iter(target_board.legal_moves)))
+                write_ybb_book({root.sfen(): [BookMove('7g7f', 'none', 0, 0, 1)],
+                                target_sfen: [BookMove(reply, 'none', 0, 0, 1)]}, source)
+                retrieve_yanebook(str(source), str(output))
+                self.assertNotIn(child.sfen(), {line.strip() for line in output.read_text().splitlines()})
 
     def test_comments_and_blank_lines_are_not_moves(self):
         with tempfile.TemporaryDirectory() as directory:
