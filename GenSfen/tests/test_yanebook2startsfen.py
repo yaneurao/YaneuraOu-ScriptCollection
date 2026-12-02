@@ -14,12 +14,25 @@ sys.path.insert(0, str(ROOT / 'GenSfen'))
 from yanebook2startsfen import InMemoryYbb, flipped_start_sfen, retrieve_yanebook
 from YaneShogiLib import flipped_sfen, trim_sfen_ply
 from YaneuraOuBookLib import BookMove, pack_sfen, read_ybb_book_blocks, write_ybb_book
-from gensfen import SharedState
+from gensfen import SharedState, YbbStartPositions
 from types import SimpleNamespace
 
 
 class StartSfenExtractionTests(unittest.TestCase):
-    def test_ybb_start_positions_report_progress_by_record(self):
+    def test_ybb_random_order_visits_each_position_once_per_cycle(self):
+        for count in range(1, 301):
+            positions = YbbStartPositions.__new__(YbbStartPositions)
+            positions.count = count
+            positions.position = lambda index: index
+            for _ in range(2):
+                positions.reset()
+                actual = [positions.pop() for _ in range(count)]
+                self.assertEqual(set(actual), set(range(count)))
+                self.assertEqual(len(positions), 0)
+                with self.assertRaises(IndexError):
+                    positions.pop()
+
+    def test_ybb_start_positions_report_progress_by_byte(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'start.ybb'
             board = cshogi.Board()
@@ -30,8 +43,8 @@ class StartSfenExtractionTests(unittest.TestCase):
                 result = SharedState.read_startpos_sfens(
                     SimpleNamespace(settings={'START_SFENS_PATH': str(path)}))
             self.assertEqual(len(result), 1)
-            self.assertEqual(create_progress.call_args.kwargs['total'], 1)
-            progress.update.assert_called_once_with(1)
+            self.assertEqual(create_progress.call_args.kwargs['total'], path.stat().st_size)
+            progress.update.assert_called_once_with(path.stat().st_size)
 
     def test_parallel_ybb_matches_single_worker_across_batches(self):
         rng = random.Random(2701)

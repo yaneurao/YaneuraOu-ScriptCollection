@@ -23,7 +23,9 @@ from YaneShogiLib import *
 
 # 進捗バーを一時的に消してからログを出し、重ならないようにする。
 YaneShogiLib.log_output_context = tqdm.external_write_mode
-from YaneuraOuBookLib import read_ybb_book_blocks, read_ybb_header
+from YaneuraOuBookLib import (YBB_HEADER_STRUCT, YBB_INDEX_STRUCT, YBB_MAGIC,
+                              YBB_KNOWN_FLAGS, YBB_FLAG_MOVE_DEPTH, YBB_MOVE_STRUCT,
+                              YBB_MOVE_DEPTH_STRUCT, board_from_packed_sfen)
 
 # ============================================================
 #                             定数
@@ -64,6 +66,75 @@ def repetition_game_result(board) -> int | None:
     return None
 
 # ============================================================
+
+class YbbStartPositions:
+    """YBBをバイト列のまま保持し、取り出す局面だけSFENに変換する。"""
+    def __init__(self, path):
+        path = Path(path)
+        with path.open("rb") as source:
+            stat = os.fstat(source.fileno())
+            if stat.st_size < YBB_HEADER_STRUCT.size:
+                raise ValueError(f"broken ybb header: {path}")
+            self.data = bytearray(stat.st_size)
+            view = memoryview(self.data)
+            try:
+                with tqdm(total=stat.st_size, desc="Read Sfens", unit="B", unit_scale=True,
+                          dynamic_ncols=True) as progress:
+                    offset = 0
+                    while offset < stat.st_size:
+                        count = source.readinto(view[offset:min(offset + 8 * 1024 * 1024, stat.st_size)])
+                        if not count:
+                            raise ValueError(f"YBB was truncated while reading: {path}")
+                        offset += count
+                        progress.update(count)
+                if source.read(1) or os.fstat(source.fileno()).st_mtime_ns != stat.st_mtime_ns:
+                    raise ValueError(f"YBB changed while reading: {path}")
+            finally:
+                view.release()
+        magic, self.count, flags = YBB_HEADER_STRUCT.unpack_from(self.data)
+        if magic != YBB_MAGIC or flags & ~YBB_KNOWN_FLAGS:
+            raise ValueError(f"invalid ybb header: {path}")
+        self.moves_base = YBB_HEADER_STRUCT.size + self.count * YBB_INDEX_STRUCT.size
+        if self.moves_base > len(self.data):
+            raise ValueError(f"broken ybb index area: {path}")
+        self.move_size = (YBB_MOVE_DEPTH_STRUCT if flags & YBB_FLAG_MOVE_DEPTH else YBB_MOVE_STRUCT).size
+        self.reset()
+
+    def reset(self):
+        self.remaining = self.count
+        # Feistel置換とcycle walkingで、追加の巨大な配列を使わず重複なく巡回する。
+        self.half_bits = max(1, ((max(1, self.count) - 1).bit_length() + 1) // 2)
+        self.mask = (1 << self.half_bits) - 1
+        self.keys = [random.getrandbits(64) for _ in range(4)]
+
+    def __len__(self):
+        return self.remaining
+
+    def position(self, index):
+        offset = YBB_HEADER_STRUCT.size + index * YBB_INDEX_STRUCT.size
+        packed, move_offset, ply, move_count = YBB_INDEX_STRUCT.unpack_from(self.data, offset)
+        if move_offset + move_count * self.move_size > len(self.data) - self.moves_base:
+            raise ValueError(f"YBB moves offset is out of range at record {index}")
+        board = board_from_packed_sfen(packed)
+        board.move_number = max(1, ply)
+        return board.sfen()
+
+    def __iter__(self):
+        return (self.position(index) for index in range(self.count))
+
+    def pop(self):
+        if not self.remaining:
+            raise IndexError("pop from empty YBB start positions")
+        value = self.count - self.remaining
+        self.remaining -= 1
+        while True:
+            left, right = value >> self.half_bits, value & self.mask
+            for key in self.keys:
+                left, right = right, (left ^ (((right ^ key) * 0x9e3779b97f4a7c15) >> 17)) & self.mask
+            value = (left << self.half_bits) | right
+            if value < self.count:
+                return self.position(value)
+
 
 class PositionLimitedWriter:
     """Serialize the limit check with saving a complete game."""
@@ -200,14 +271,11 @@ class SharedState:
         startpos_sfens = []
 
         if Path(file_path).suffix.lower() == '.ybb':
-            # YBBの各レコードを開始局面として扱う。登録された指し手は使用しない。
-            record_count, _flags = read_ybb_header(Path(file_path))
-            with tqdm(total=record_count, desc="Read Sfens", unit="pos", unit_scale=True,
-                      dynamic_ncols=True) as pbar:
-                for sfen, _moves in read_ybb_book_blocks(Path(file_path)):
-                    position, ply = trim_sfen_ply(sfen)
-                    startpos_sfens.append(f'{position} {max(1, ply)}')
-                    pbar.update(1)
+            startpos_sfens = YbbStartPositions(file_path)
+            print_log(f"..loaded {len(startpos_sfens):,} startpos sfens (YBB in memory).")
+            if not startpos_sfens:
+                raise Exception("No startpos sfens loaded.")
+            return startpos_sfens
         else:
             file_size = os.path.getsize(file_path)
             # tell()で進捗を出力するためバイナリで開く。
@@ -240,7 +308,10 @@ class SharedState:
 
         with self.startpos_lock:
             if not self.startpos_sfens:
-                self.startpos_sfens = self.read_startpos_sfens()
+                if isinstance(self.startpos_sfens, YbbStartPositions):
+                    self.startpos_sfens.reset()
+                else:
+                    self.startpos_sfens = self.read_startpos_sfens()
 
             # ひとつpopして返す。
             sfen = self.startpos_sfens.pop()
