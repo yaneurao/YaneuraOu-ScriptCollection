@@ -1,5 +1,8 @@
 import io
 import os
+import json
+import shutil
+import subprocess
 import tempfile
 from pathlib import Path
 import sys
@@ -17,6 +20,28 @@ import cshogi
 
 
 class EngineScoreTest(unittest.TestCase):
+    def test_cli_resolves_settings_and_outputs_from_script_folder(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            gen = root / 'GenSfen'
+            (gen / 'settings').mkdir(parents=True)
+            shutil.copy2(ROOT / 'GenSfen/gensfen.py', gen / 'gensfen.py')
+            shutil.copytree(ROOT / 'CommonLib', root / 'CommonLib', ignore=shutil.ignore_patterns('__pycache__'))
+            (gen / 'settings/gensfen-settings.json5').write_text(json.dumps({
+                'START_SFENS_PATH': 'settings/startpos-sfens.txt', 'MAX_GAME_PLY': 320,
+                'NODES': 100, 'ENGINE_SETTING': [],
+            }), encoding='utf-8')
+            # 起動場所に紛らわしい別設定を置いても、スクリプト側を読む。
+            (root / 'settings').mkdir()
+            (root / 'settings/gensfen-settings.json5').write_text('invalid json', encoding='utf-8')
+            result = subprocess.run([sys.executable, str(gen / 'gensfen.py')], cwd=root,
+                                    input='q\n', capture_output=True, text=True, timeout=20)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertTrue(list((gen / 'kif').glob('*.pack')))
+            self.assertTrue(list((gen / 'log').glob('*.log')))
+            self.assertFalse((root / 'kif').exists())
+            self.assertFalse((root / 'log').exists())
+
     def test_closed_input_stops_interactive_generation(self):
         shared = Mock()
         shared.pause_event.is_set.return_value = False

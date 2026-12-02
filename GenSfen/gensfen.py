@@ -1,6 +1,7 @@
 import time
 import argparse
 import math
+import os
 import json5
 import traceback
 import random
@@ -795,4 +796,6 @@ def user_input(argv=None):
 
 
 if __name__ == '__main__':
+    # 設定、開始局面、エンジン、出力先の相対パスはGenSfenフォルダを基準にする。
+    os.chdir(Path(__file__).resolve().parent)
     user_input()
