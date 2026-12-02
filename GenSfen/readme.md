@@ -396,6 +396,16 @@ py GenSfen\yanebook2startsfen.py "book.ybb" "GenSfen\settings\startpos-sfens.ybb
 ```
 
 `--eval-limit 100` は、末端に進む直前の指し手の評価値の絶対値が100以下のものだけを採用します。省略すると評価値による制限はありません。評価値のない指し手は、絞り込みを指定した場合は採用しません。同じ末端に複数の手から到達できる場合は、1つでも条件を満たせば採用します。既に定跡に登録されている局面は末端には含めません。
+
+先手から見た評価値の範囲を非対称に指定する場合は、`--eval-min` と `--eval-max` を使います。次の例は、先手から見て **-150以上、+100以下** の末端を出力します。
+
+```bat
+py GenSfen\yanebook2startsfen.py "book.ybb" "GenSfen\settings\startpos-sfens.ybb" --eval-min -150 --eval-max 100
+```
+
+定跡に保存された手番側の評価値を先手基準に変換して判定します。下限または上限の一方だけを指定することもできます。`--eval-limit` と `--eval-min` / `--eval-max` は同時に指定できません。
+
+処理中は読み込みと末端判定の進捗を表示します。YBB出力では、局面の変換・ソート・書き出しの状況も表示します。
 判定には盤面を180度回転して先後を反転した局面も使います。この処理は入力定跡の局面をメモリに保持するため、巨大な定跡では多くのメモリが必要です。
 
 出力された `.ybb` を使う場合は、`settings/gensfen-settings.json5` に `"START_SFENS_PATH": "settings/startpos-sfens.ybb"` と指定してください。`.ybb` の出力では指し手を持たない通常のYBB局面レコードを使用します。

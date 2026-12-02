@@ -1,6 +1,7 @@
 import sys
 import os
 import tempfile
+import subprocess
 import unittest
 from unittest.mock import patch
 from pathlib import Path
@@ -17,6 +18,58 @@ from types import SimpleNamespace
 
 
 class StartSfenExtractionTests(unittest.TestCase):
+    def test_asymmetric_black_eval_range_for_both_sides(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            black = cshogi.Board()
+            white = cshogi.Board()
+            white.push_usi('7g7f')
+            black_moves = [('2g2f', -150), ('3g3f', 100), ('4g4f', -151), ('5g5f', 101)]
+            white_moves = [('3c3d', -100), ('8c8d', 150), ('9c9d', 151), ('1c1d', -101)]
+            book = {board.sfen(): [BookMove(move, 'none', value, 0, 1) for move, value in moves]
+                    for board, moves in ((black, black_moves), (white, white_moves))}
+            source_db, source_ybb = root / 'book.db', root / 'book.ybb'
+            source_db.write_text('#YANEURAOU-DB2016 1.00\n' + ''.join(
+                f'sfen {sfen}\n' + ''.join(f'{m.move} none {m.value} 0 1\n' for m in moves)
+                for sfen, moves in book.items()), encoding='utf-8')
+            write_ybb_book(book, source_ybb)
+            expected = set()
+            for board, moves in ((black, black_moves[:2]), (white, white_moves[:2])):
+                for move, _ in moves:
+                    child = cshogi.Board(board.sfen())
+                    child.push_usi(move)
+                    expected.add(child.sfen())
+            for source in (source_db, source_ybb):
+                output = root / f'{source.stem}-{source.suffix[1:]}.txt'
+                result = subprocess.run([sys.executable, str(ROOT / 'GenSfen/yanebook2startsfen.py'),
+                                         str(source), str(output), '--eval-min', '-150', '--eval-max', '100'],
+                                        capture_output=True, text=True, check=True)
+                self.assertEqual({line.strip() for line in output.read_text().splitlines()}, expected)
+                self.assertIn('読込・末端判定', result.stderr)
+                self.assertIn('テキスト書出', result.stderr)
+
+    def test_incompatible_eval_options_leave_output_untouched(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / 'out.txt'
+            output.write_text('previous')
+            for kwargs in ({'eval_limit': 100, 'eval_min': -150}, {'eval_min': 101, 'eval_max': 100}):
+                with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                    retrieve_yanebook(str(root / 'missing.ybb'), str(output), **kwargs)
+                self.assertEqual(output.read_text(), 'previous')
+
+    def test_ybb_progress_reports_input_and_output_phases(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'input.ybb', root / 'output.ybb'
+            write_ybb_book({cshogi.Board().sfen(): [BookMove('7g7f', 'none', 10, 0, 1)]}, source)
+            result = subprocess.run([sys.executable, str(ROOT / 'GenSfen/yanebook2startsfen.py'),
+                                     str(source), str(output)], capture_output=True, text=True, check=True)
+            self.assertIn('読込・末端判定', result.stderr)
+            self.assertIn('YBB変換', result.stderr)
+            self.assertIn('YBB書出', result.stderr)
+            self.assertIn('ソート中', result.stdout)
+
     def test_db_ybb_input_output_and_eval_limit(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

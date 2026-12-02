@@ -8,21 +8,30 @@ import tempfile
 import struct
 from pathlib import Path
 import cshogi
+from tqdm import tqdm
 
 COMMON_LIB_DIR = Path(__file__).resolve().parents[1] / "CommonLib"
 sys.path.insert(0, str(COMMON_LIB_DIR))
 
 from YaneShogiLib import *
 from YaneuraOuBookLib import (YBB_HEADER_STRUCT, YBB_INDEX_STRUCT, YBB_MAGIC,
-                              pack_sfen, read_ybb_book_blocks)
+                              pack_sfen, read_ybb_book_blocks, read_ybb_header)
 
 # やねうら王定跡DBのheader
 YANEURAOU_BOOK_HEADER_V1 = "#YANEURAOU-DB2016 1.00"
 
 
-def retrieve_yanebook(yanebook_path: str, startsfens_path: str, eval_limit: int | None = None):
+def retrieve_yanebook(yanebook_path: str, startsfens_path: str, eval_limit: int | None = None,
+                      *, eval_min: int | None = None, eval_max: int | None = None):
     if eval_limit is not None and eval_limit < 0:
         raise ValueError('eval_limit must be non-negative')
+    if eval_limit is not None and (eval_min is not None or eval_max is not None):
+        raise ValueError('eval_limit cannot be combined with eval_min or eval_max')
+    if eval_limit is not None:
+        eval_min, eval_max = -eval_limit, eval_limit
+    if eval_min is not None and eval_max is not None and eval_min > eval_max:
+        raise ValueError('eval_min must not exceed eval_max')
+    filter_eval = eval_min is not None or eval_max is not None
     source_path = Path(yanebook_path)
     output_path = Path(startsfens_path)
     if source_path.resolve() == output_path.resolve() or (
@@ -58,8 +67,13 @@ def retrieve_yanebook(yanebook_path: str, startsfens_path: str, eval_limit: int 
         for move, value in moves:
             if move in ("none", "None", "null", "0000", "pass", "resign", "win"):
                 continue
-            if eval_limit is not None and (value is None or abs(value) > eval_limit):
-                continue
+            if filter_eval:
+                if value is None:
+                    continue
+                black_eval = value if board.turn == cshogi.BLACK else -value
+                if ((eval_min is not None and black_eval < eval_min)
+                        or (eval_max is not None and black_eval > eval_max)):
+                    continue
             move32 = board.move_from_usi(move)
             if not move32 or move32 not in board.legal_moves:
                 raise ValueError(f"illegal book move {move!r}: {board.sfen()}")
@@ -74,19 +88,11 @@ def retrieve_yanebook(yanebook_path: str, startsfens_path: str, eval_limit: int 
                 startsfens[existing] = min(startsfens[existing], next_ply)
             else:
                 startsfens[next_sfen] = next_ply
-            if len(startsfens) % 10000 == 0:
-                print(len(startsfens))
 
         sfen = None
         moves = []
 
-    if source_path.suffix.lower() == '.ybb':
-        for sfen_with_ply, book_moves in read_ybb_book_blocks(source_path):
-            sfen, ply = trim_sfen_ply(sfen_with_ply)
-            ply = max(1, ply)
-            moves = [(move.move, move.value) for move in book_moves]
-            append_to_book()
-    else:
+    def read_db_blocks():
         with open(yanebook_path, 'r', encoding='utf-8-sig') as source:
             first_line = source.readline()
             if not first_line:
@@ -98,17 +104,20 @@ def retrieve_yanebook(yanebook_path: str, startsfens_path: str, eval_limit: int 
                 lines = itertools.chain((first_line,), source)
             else:
                 raise ValueError(f"invalid YaneuraOu book header: {yanebook_path}")
+            current_sfen = None
+            current_moves = []
             for line in lines:
                 line = line.strip()
                 if not line or line.startswith(('#', '//')):
                     continue
                 if line.startswith('sfen '):
-                    append_to_book()
-                    sfen, ply = trim_sfen_ply(line)
-                    if ply == 0:
-                        # ペタショック定跡の手数0は1として扱う。
-                        ply = 1
+                    if current_sfen is not None:
+                        yield current_sfen, current_moves
+                    current_sfen = line
+                    current_moves = []
                 else:
+                    if current_sfen is None:
+                        raise ValueError(f'book move before first sfen: {line}')
                     if ',' in line:
                         fields = [field.strip() for field in line.split(',')]
                         move_str = fields[0]
@@ -117,33 +126,44 @@ def retrieve_yanebook(yanebook_path: str, startsfens_path: str, eval_limit: int 
                         fields = line.split()
                         move_str = fields[0]
                         value_text = fields[2] if len(fields) > 2 else ''
-                    if eval_limit is not None and value_text and value_text.lower() != 'none':
+                    if filter_eval and value_text and value_text.lower() != 'none':
                         try:
                             value = int(value_text)
                         except ValueError as exc:
                             raise ValueError(f'invalid move evaluation: {line}') from exc
                     else:
                         value = None
-                    moves.append((move_str, value))
-    append_to_book()
+                    current_moves.append((move_str, value))
+            if current_sfen is not None:
+                yield current_sfen, current_moves
+
+    if source_path.suffix.lower() == '.ybb':
+        total, _flags = read_ybb_header(source_path)
+        blocks = ((s, [(m.move, m.value) for m in ms]) for s, ms in read_ybb_book_blocks(source_path))
+    else:
+        total = None
+        blocks = read_db_blocks()
+    with tqdm(total=total, desc='読込・末端判定', unit='局面') as progress:
+        for sfen_with_ply, moves in blocks:
+            sfen, ply = trim_sfen_ply(sfen_with_ply)
+            ply = max(1, ply)
+            append_to_book()
+            progress.update(1)
+    print(f'末端局面: {len(startsfens):,}', flush=True)
 
     # ファイルに書き出す。
     if output_path.suffix.lower() == '.ybb':
         write_leaf_ybb(output_path, startsfens)
         return
 
-    count = 0
     temporary = None
     try:
         with tempfile.NamedTemporaryFile('w', encoding='utf-8', newline='\n',
                                          dir=output_path.parent, delete=False,
                                          prefix=f'.{output_path.name}.', suffix='.tmp') as f:
             temporary = Path(f.name)
-            for sfen, ply in startsfens.items():
+            for sfen, ply in tqdm(startsfens.items(), total=len(startsfens), desc='テキスト書出', unit='局面'):
                 f.write(f"{sfen} {ply} \n")
-                count += 1
-                if count % 10000 == 0:
-                    print(f"count = {count}")
         os.replace(temporary, output_path)
         temporary = None
     finally:
@@ -154,18 +174,20 @@ def retrieve_yanebook(yanebook_path: str, startsfens_path: str, eval_limit: int 
 def write_leaf_ybb(output_path: Path, startsfens: dict[str, int]) -> None:
     # 開始局面集は指し手0個の通常のYBBレコードとして保存する。
     records = []
-    for sfen, ply in startsfens.items():
+    for sfen, ply in tqdm(startsfens.items(), total=len(startsfens), desc='YBB変換', unit='局面'):
         if not 0 <= ply <= 65535:
             raise ValueError(f'ply is out of uint16 range: {ply}')
         records.append(pack_sfen(cshogi.Board(sfen)) + struct.pack('<H', ply))
+    print('YBBの局面をソート中...', flush=True)
     records.sort()
+    print('YBBの局面をソートしました。', flush=True)
     fd, name = tempfile.mkstemp(dir=output_path.parent, prefix=f'.{output_path.name}.', suffix='.tmp')
     temporary = Path(name)
     try:
         with os.fdopen(fd, 'wb') as output:
             output.write(YBB_HEADER_STRUCT.pack(YBB_MAGIC, len(records), 0))
             previous = None
-            for record in records:
+            for record in tqdm(records, desc='YBB書出', unit='局面'):
                 key = record[:32]
                 if key == previous:
                     raise ValueError('duplicate packed sfen in output')
@@ -182,6 +204,8 @@ def main():
     parser.add_argument("path2", nargs="?", default=None, help="書き出すファイルパス（省略可）")
     parser.add_argument('--eval-limit', type=int, default=None,
                         help='末端へ進む指し手の評価値の絶対値の上限（省略時は制限なし）')
+    parser.add_argument('--eval-min', type=int, default=None, help='先手から見た評価値の下限（含む）')
+    parser.add_argument('--eval-max', type=int, default=None, help='先手から見た評価値の上限（含む）')
 
     args = parser.parse_args()
 
@@ -203,7 +227,8 @@ def main():
     print("yanebook_path   : ", yanebook_path)
     print("startsfens_path : ", startsfens_path)
 
-    retrieve_yanebook(yanebook_path, startsfens_path, args.eval_limit)
+    retrieve_yanebook(yanebook_path, startsfens_path, args.eval_limit,
+                      eval_min=args.eval_min, eval_max=args.eval_max)
 
 if __name__ == "__main__":
     main()
