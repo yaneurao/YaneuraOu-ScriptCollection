@@ -743,7 +743,8 @@ class GameMatcher:
         shogi_matches = self.shogi_matches
 
         max_instances = len(self.engine_threads)
-        with tqdm(total=max_instances, desc=f"{'Game Match':<12}", ncols=80, bar_format=BAR_FORMAT) as pbar:
+        with tqdm(total=max_instances, desc=f"{'Game Match':<12}", ncols=80, bar_format=BAR_FORMAT,
+                  position=1 if isinstance(shared.teacher_writer, PositionLimitedWriter) else 0) as pbar:
 
             for i, t in enumerate(self.engine_threads, 1):
                 if isinstance(shared.teacher_writer, PositionLimitedWriter) and shared.teacher_writer.reached.is_set():
@@ -767,22 +768,36 @@ class GameMatcher:
 
         print_log("\nAll shogi games have started. Please wait.")
 
-    def report_generation_progress(self):
-        """保存済み局面に加え、対局途中の探索進行も定期的に示す。"""
+    def update_generation_progress(self, bar, previous_file):
+        """ファイル単位の保存済み局面数と対局中の状態をバーに反映する。"""
         writer = self.shared.teacher_writer
+        with writer.lock:
+            file_number = min(writer.completed + 1, writer.loop_count)
+            positions = writer.position_num
+            games = writer.writer.game_count
         matches = list(self.shogi_matches)
         states = Counter(getattr(match, "progress_state", "starting") for match in matches)
         searches = sum(getattr(match, "completed_searches", 0) for match in matches)
         active = sum(1 for match in matches if match.match_thread and match.match_thread.is_alive())
-        details = ", ".join(f"{name}={count}" for name, count in sorted(states.items())) or "none"
-        print_log(f"Generation progress: file={writer.completed + 1}/{writer.loop_count}, "
-                  f"saved positions={writer.position_num}/{writer.limit}, "
-                  f"saved games={writer.writer.game_count}, completed searches={searches}, "
-                  f"workers={active}/{len(self.engine_threads)} ({details}){writer.eta_suffix()}")
+        if previous_file != file_number:
+            bar.reset(total=writer.limit)
+        bar.set_description_str(f"Generate {file_number}/{writer.loop_count}", refresh=False)
+        details = ", ".join(f"{name}={count}" for name, count in sorted(states.items()))
+        suffix = f"games={games}, searches={searches}, workers={active}/{len(self.engine_threads)}"
+        if details:
+            suffix += f" ({details})"
+        bar.set_postfix_str(suffix, refresh=False)
+        bar.update(max(0, positions - bar.n))
+        bar.refresh()
+        return file_number
 
-    def monitor_generation(self, stop_event):
-        while not stop_event.wait(10):
-            self.report_generation_progress()
+    def monitor_generation(self, stop_event, bar):
+        previous_file = None
+        while True:
+            previous_file = self.update_generation_progress(bar, previous_file)
+            if stop_event.wait(1):
+                self.update_generation_progress(bar, previous_file)
+                break
 
     def wait_all_threads(self):
         """すべての対局スレッドの終了を待つ。"""
@@ -899,7 +914,9 @@ def user_input(argv=None):
 
     if args.positions is not None:
         monitor_stop = threading.Event()
-        monitor = Thread(target=matcher.monitor_generation, args=(monitor_stop,), daemon=True)
+        bar = tqdm(total=args.positions, desc=f"Generate 1/{args.loop or 1}", unit="pos",
+                   unit_scale=True, dynamic_ncols=True, position=0)
+        monitor = Thread(target=matcher.monitor_generation, args=(monitor_stop, bar), daemon=True)
         monitor.start()
         try:
             print_log(f"Automatic generation: target positions per file = {args.positions}, files = {args.loop or 1}")
@@ -914,6 +931,7 @@ def user_input(argv=None):
         finally:
             monitor_stop.set()
             monitor.join()
+            bar.close()
             try:
                 matcher.stop_all_threads()
             finally:

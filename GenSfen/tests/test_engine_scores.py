@@ -96,21 +96,26 @@ class EngineScoreTest(unittest.TestCase):
             self.assertIn('Position target reached', result.stdout)
             self.assertGreater(next((gen / 'hcpe3').glob('*.hcpe3')).stat().st_size, 0)
 
-    def test_progress_reports_active_searches_and_saved_positions(self):
+    def test_progress_bar_reports_positions_and_resets_for_next_file(self):
         writer = SimpleNamespace(completed=0, loop_count=2, position_num=12, limit=100,
-                                 writer=SimpleNamespace(game_count=3), eta_suffix=lambda: ', ETA = unknown')
+                                 writer=SimpleNamespace(game_count=3), lock=threading.Lock())
         match = SimpleNamespace(progress_state='searching', completed_searches=17,
                                 match_thread=SimpleNamespace(is_alive=lambda: True))
         matcher = GameMatcher.__new__(GameMatcher)
         matcher.shared = SimpleNamespace(teacher_writer=writer)
         matcher.shogi_matches = [match]
         matcher.engine_threads = [None]
-        with patch('gensfen.print_log') as log:
-            matcher.report_generation_progress()
-        message = log.call_args.args[0]
-        self.assertIn('saved positions=12/100', message)
-        self.assertIn('completed searches=17', message)
-        self.assertIn('searching=1', message)
+        bar = Mock(n=0)
+        previous = matcher.update_generation_progress(bar, None)
+        bar.update.assert_called_with(12)
+        self.assertIn('searches=17', bar.set_postfix_str.call_args.args[0])
+        self.assertIn('searching=1', bar.set_postfix_str.call_args.args[0])
+        bar.n = 0  # tqdm.reset resets the displayed count.
+        writer.completed, writer.position_num = 1, 4
+        matcher.update_generation_progress(bar, previous)
+        self.assertEqual(bar.reset.call_count, 2)
+        bar.set_description_str.assert_called_with('Generate 2/2', refresh=False)
+        bar.update.assert_called_with(4)
 
     def test_rotation_keeps_whole_games_and_creates_exact_file_count(self):
         class Writer:
