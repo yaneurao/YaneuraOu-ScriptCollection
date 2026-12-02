@@ -4,6 +4,7 @@ import datetime
 import math
 from threading import Lock
 import subprocess
+from pathlib import Path
 
 import numpy as np
 from typing import Any
@@ -368,7 +369,7 @@ class Engine:
         # "isready"を送信して"readyok"が返ってくるのを待つ。
         try:
             self.isready()
-        except Exception:
+        except BaseException:
             self.close()
             raise
 
@@ -855,6 +856,19 @@ class GameDataDecoder:
         return len(self.data) == self.pos
 
 
+def open_unique_teacher_file(filename: str):
+    """Create a teacher file without overwriting an existing one."""
+    mkdir(filename)
+    path = Path(filename)
+    suffix = 0
+    while True:
+        candidate = path if suffix == 0 else path.with_name(f'{path.stem}_{suffix}{path.suffix}')
+        try:
+            return str(candidate), open(candidate, 'xb', buffering=8192)
+        except FileExistsError:
+            suffix += 1
+
+
 class KifWriter:
     """
     棋譜保存用クラス
@@ -863,11 +877,7 @@ class KifWriter:
     def __init__(self, nodes:int):
         # 書き出すファイル名。自動生成。
         # nodes : ノード数。これをファイル名に付与する。
-        self.kif_filename = f'kif/kif_{make_time_stamp()}_{nodes}.pack'
-        mkdir(self.kif_filename)
-
-        # 棋譜ファイルのhandle。8KBごとに書き出す。
-        self.kif_file = open(self.kif_filename,'wb', buffering=8192)
+        self.kif_filename, self.kif_file = open_unique_teacher_file(f'kif/kif_{make_time_stamp()}_{nodes}.pack')
 
         # 書き出した対局数
         self.game_count = 0
@@ -909,9 +919,7 @@ class Hcpe3Writer:
     複数の対局スレッドから呼ばれるので、1局分の書き出し全体をlockで保護する。
     """
     def __init__(self, nodes:int):
-        self.hcpe3_filename = f'hcpe3/hcpe3_{make_time_stamp()}_{nodes}.hcpe3'
-        mkdir(self.hcpe3_filename)
-        self.hcpe3_file = open(self.hcpe3_filename, 'wb', buffering=8192)
+        self.hcpe3_filename, self.hcpe3_file = open_unique_teacher_file(f'hcpe3/hcpe3_{make_time_stamp()}_{nodes}.hcpe3')
         self.game_count = 0
         self.position_num = 0
         self.lock = Lock()

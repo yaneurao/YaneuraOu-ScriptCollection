@@ -6,6 +6,7 @@ import json5
 import traceback
 import random
 import threading
+import subprocess
 import sys
 from pathlib import Path
 from tqdm import tqdm
@@ -61,8 +62,12 @@ def repetition_game_result(board) -> int | None:
 
 class PositionLimitedWriter:
     """Serialize the limit check with saving a complete game."""
-    def __init__(self, writer, limit):
+    def __init__(self, writer, limit, loop_count=1, writer_factory=None):
         self.writer = writer
+        self.loop_count = loop_count
+        self.writer_factory = writer_factory
+        self.completed = 0
+        self.error = None
         self.limit = limit
         self.reached = threading.Event()
         self.lock = threading.Lock()
@@ -77,9 +82,22 @@ class PositionLimitedWriter:
         with self.lock:
             if self.reached.is_set():
                 return
-            self.writer.write_game(game)
-            if self.position_num >= self.limit:
+            try:
+                self.writer.write_game(game)
+                if self.position_num >= self.limit:
+                    self.completed += 1
+                    print_log(f"Position target reached: file {self.completed}/{self.loop_count}, positions = {self.position_num}")
+                    if self.completed == self.loop_count:
+                        self.reached.set()
+                    else:
+                        self.writer.close()
+                        self.writer = self.writer_factory()
+                        self.started_at = time.monotonic()
+                        self.writer.progress_suffix = self.eta_suffix
+            except Exception as exc:
+                self.error = exc
                 self.reached.set()
+                raise
 
     def eta_suffix(self):
         elapsed = time.monotonic() - self.started_at
@@ -99,7 +117,7 @@ class PositionLimitedWriter:
 
 # 全対局スレッドが共通で(同じものを参照で)持っている構造体
 class SharedState:
-    def __init__(self, settings, positions=None):
+    def __init__(self, settings, positions=None, loop_count=1):
         # コンストラクタで渡された設定
         self.settings = settings
 
@@ -130,15 +148,19 @@ class SharedState:
         if self.hcpe3_resign_eval is not None:
             self.hcpe3_resign_eval = int(self.hcpe3_resign_eval)
 
-        # 教師保存用
-        if self.output_format == "hcpe3":
-            self.teacher_writer = Hcpe3Writer(self.nodes)
-            print_log(f"output hcpe3 file : {self.teacher_writer.get_hcpe3_filename()}")
-        else:
-            self.teacher_writer = KifWriter(self.nodes)
-            print_log(f"output pack file : {self.teacher_writer.get_kif_filename()}")
+        # 教師保存用。ファイルの切り替え時にも既存ファイルを上書きしない。
+        def create_writer():
+            if self.output_format == "hcpe3":
+                writer = Hcpe3Writer(self.nodes)
+                print_log(f"output hcpe3 file : {writer.get_hcpe3_filename()}")
+            else:
+                writer = KifWriter(self.nodes)
+                print_log(f"output pack file : {writer.get_kif_filename()}")
+            return writer
+
+        self.teacher_writer = create_writer()
         if positions is not None:
-            self.teacher_writer = PositionLimitedWriter(self.teacher_writer, positions)
+            self.teacher_writer = PositionLimitedWriter(self.teacher_writer, positions, loop_count, create_writer)
         self.kif_writer = self.teacher_writer
         
         # # 対局開始局面(互角局面集から読み込む)
@@ -266,7 +288,7 @@ class ShogiMatch:
                 initial_multipv = 1 if self.shared.hcpe3_policy_nodes > 0 else self.shared.multipv
                 self.set_engine_multipv(engine, initial_multipv)
                 engine.isready()
-        except Exception:
+        except BaseException:
             self.close_engines()
             raise
 
@@ -554,7 +576,7 @@ class ShogiMatch:
 
         self.quit = True
         self.stop_event.set()
-        if self.match_thread:
+        if self.match_thread and self.match_thread.ident is not None:
             self.match_thread.join()
             self.match_thread = None
 
@@ -631,6 +653,8 @@ class GameMatcher:
         pbar = tqdm(total=max_instances, desc=f"{'Game Match':<12}", ncols=80, bar_format=BAR_FORMAT)
 
         for i, t in enumerate(self.engine_threads, 1):
+            if isinstance(shared.teacher_writer, PositionLimitedWriter) and shared.teacher_writer.reached.is_set():
+                break
             # print_log(f"game match No. {i}, {t.engine_path} is starting..")
 
             # 同じエンジンインスタンス同士で対局させる。
@@ -668,9 +692,25 @@ class GameMatcher:
         for match in self.shogi_matches:
             match.quit = True
             match.stop_event.set()
-        for match in self.shogi_matches:
-            for engine in list(match.engines):
-                engine.shutdown_process()
+        engines = [engine for match in self.shogi_matches for engine in list(match.engines)]
+        # 全エンジンに先に停止を伝える。1台ずつ終了待ちすると台数分だけ待ち時間が増える。
+        for engine in engines:
+            try:
+                engine.send_usi("stop")
+                engine.send_usi("quit")
+            except (OSError, ValueError):
+                pass
+        deadline = time.monotonic() + 5
+        for engine in engines:
+            try:
+                engine.engine.wait(timeout=max(0, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                try:
+                    engine.engine.kill()
+                except OSError:
+                    pass
+        for engine in engines:
+            engine.engine.wait()
         self.wait_all_threads()
         for match in self.shogi_matches:
             if match.engines:
@@ -685,13 +725,16 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description="Generate shogi teacher data.")
     parser.add_argument("--positions", type=int,
                         help="Automatically generate at least this many positions, then exit (whole games).")
+    parser.add_argument("--loop", type=int, help="Number of separate position-limited files to generate.")
     parser.add_argument("--nodes", type=int, help="Override NODES in the settings file.")
     parser.add_argument("--multipv", type=int, help="Override MULTIPV in the settings file.")
     args = parser.parse_args(argv)
-    for name in ("positions", "nodes", "multipv"):
+    for name in ("positions", "nodes", "multipv", "loop"):
         value = getattr(args, name)
         if value is not None and value <= 0:
             parser.error(f"--{name} must be a positive integer")
+    if args.loop is not None and args.positions is None:
+        parser.error("--loop requires --positions")
     return args
 
 
@@ -722,20 +765,32 @@ def user_input(argv=None):
             settings[name.upper()] = value
             print_log(f"Command-line override: {name.upper()} = {value}")
 
+    # エンジンを起動する前に開始局面ファイルを確認する。
+    start_path = Path(settings["START_SFENS_PATH"])
+    try:
+        with start_path.open("rb"):
+            pass
+    except OSError as exc:
+        raise OSError(f"Cannot open start positions file: {start_path}: {exc}") from exc
+    print_log(f"Start positions file found: {start_path.resolve()}")
+
     # これは全対局スレッドが同じものを指す。
-    shared = SharedState(settings, args.positions)
+    shared = SharedState(settings, args.positions, args.loop or 1)
 
     # 並列対局管理用
     matcher = GameMatcher(shared)
 
     if args.positions is not None:
         try:
-            print_log(f"Automatic generation: target positions = {args.positions}")
+            print_log(f"Automatic generation: target positions per file = {args.positions}, files = {args.loop or 1}")
             matcher.start_games()
             while not shared.teacher_writer.reached.wait(0.2):
                 if not any(m.match_thread and m.match_thread.is_alive() for m in matcher.shogi_matches):
                     raise RuntimeError("All game workers stopped before the position target was reached.")
-            print_log(f"Position target reached: {shared.teacher_writer.position_num}")
+            if shared.teacher_writer.error is not None:
+                raise RuntimeError("Teacher file write failed") from shared.teacher_writer.error
+        except KeyboardInterrupt:
+            print_log("Interrupted; stopping generation.")
         finally:
             try:
                 matcher.stop_all_threads()
@@ -780,6 +835,10 @@ def user_input(argv=None):
                     shared.pause_event.set()     # resume にする
                     print_log("Resumed")
 
+        except KeyboardInterrupt:
+            print_log("Interrupted; stopping generation.")
+            matcher.stop_all_threads()
+            break
         except EOFError:
             print_log("Input closed; stopping generation.")
             if not shared.pause_event.is_set():
@@ -789,10 +848,13 @@ def user_input(argv=None):
             print_log(f"Exception :{type(e).__name__}{e}\n{traceback.format_exc()}")
 
     # 全スレッドの終了を待つ..
-    matcher.wait_all_threads()
-
-    # 教師ファイルをclose
-    shared.teacher_writer.close()
+    try:
+        matcher.wait_all_threads()
+    except KeyboardInterrupt:
+        print_log("Interrupted; stopping generation.")
+        matcher.stop_all_threads()
+    finally:
+        shared.teacher_writer.close()
 
 
 if __name__ == '__main__':

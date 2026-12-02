@@ -14,8 +14,8 @@ from unittest.mock import Mock, mock_open, patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'CommonLib'))
 sys.path.insert(0, str(ROOT / 'GenSfen'))
-from YaneShogiLib import Engine, EngineConnectionError, SFEN_START_PLY1, usi_mate_to_yaneuraou_eval
-from gensfen import ShogiMatch, SharedState, repetition_game_result, user_input
+from YaneShogiLib import Engine, EngineConnectionError, KifWriter, Hcpe3Writer, SFEN_START_PLY1, usi_mate_to_yaneuraou_eval
+from gensfen import GameMatcher, PositionLimitedWriter, ShogiMatch, SharedState, repetition_game_result, user_input
 import cshogi
 
 
@@ -31,6 +31,7 @@ class EngineScoreTest(unittest.TestCase):
                 'START_SFENS_PATH': 'settings/startpos-sfens.txt', 'MAX_GAME_PLY': 320,
                 'NODES': 100, 'ENGINE_SETTING': [],
             }), encoding='utf-8')
+            (gen / 'settings/startpos-sfens.txt').write_text('startpos\n', encoding='utf-8')
             # 起動場所に紛らわしい別設定を置いても、スクリプト側を読む。
             (root / 'settings').mkdir()
             (root / 'settings/gensfen-settings.json5').write_text('invalid json', encoding='utf-8')
@@ -48,7 +49,8 @@ class EngineScoreTest(unittest.TestCase):
         matcher = Mock()
         with patch('gensfen.enable_print_log'), patch('gensfen.print_log'), \
              patch('gensfen.Path.exists', return_value=True), \
-             patch('builtins.open', mock_open(read_data='{}')), \
+             patch('builtins.open', mock_open(read_data='{"START_SFENS_PATH": "start.txt"}')), \
+             patch('pathlib.Path.open', mock_open(read_data=b'startpos')), \
              patch('gensfen.SharedState', return_value=shared), \
              patch('gensfen.GameMatcher', return_value=matcher), \
              patch('builtins.input', side_effect=[EOFError, 'q']) as read:
@@ -57,6 +59,78 @@ class EngineScoreTest(unittest.TestCase):
         shared.pause_event.set.assert_called_once()
         matcher.wait_all_threads.assert_called_once()
         shared.teacher_writer.close.assert_called_once()
+
+    def test_rotation_keeps_whole_games_and_creates_exact_file_count(self):
+        class Writer:
+            def __init__(self):
+                self.position_num = 0
+                self.games = []
+                self.closed = False
+            def write_game(self, game):
+                self.games.append(game)
+                self.position_num += game
+            def close(self):
+                self.closed = True
+        writers = [Writer()]
+        def create():
+            writer = Writer()
+            writers.append(writer)
+            return writer
+        limited = PositionLimitedWriter(writers[0], 5, 3, create)
+        for game in (3, 3, 4, 2, 6, 1):
+            limited.write_game(game)
+        self.assertTrue(limited.reached.is_set())
+        self.assertEqual([w.games for w in writers], [[3, 3], [4, 2], [6]])
+        limited.close()
+        self.assertTrue(all(w.closed for w in writers))
+
+    def test_writer_never_overwrites_same_timestamp(self):
+        previous = os.getcwd()
+        with tempfile.TemporaryDirectory() as directory:
+            try:
+                os.chdir(directory)
+                with patch('YaneShogiLib.make_time_stamp', return_value='same'):
+                    for cls in (KifWriter, Hcpe3Writer):
+                        first = cls(100)
+                        first_file = first.kif_file if cls is KifWriter else first.hcpe3_file
+                        first_path = first_file.name
+                        first_file.write(b'first')
+                        first.close()
+                        second = cls(100)
+                        second_file = second.kif_file if cls is KifWriter else second.hcpe3_file
+                        self.assertNotEqual(first_path, second_file.name)
+                        second.close()
+                        self.assertEqual(Path(first_path).read_bytes(), b'first')
+            finally:
+                os.chdir(previous)
+
+    def test_missing_start_positions_fails_before_engines_start(self):
+        with patch('gensfen.enable_print_log'), patch('gensfen.print_log'), \
+             patch('gensfen.Path.exists', return_value=True), \
+             patch('builtins.open', mock_open(read_data='{"START_SFENS_PATH": "missing-starts.txt"}')), \
+             patch('gensfen.SharedState') as shared:
+            with self.assertRaisesRegex(OSError, 'Cannot open start positions file'):
+                user_input([])
+            shared.assert_not_called()
+
+    def test_stop_sends_all_requests_before_waiting(self):
+        events = []
+        matches = []
+        for number in range(3):
+            engine = Mock()
+            engine.send_usi.side_effect = lambda cmd, n=number: events.append((n, cmd))
+            engine.engine.wait.side_effect = lambda **kw: events.append(('wait', None))
+            matches.append(SimpleNamespace(quit=False, stop_event=Mock(), engines=[engine]))
+        matcher = GameMatcher.__new__(GameMatcher)
+        matcher.shared = SimpleNamespace(pause_event=Mock())
+        matcher.shogi_matches = matches
+        matcher.wait_all_threads = Mock()
+        for match in matches:
+            match.close_engines = Mock()
+        matcher.stop_all_threads()
+        self.assertEqual(events[:6], [(0, 'stop'), (0, 'quit'), (1, 'stop'),
+                                     (1, 'quit'), (2, 'stop'), (2, 'quit')])
+        self.assertTrue(all(m.quit for m in matches))
 
     def test_second_occurrence_is_a_draw_by_design(self):
         board = cshogi.Board('4k4/9/9/9/9/9/9/9/4K4 b - 1')
