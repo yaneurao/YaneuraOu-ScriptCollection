@@ -274,6 +274,9 @@ HCPE3生成時の典型的な調整項目:
 
 教師生成時の対局開始局面は、`settings/gensfen-settings.json5`に`START_SFENS_PATH`で開始局面を書いたファイルのPATHを指定します。
 
+開始局面集には `.txt` のほか、やねうら王バイナリ定跡形式の `.ybb` も指定できます。YBBの各レコードを開始局面として使用し、指し手は使用しません。手数が0の局面は1手目として扱います。
+YBBは局面と手数だけを保持し、そこまでの着手履歴は保持しません。開始局面に至る手順も千日手判定に使いたい場合は、`startpos moves ...` を記載したテキスト形式を使ってください。
+
 BookMinerの`think_sfens.txt`も使用できます。各行のカンマ以降にある`book_extend_ply`、`eval_limit`、`game_ply_limit`などの付加情報は無視し、カンマより前の局面・手順だけを使用します。付加情報をエンジンに送信したり、教師生成の設定として適用したりはしません。
 
 最初に`settings/startpos-sfens-sample.txt`を`settings/startpos-sfens.txt`にコピーし、開始局面集合を書き換えてください。`startpos-sfens.txt`はローカル実データなのでGit管理対象外です。
@@ -378,13 +381,24 @@ GenSfenが出力する`.pack`をHCPEへ変換する処理は、教師データ�
 
 # yanebook2startsfen
 
-`yanebook2startsfen.py`は、やねうら王の定跡ファイルから、開始局面のSFENを書いたテキストフォーマットに変換します。
+`yanebook2startsfen.py`は、やねうら王の `.db` または `.ybb` 定跡ファイルから、開始局面集を作ります。出力の拡張子が `.ybb` ならバイナリ形式、それ以外ならSFENを1行ずつ書いたテキスト形式です。
 
 定跡局面の先端局面(定跡に登録されている局面で、定跡の指し手それぞれを指したあとの局面)を書き出します。
 
 ## yanebook2startsfenの使い方
 
 > python yanebook2startsfen user_book1.db start-sfens.txt
+
+YOSCのルートから実行する場合、例えば次のように指定します。
+
+```bat
+py GenSfen\yanebook2startsfen.py "book.ybb" "GenSfen\settings\startpos-sfens.ybb" --eval-limit 100
+```
+
+`--eval-limit 100` は、末端に進む直前の指し手の評価値の絶対値が100以下のものだけを採用します。省略すると評価値による制限はありません。評価値のない指し手は、絞り込みを指定した場合は採用しません。同じ末端に複数の手から到達できる場合は、1つでも条件を満たせば採用します。既に定跡に登録されている局面は末端には含めません。
+判定には盤面を180度回転して先後を反転した局面も使います。この処理は入力定跡の局面をメモリに保持するため、巨大な定跡では多くのメモリが必要です。
+
+出力された `.ybb` を使う場合は、`settings/gensfen-settings.json5` に `"START_SFENS_PATH": "settings/startpos-sfens.ybb"` と指定してください。`.ybb` の出力では指し手を持たない通常のYBB局面レコードを使用します。
 
 また、変換後のファイルPATHは省略できます。省略すると変換元の定跡ファイルPATHに`-startsfens.txt`をつけたものになります。
 

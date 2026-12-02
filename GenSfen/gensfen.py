@@ -16,6 +16,7 @@ COMMON_LIB_DIR = Path(__file__).resolve().parents[1] / "CommonLib"
 sys.path.insert(0, str(COMMON_LIB_DIR))
 
 from YaneShogiLib import *
+from YaneuraOuBookLib import read_ybb_book_blocks
 
 # ============================================================
 #                             定数
@@ -168,23 +169,28 @@ class SharedState:
                 f"to settings/startpos-sfens.txt, then edit it for your environment."
             )
 
-        # ファイルサイズを取得して、進捗を出力する。
-        file_size = os.path.getsize(file_path)
         startpos_sfens = []
 
-        # ★ 進捗の出力のためにtell()を使いたいので、テキストではなくバイナリで開く
-        with open(file_path, "rb") as fb:
-            pbar = tqdm(total=file_size, unit='B', unit_scale=True, desc=f"{'Read Sfens':<12}", ncols=80, bar_format=BAR_FORMAT)
+        if Path(file_path).suffix.lower() == '.ybb':
+            # YBBの各レコードを開始局面として扱う。登録された指し手は使用しない。
+            for sfen, _moves in read_ybb_book_blocks(Path(file_path)):
+                position, ply = trim_sfen_ply(sfen)
+                startpos_sfens.append(f'{position} {max(1, ply)}')
+        else:
+            file_size = os.path.getsize(file_path)
+            # tell()で進捗を出力するためバイナリで開く。
+            with open(file_path, "rb") as fb:
+                pbar = tqdm(total=file_size, unit='B', unit_scale=True, desc=f"{'Read Sfens':<12}", ncols=80, bar_format=BAR_FORMAT)
 
-            for raw_line in fb:  # raw_line は bytes
-                pos = fb.tell()
-                pbar.update(pos - pbar.n)
+                for raw_line in fb:
+                    pos = fb.tell()
+                    pbar.update(pos - pbar.n)
 
-                line = raw_line.decode("utf-8-sig").strip()
-                if line and not line.startswith(("#", "//")):
-                    startpos_sfens.append(line)
+                    line = raw_line.decode("utf-8-sig").strip()
+                    if line and not line.startswith(("#", "//")):
+                        startpos_sfens.append(line)
 
-            pbar.close()
+                pbar.close()
 
         print_log("\n..random shuffling")
         random.shuffle(startpos_sfens)
