@@ -4,8 +4,10 @@ import sys
 import argparse
 import itertools
 import os
+import re
 import tempfile
 import struct
+import time
 from pathlib import Path
 import cshogi
 import numpy as np
@@ -24,11 +26,22 @@ from YaneuraOuBookLib import (BookMove, YBB_HEADER_STRUCT, YBB_INDEX_STRUCT, YBB
 YANEURAOU_BOOK_HEADER_V1 = "#YANEURAOU-DB2016 1.00"
 
 
+def flipped_start_sfen(sfen: str) -> str:
+    # cshogi.rotate_sfen は二桁の持駒数を正しく反転できない版がある。
+    hands = sfen.rsplit(' ', 1)[-1]
+    rotate = getattr(cshogi, 'rotate_sfen', None)
+    if rotate is None or re.search(r'\d{2}', hands):
+        return flipped_sfen(sfen)
+    return rotate(sfen).strip()
+
+
 class InMemoryYbb:
     """YBB全体を読み込み、元の索引をコピーせず参照する。"""
     def __init__(self, path: Path):
         with path.open('rb') as source:
             initial = os.fstat(source.fileno())
+            print(f'YBB入力: {path.resolve()} ({initial.st_size:,} bytes)', flush=True)
+            started = time.monotonic()
             self.data = bytearray(initial.st_size)
             view = memoryview(self.data)
             try:
@@ -55,6 +68,8 @@ class InMemoryYbb:
             raise ValueError(f'broken ybb index area: {path}')
         self.keys = np.ndarray((self.count,), dtype='V32', buffer=self.data,
                                offset=YBB_HEADER_STRUCT.size, strides=(YBB_INDEX_STRUCT.size,))
+        elapsed = time.monotonic() - started
+        print(f'YBB読込完了: {len(self.data):,} bytes, {self.count:,} 局面, {elapsed:.2f} 秒', flush=True)
 
     def contains(self, packed: bytes) -> bool:
         key = np.void(packed)
@@ -143,12 +158,16 @@ def retrieve_yanebook(yanebook_path: str, startsfens_path: str, eval_limit: int 
             if not move32 or move32 not in board.legal_moves:
                 raise ValueError(f"illegal book move {move!r}: {board.sfen()}")
             board.push(move32)
+            # 多くの手は定跡中の局面に到達する。その場合はSFEN文字列化や
+            # 先後反転を行わず、メモリ上の索引への1回の検索だけで判定する。
+            if memory_book is not None and memory_book.contains(pack_sfen(board)):
+                board.pop()
+                continue
             next_sfen, next_ply = trim_sfen_ply(board.sfen())
-            packed_next = pack_sfen(board) if memory_book is not None else None
             board.pop()
-            next_sfen_f = flipped_sfen(next_sfen)
+            next_sfen_f = flipped_start_sfen(next_sfen) if memory_book is not None else flipped_sfen(next_sfen)
             if memory_book is not None:
-                if memory_book.contains(packed_next) or memory_book.contains(pack_sfen(cshogi.Board(next_sfen_f))):
+                if memory_book.contains(pack_sfen(cshogi.Board(next_sfen_f))):
                     continue
             elif next_sfen in book or next_sfen_f in book:
                 continue

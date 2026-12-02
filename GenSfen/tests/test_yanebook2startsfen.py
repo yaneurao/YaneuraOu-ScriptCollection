@@ -10,7 +10,7 @@ import cshogi
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'GenSfen'))
-from yanebook2startsfen import InMemoryYbb, retrieve_yanebook
+from yanebook2startsfen import InMemoryYbb, flipped_start_sfen, retrieve_yanebook
 from YaneShogiLib import flipped_sfen, trim_sfen_ply
 from YaneuraOuBookLib import BookMove, pack_sfen, read_ybb_book_blocks, write_ybb_book
 from gensfen import SharedState
@@ -18,6 +18,12 @@ from types import SimpleNamespace
 
 
 class StartSfenExtractionTests(unittest.TestCase):
+    def test_fast_flip_preserves_two_digit_hand_counts(self):
+        sfens = [cshogi.Board().sfen().rsplit(' ', 1)[0],
+                 '3k4b/3g5/1G+N1p+Sn2/+P1rR4+S/4B1PP1/1PP2L1Sl/n3n3P/2S4GL/3+l1Pg1K w 10P']
+        for sfen in sfens:
+            with self.subTest(sfen=sfen):
+                self.assertEqual(flipped_start_sfen(sfen), flipped_sfen(sfen))
     def test_asymmetric_black_eval_range_for_both_sides(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -82,6 +88,40 @@ class StartSfenExtractionTests(unittest.TestCase):
             self.assertEqual(blocks[0][0], board.sfen())
             self.assertEqual(blocks[0][1][0].move, '7g7f')
             self.assertTrue(memory_book.contains(pack_sfen(board)))
+
+    def test_ybb_reads_every_byte_in_multiple_chunks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'input.ybb'
+            board = cshogi.Board()
+            write_ybb_book({board.sfen(): [BookMove('7g7f', 'none', 10, 0, 1)]}, source)
+            with source.open('ab') as output:
+                output.write(b'\x5a' * (20 * 1024 * 1024))
+            size = source.stat().st_size
+            original_open = Path.open
+            read_counts = []
+            class TrackedReader:
+                def __init__(self, wrapped):
+                    self.wrapped = wrapped
+                def __enter__(self):
+                    return self
+                def __exit__(self, *args):
+                    self.wrapped.close()
+                def fileno(self):
+                    return self.wrapped.fileno()
+                def readinto(self, buffer):
+                    count = self.wrapped.readinto(buffer)
+                    read_counts.append(count)
+                    return count
+                def read(self, count):
+                    return self.wrapped.read(count)
+            def open_tracked(path, *args, **kwargs):
+                return TrackedReader(original_open(path, *args, **kwargs))
+            with patch.object(Path, 'open', open_tracked):
+                memory_book = InMemoryYbb(source)
+            self.assertGreaterEqual(len(read_counts), 3)
+            self.assertEqual(sum(read_counts), size)
+            self.assertEqual(len(memory_book.data), size)
+            self.assertEqual(memory_book.data[-1024:], b'\x5a' * 1024)
 
     def test_corrupt_ybb_index_preserves_output(self):
         with tempfile.TemporaryDirectory() as directory:
