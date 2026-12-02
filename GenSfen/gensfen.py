@@ -17,7 +17,11 @@ from threading import Thread
 COMMON_LIB_DIR = Path(__file__).resolve().parents[1] / "CommonLib"
 sys.path.insert(0, str(COMMON_LIB_DIR))
 
+import YaneShogiLib
 from YaneShogiLib import *
+
+# 進捗バーを一時的に消してからログを出し、重ならないようにする。
+YaneShogiLib.log_output_context = tqdm.external_write_mode
 from YaneuraOuBookLib import read_ybb_book_blocks
 
 # ============================================================
@@ -615,6 +619,8 @@ class GameMatcher:
 
             engine_threads.extend(threads)
 
+        pbar.close()
+
         # 対局情報を格納
         self.shared         = shared
         self.engine_threads = engine_threads
@@ -650,25 +656,25 @@ class GameMatcher:
         shogi_matches = self.shogi_matches
 
         max_instances = len(self.engine_threads)
-        pbar = tqdm(total=max_instances, desc=f"{'Game Match':<12}", ncols=80, bar_format=BAR_FORMAT)
+        with tqdm(total=max_instances, desc=f"{'Game Match':<12}", ncols=80, bar_format=BAR_FORMAT) as pbar:
 
-        for i, t in enumerate(self.engine_threads, 1):
-            if isinstance(shared.teacher_writer, PositionLimitedWriter) and shared.teacher_writer.reached.is_set():
-                break
-            # print_log(f"game match No. {i}, {t.engine_path} is starting..")
+            for i, t in enumerate(self.engine_threads, 1):
+                if isinstance(shared.teacher_writer, PositionLimitedWriter) and shared.teacher_writer.reached.is_set():
+                    break
+                # print_log(f"game match No. {i}, {t.engine_path} is starting..")
 
-            # 同じエンジンインスタンス同士で対局させる。
-            shogi_match = ShogiMatch(t,t,self.shared)
-            shogi_matches.append(shogi_match)
-            # Start this ready pair before initializing the next pair.
-            shogi_match.start()
+                # 同じエンジンインスタンス同士で対局させる。
+                shogi_match = ShogiMatch(t,t,self.shared)
+                shogi_matches.append(shogi_match)
+                # Start this ready pair before initializing the next pair.
+                shogi_match.start()
 
-            # ここで小さなsleepがないとネットワーク越しだと、その初期化に時間がかかり、
-            # networkがtime outになる可能性がある。
-            # time.sleep(0.3)
-            # → ShogiMatchで`readyok`待ってるから大丈夫か…。
+                # ここで小さなsleepがないとネットワーク越しだと、その初期化に時間がかかり、
+                # networkがtime outになる可能性がある。
+                # time.sleep(0.3)
+                # → ShogiMatchで`readyok`待ってるから大丈夫か…。
 
-            pbar.update()
+                pbar.update()
 
         self.shogi_matches = shogi_matches
 
@@ -776,6 +782,13 @@ def user_input(argv=None):
 
     # これは全対局スレッドが同じものを指す。
     shared = SharedState(settings, args.positions, args.loop or 1)
+
+    # 最初の対局が始まってから読み込むと、エンジンの起動状況表示と重なる。
+    try:
+        shared.startpos_sfens = shared.read_startpos_sfens()
+    except BaseException:
+        shared.teacher_writer.close()
+        raise
 
     # 並列対局管理用
     matcher = GameMatcher(shared)

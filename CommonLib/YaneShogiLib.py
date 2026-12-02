@@ -5,6 +5,7 @@ import math
 from threading import Lock
 import subprocess
 from pathlib import Path
+from contextlib import nullcontext
 
 import numpy as np
 from typing import Any
@@ -59,12 +60,15 @@ log_file : Any = None # _io.TextIOWrapper
 # print_log() は複数の対局スレッドから呼ばれるので、コンソールとログファイルを
 # まとめて保護する。タイムスタンプと本文を別々に print すると出力が混ざる。
 _print_log_lock = Lock()
+# tqdmを使うアプリはコンソール出力中に進捗表示を退避できる。
+log_output_context = nullcontext
 
 def print_log(*args:Any,end:str='\n'):
     ''' このスクリプト内で用いるprint関数。 '''
     log_message = make_time_stamp2() + ' '.join(map(str, args))
     with _print_log_lock:
-        print(log_message, end=end, flush=True)
+        with log_output_context():
+            print(log_message, end=end, flush=True)
         if write_log:
             log_file.write(log_message)
             log_file.write(end)
