@@ -4,7 +4,7 @@ import tempfile
 import subprocess
 import random
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from pathlib import Path
 
 import cshogi
@@ -19,6 +19,20 @@ from types import SimpleNamespace
 
 
 class StartSfenExtractionTests(unittest.TestCase):
+    def test_ybb_start_positions_report_progress_by_record(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'start.ybb'
+            board = cshogi.Board()
+            write_ybb_book({board.sfen(): [BookMove('7g7f', 'none', 0, 0, 1)]}, path)
+            progress = MagicMock()
+            progress.__enter__.return_value = progress
+            with patch('gensfen.tqdm', return_value=progress) as create_progress:
+                result = SharedState.read_startpos_sfens(
+                    SimpleNamespace(settings={'START_SFENS_PATH': str(path)}))
+            self.assertEqual(len(result), 1)
+            self.assertEqual(create_progress.call_args.kwargs['total'], 1)
+            progress.update.assert_called_once_with(1)
+
     def test_parallel_ybb_matches_single_worker_across_batches(self):
         rng = random.Random(2701)
         board = cshogi.Board()

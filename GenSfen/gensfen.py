@@ -22,7 +22,7 @@ from YaneShogiLib import *
 
 # 進捗バーを一時的に消してからログを出し、重ならないようにする。
 YaneShogiLib.log_output_context = tqdm.external_write_mode
-from YaneuraOuBookLib import read_ybb_book_blocks
+from YaneuraOuBookLib import read_ybb_book_blocks, read_ybb_header
 
 # ============================================================
 #                             定数
@@ -200,24 +200,26 @@ class SharedState:
 
         if Path(file_path).suffix.lower() == '.ybb':
             # YBBの各レコードを開始局面として扱う。登録された指し手は使用しない。
-            for sfen, _moves in read_ybb_book_blocks(Path(file_path)):
-                position, ply = trim_sfen_ply(sfen)
-                startpos_sfens.append(f'{position} {max(1, ply)}')
+            record_count, _flags = read_ybb_header(Path(file_path))
+            with tqdm(total=record_count, desc="Read Sfens", unit="pos", unit_scale=True,
+                      dynamic_ncols=True) as pbar:
+                for sfen, _moves in read_ybb_book_blocks(Path(file_path)):
+                    position, ply = trim_sfen_ply(sfen)
+                    startpos_sfens.append(f'{position} {max(1, ply)}')
+                    pbar.update(1)
         else:
             file_size = os.path.getsize(file_path)
             # tell()で進捗を出力するためバイナリで開く。
             with open(file_path, "rb") as fb:
-                pbar = tqdm(total=file_size, unit='B', unit_scale=True, desc=f"{'Read Sfens':<12}", ncols=80, bar_format=BAR_FORMAT)
+                with tqdm(total=file_size, unit='B', unit_scale=True, desc="Read Sfens",
+                          dynamic_ncols=True) as pbar:
+                    for raw_line in fb:
+                        pos = fb.tell()
+                        pbar.update(pos - pbar.n)
 
-                for raw_line in fb:
-                    pos = fb.tell()
-                    pbar.update(pos - pbar.n)
-
-                    line = raw_line.decode("utf-8-sig").strip()
-                    if line and not line.startswith(("#", "//")):
-                        startpos_sfens.append(line)
-
-                pbar.close()
+                        line = raw_line.decode("utf-8-sig").strip()
+                        if line and not line.startswith(("#", "//")):
+                            startpos_sfens.append(line)
 
         print_log("\n..random shuffling")
         random.shuffle(startpos_sfens)
