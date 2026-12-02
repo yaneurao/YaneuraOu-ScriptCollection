@@ -759,8 +759,6 @@ class GameMatcher:
                 # 同じエンジンインスタンス同士で対局させる。
                 shogi_match = ShogiMatch(t,t,self.shared)
                 shogi_matches.append(shogi_match)
-                # Start this ready pair before initializing the next pair.
-                shogi_match.start()
 
                 # ここで小さなsleepがないとネットワーク越しだと、その初期化に時間がかかり、
                 # networkがtime outになる可能性がある。
@@ -770,6 +768,8 @@ class GameMatcher:
                 pbar.update()
 
         self.shogi_matches = shogi_matches
+        for shogi_match in shogi_matches:
+            shogi_match.start()
 
         print_log("\nAll shogi games have started. Please wait.")
 
@@ -919,13 +919,15 @@ def user_input(argv=None):
 
     if args.positions is not None:
         monitor_stop = threading.Event()
-        bar = tqdm(total=args.positions, desc=f"Generate 1/{args.loop or 1}", unit="pos",
-                   unit_scale=True, dynamic_ncols=True, position=1)
-        monitor = Thread(target=matcher.monitor_generation, args=(monitor_stop, bar), daemon=True)
-        monitor.start()
+        monitor = None
+        bar = None
         try:
             print_log(f"Automatic generation: target positions per file = {args.positions}, files = {args.loop or 1}")
             matcher.start_games()
+            bar = tqdm(total=args.positions, desc=f"Generate 1/{args.loop or 1}", unit="pos",
+                       unit_scale=True, dynamic_ncols=True, position=0)
+            monitor = Thread(target=matcher.monitor_generation, args=(monitor_stop, bar), daemon=True)
+            monitor.start()
             while not shared.teacher_writer.reached.wait(0.2):
                 if not any(m.match_thread and m.match_thread.is_alive() for m in matcher.shogi_matches):
                     raise RuntimeError("All game workers stopped before the position target was reached.")
@@ -935,8 +937,10 @@ def user_input(argv=None):
             print_log("Interrupted; stopping generation.")
         finally:
             monitor_stop.set()
-            monitor.join()
-            bar.close()
+            if monitor is not None:
+                monitor.join()
+            if bar is not None:
+                bar.close()
             try:
                 matcher.stop_all_threads()
             finally:

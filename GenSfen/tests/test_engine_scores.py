@@ -185,6 +185,24 @@ class EngineScoreTest(unittest.TestCase):
                 user_input([])
             shared.assert_not_called()
 
+    def test_all_engine_pairs_are_ready_before_games_start(self):
+        events = []
+        class FakeMatch:
+            def __init__(self, first, second, shared):
+                self.name = first
+                events.append(('ready', first))
+            def start(self):
+                events.append(('start', self.name))
+        matcher = GameMatcher.__new__(GameMatcher)
+        matcher.shared = SimpleNamespace(output_format='pack', hcpe3_policy_nodes=0, nodes=1,
+                                         multipv=1, max_game_ply=320, teacher_writer=None)
+        matcher.engine_threads = ['one', 'two']
+        matcher.shogi_matches = []
+        with patch('gensfen.ShogiMatch', FakeMatch), patch('gensfen.print_log'):
+            matcher.start_games()
+        self.assertEqual(events, [('ready', 'one'), ('ready', 'two'),
+                                  ('start', 'one'), ('start', 'two')])
+
     def test_stop_sends_all_requests_before_waiting(self):
         events = []
         matches = []
