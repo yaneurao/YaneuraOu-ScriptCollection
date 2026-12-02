@@ -919,7 +919,7 @@ class KifWriter:
             # 書き出した対局数
             self.game_count += 1
             self.position_num += game_data.position_num
-            if self.game_count % 100 == 0:
+            if self.game_count % 100 == 0 and getattr(self, "report_progress", True):
                 suffix = self.progress_suffix() if getattr(self, "progress_suffix", None) else ""
                 print_log(f"total games written: {self.game_count}, position_num = {self.position_num}{suffix}")
 
@@ -972,7 +972,7 @@ class Hcpe3Writer:
 
             self.game_count += 1
             self.position_num += game_data.position_num
-            if self.game_count % 100 == 0:
+            if self.game_count % 100 == 0 and getattr(self, "report_progress", True):
                 suffix = self.progress_suffix() if getattr(self, "progress_suffix", None) else ""
                 print_log(f"total hcpe3 games written: {self.game_count}, position_num = {self.position_num}{suffix}")
 

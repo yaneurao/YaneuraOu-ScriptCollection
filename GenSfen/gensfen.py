@@ -7,7 +7,6 @@ import traceback
 import random
 import threading
 import subprocess
-from collections import Counter
 import sys
 from pathlib import Path
 from tqdm import tqdm
@@ -148,7 +147,7 @@ class PositionLimitedWriter:
         self.reached = threading.Event()
         self.lock = threading.Lock()
         self.started_at = time.monotonic()
-        self.writer.progress_suffix = self.eta_suffix
+        self.writer.report_progress = False
 
     @property
     def position_num(self):
@@ -169,7 +168,7 @@ class PositionLimitedWriter:
                         self.writer.close()
                         self.writer = self.writer_factory()
                         self.started_at = time.monotonic()
-                        self.writer.progress_suffix = self.eta_suffix
+                        self.writer.report_progress = False
             except Exception as exc:
                 self.error = exc
                 self.reached.set()
@@ -405,7 +404,8 @@ class ShogiMatch:
                 except EngineConnectionError as e:
                     if self.quit:
                         break
-                    print_log(f"Engine disconnected; discarding unfinished game and stopping worker (no restart): {e}")
+                    print_log(f"Worker {self.engine_settings[0].thread_id} stopped: engine disconnected; "
+                              f"unfinished game discarded (no restart): {e}")
                     break
                 self.progress_state = "saving"
                 self.shared.teacher_writer.write_game(kif)
@@ -413,7 +413,8 @@ class ShogiMatch:
         except Exception as e:
             # quitするときの例外ではないならそれを出力する。
             if not self.quit:
-                print_log(f"Exception in game between {self.engine_settings[0].engine_name} and {self.engine_settings[1].engine_name} : {type(e).__name__}{e}\n{traceback.format_exc()}")
+                print_log(f"Worker {self.engine_settings[0].thread_id} stopped: "
+                          f"{type(e).__name__}: {e}\n{traceback.format_exc()}")
         finally:
             self.progress_state = "stopped"
             self.close_engines()
@@ -779,19 +780,9 @@ class GameMatcher:
         with writer.lock:
             file_number = min(writer.completed + 1, writer.loop_count)
             positions = writer.position_num
-            games = writer.writer.game_count
-        matches = list(self.shogi_matches)
-        states = Counter(getattr(match, "progress_state", "starting") for match in matches)
-        searches = sum(getattr(match, "completed_searches", 0) for match in matches)
-        active = sum(1 for match in matches if match.match_thread and match.match_thread.is_alive())
         if previous_file != file_number:
             bar.reset(total=writer.limit)
         bar.set_description_str(f"Generate {file_number}/{writer.loop_count}", refresh=False)
-        details = ", ".join(f"{name}={count}" for name, count in sorted(states.items()))
-        suffix = f"games={games}, searches={searches}, workers={active}/{len(self.engine_threads)}"
-        if details:
-            suffix += f" ({details})"
-        bar.set_postfix_str(suffix, refresh=False)
         bar.update(max(0, positions - bar.n))
         bar.refresh()
         return file_number

@@ -113,14 +113,20 @@ class EngineScoreTest(unittest.TestCase):
         bar = Mock(n=0)
         previous = matcher.update_generation_progress(bar, None)
         bar.update.assert_called_with(12)
-        self.assertIn('searches=17', bar.set_postfix_str.call_args.args[0])
-        self.assertIn('searching=1', bar.set_postfix_str.call_args.args[0])
+        bar.set_postfix_str.assert_not_called()
         bar.n = 0  # tqdm.reset resets the displayed count.
         writer.completed, writer.position_num = 1, 4
         matcher.update_generation_progress(bar, previous)
         self.assertEqual(bar.reset.call_count, 2)
         bar.set_description_str.assert_called_with('Generate 2/2', refresh=False)
         bar.update.assert_called_with(4)
+
+    def test_automatic_writer_disables_periodic_game_logs(self):
+        class Writer:
+            position_num = 0
+        writer = Writer()
+        PositionLimitedWriter(writer, 100)
+        self.assertFalse(writer.report_progress)
 
     def test_rotation_keeps_whole_games_and_creates_exact_file_count(self):
         class Writer:
