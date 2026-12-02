@@ -408,13 +408,13 @@ py GenSfen\yanebook2startsfen.py "book.ybb" "GenSfen\settings\startpos-sfens.ybb
 YBB入力は、まずファイル全体をメモリへ読み込んでから、メモリ上の索引で末端を判定します。読み込みと末端判定の進捗は別々に表示します。DB入力は従来通り読みながら末端を判定します。YBB出力では、局面の変換・ソート・書き出しの状況も表示します。
 読み込み時は入力ファイルの絶対パスとサイズ、完了時は実際に読み込んだバイト数・局面数・経過秒数を表示します。OSのファイルキャッシュに残っているデータは、ストレージの読み出し速度より速く読み込まれることがあります。
 
-YBBの末端判定は `--workers` で並列化できます。たとえば4並列なら次のように指定します。
+YBBの末端判定は `--threads` で並列化できます。たとえば4並列なら次のように指定します。
 
 ```bat
-py GenSfen\yanebook2startsfen.py "book.ybb" "GenSfen\settings\startpos-sfens.ybb" --eval-min -150 --eval-max 100 --workers 4
+py GenSfen\yanebook2startsfen.py "book.ybb" "GenSfen\settings\startpos-sfens.ybb" --eval-min -150 --eval-max 100 --threads 4
 ```
 
-並列処理はスレッドではなく複数プロセスで行い、入力YBBは共有メモリに1部だけ保持します。末端候補や各プロセスの作業領域にもメモリが必要です。`--workers` の既定は1で、2以上はYBB入力のみ対応します。Linuxでは共有メモリ領域 `/dev/shm` に入力ファイル全体を置ける空き容量が必要です。容量不足の場合は `--workers 1` を使うか `/dev/shm` の容量を増やしてください。
+並列処理はスレッドではなく複数プロセスで行い、入力YBBは共有メモリに1部だけ保持します。末端候補や各プロセスの作業領域にもメモリが必要です。`--threads` の既定は1で、2以上はYBB入力のみ対応します。Linuxでは共有メモリ領域 `/dev/shm` に入力ファイル全体を置ける空き容量が必要です。容量不足の場合は `--threads 1` を使うか `/dev/shm` の容量を増やしてください。
 判定には盤面を180度回転して先後を反転した局面も使います。この処理は入力定跡の局面をメモリに保持するため、巨大な定跡では多くのメモリが必要です。
 
 出力された `.ybb` を使う場合は、`settings/gensfen-settings.json5` に `"START_SFENS_PATH": "settings/startpos-sfens.ybb"` と指定してください。`.ybb` の出力では指し手を持たない通常のYBB局面レコードを使用します。

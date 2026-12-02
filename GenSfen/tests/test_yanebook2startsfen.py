@@ -53,6 +53,19 @@ class StartSfenExtractionTests(unittest.TestCase):
                     retrieve_yanebook(str(source), str(output), workers=workers)
                 self.assertEqual(output.read_text(), 'previous')
 
+    def test_threads_cli_uses_parallel_extraction(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'input.ybb', root / 'out.txt'
+            write_ybb_book({cshogi.Board().sfen(): [BookMove('7g7f', 'none', 0, 0, 1)]}, source)
+            result = subprocess.run([sys.executable, str(ROOT / 'GenSfen/yanebook2startsfen.py'),
+                                     str(source), str(output), '--threads', '2'],
+                                    capture_output=True, text=True, check=True)
+            self.assertIn('2 プロセス', result.stdout)
+            board = cshogi.Board()
+            board.push_usi('7g7f')
+            self.assertEqual(output.read_text().strip(), board.sfen())
+
     def test_parallel_failure_preserves_output(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

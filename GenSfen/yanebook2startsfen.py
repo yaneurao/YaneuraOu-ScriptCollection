@@ -53,7 +53,7 @@ class InMemoryYbb:
             if shared:
                 if sys.platform.startswith('linux') and Path('/dev/shm').is_dir():
                     if shutil.disk_usage('/dev/shm').free < initial.st_size:
-                        raise ValueError('共有メモリが不足しています。--workers 1 を指定するか /dev/shm を増やしてください。')
+                        raise ValueError('共有メモリが不足しています。--threads 1 を指定するか /dev/shm を増やしてください。')
                 self.shared = shared_memory.SharedMemory(create=True, size=initial.st_size)
                 self.owner = True
                 self.data = self.shared.buf
@@ -228,7 +228,7 @@ def retrieve_yanebook(yanebook_path: str, startsfens_path: str, eval_limit: int 
                       *, eval_min: int | None = None, eval_max: int | None = None,
                       workers: int = 1):
     if workers < 1:
-        raise ValueError('workers must be positive')
+        raise ValueError('threads must be positive')
     if eval_limit is not None and eval_limit < 0:
         raise ValueError('eval_limit must be non-negative')
     if eval_limit is not None and (eval_min is not None or eval_max is not None):
@@ -435,7 +435,7 @@ def main():
                         help='末端へ進む指し手の評価値の絶対値の上限（省略時は制限なし）')
     parser.add_argument('--eval-min', type=int, default=None, help='先手から見た評価値の下限（含む）')
     parser.add_argument('--eval-max', type=int, default=None, help='先手から見た評価値の上限（含む）')
-    parser.add_argument('--workers', type=int, default=1, help='YBB末端判定の並列プロセス数（既定: 1）')
+    parser.add_argument('--threads', type=int, default=1, help='YBB末端判定の並列数（既定: 1）')
 
     args = parser.parse_args()
 
@@ -458,7 +458,7 @@ def main():
     print("startsfens_path : ", startsfens_path)
 
     retrieve_yanebook(yanebook_path, startsfens_path, args.eval_limit,
-                      eval_min=args.eval_min, eval_max=args.eval_max, workers=args.workers)
+                      eval_min=args.eval_min, eval_max=args.eval_max, workers=args.threads)
 
 if __name__ == "__main__":
     main()
