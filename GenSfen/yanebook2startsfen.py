@@ -3,11 +3,15 @@
 import sys
 import argparse
 import itertools
+import multiprocessing
+from multiprocessing import shared_memory
 import os
 import re
 import tempfile
 import struct
 import time
+import shutil
+from collections import deque
 from pathlib import Path
 import cshogi
 import numpy as np
@@ -37,12 +41,24 @@ def flipped_start_sfen(sfen: str) -> str:
 
 class InMemoryYbb:
     """YBB全体を読み込み、元の索引をコピーせず参照する。"""
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, *, shared: bool = False):
+        self.shared = None
+        self.owner = False
         with path.open('rb') as source:
             initial = os.fstat(source.fileno())
             print(f'YBB入力: {path.resolve()} ({initial.st_size:,} bytes)', flush=True)
             started = time.monotonic()
-            self.data = bytearray(initial.st_size)
+            if initial.st_size < YBB_HEADER_STRUCT.size:
+                raise ValueError(f'broken ybb header: {path}')
+            if shared:
+                if sys.platform.startswith('linux') and Path('/dev/shm').is_dir():
+                    if shutil.disk_usage('/dev/shm').free < initial.st_size:
+                        raise ValueError('共有メモリが不足しています。--workers 1 を指定するか /dev/shm を増やしてください。')
+                self.shared = shared_memory.SharedMemory(create=True, size=initial.st_size)
+                self.owner = True
+                self.data = self.shared.buf
+            else:
+                self.data = bytearray(initial.st_size)
             view = memoryview(self.data)
             try:
                 with tqdm(total=len(view), desc='YBB読込', unit='B', unit_scale=True) as progress:
@@ -55,10 +71,34 @@ class InMemoryYbb:
                         progress.update(count)
                 if source.read(1) or os.fstat(source.fileno()).st_mtime_ns != initial.st_mtime_ns:
                     raise ValueError(f'YBB changed while reading: {path}')
-            finally:
+            except BaseException:
                 view.release()
-        if len(self.data) < YBB_HEADER_STRUCT.size:
-            raise ValueError(f'broken ybb header: {path}')
+                self.close()
+                raise
+            else:
+                view.release()
+        try:
+            self.init_index(path)
+        except BaseException:
+            self.close()
+            raise
+        elapsed = time.monotonic() - started
+        print(f'YBB読込完了: {len(self.data):,} bytes, {self.count:,} 局面, {elapsed:.2f} 秒', flush=True)
+
+    @classmethod
+    def attach(cls, name: str):
+        book = cls.__new__(cls)
+        book.shared = shared_memory.SharedMemory(name=name)
+        book.owner = False
+        book.data = book.shared.buf
+        try:
+            book.init_index(Path(name))
+        except BaseException:
+            book.close()
+            raise
+        return book
+
+    def init_index(self, path: Path):
         magic, self.count, flags = YBB_HEADER_STRUCT.unpack_from(self.data)
         if magic != YBB_MAGIC or flags & ~YBB_KNOWN_FLAGS:
             raise ValueError(f'invalid ybb header: {path}')
@@ -68,17 +108,26 @@ class InMemoryYbb:
             raise ValueError(f'broken ybb index area: {path}')
         self.keys = np.ndarray((self.count,), dtype='V32', buffer=self.data,
                                offset=YBB_HEADER_STRUCT.size, strides=(YBB_INDEX_STRUCT.size,))
-        elapsed = time.monotonic() - started
-        print(f'YBB読込完了: {len(self.data):,} bytes, {self.count:,} 局面, {elapsed:.2f} 秒', flush=True)
+
+    def close(self):
+        if hasattr(self, 'keys'):
+            del self.keys
+        if self.shared is not None:
+            self.data.release()
+            self.shared.close()
+            if self.owner:
+                self.shared.unlink()
+            self.shared = None
 
     def contains(self, packed: bytes) -> bool:
         key = np.void(packed)
         index = int(self.keys.searchsorted(key))
         return index < self.count and self.keys[index] == key
 
-    def blocks(self):
-        previous = None
-        for index in range(self.count):
+    def blocks(self, start: int = 0, stop: int | None = None):
+        stop = self.count if stop is None else min(stop, self.count)
+        previous = bytes(self.keys[start - 1]) if start else None
+        for index in range(start, stop):
             offset = YBB_HEADER_STRUCT.size + index * YBB_INDEX_STRUCT.size
             key, move_offset, ply, move_count = YBB_INDEX_STRUCT.unpack_from(self.data, offset)
             if previous is not None and key <= previous:
@@ -99,8 +148,87 @@ class InMemoryYbb:
             yield board.sfen(), sorted_book_moves(moves)
 
 
+_worker_book: InMemoryYbb | None = None
+
+
+def init_leaf_worker(shared_name: str) -> None:
+    global _worker_book
+    _worker_book = InMemoryYbb.attach(shared_name)
+
+
+def extract_leaf_batch(arguments):
+    start, stop, eval_min, eval_max = arguments
+    book = _worker_book
+    if book is None:
+        raise RuntimeError('YBB worker is not initialized')
+    leaves: dict[str, int] = {}
+    for sfen_with_ply, moves in book.blocks(start, stop):
+        board = cshogi.Board(sfen_with_ply)
+        for item in moves:
+            if item.move in ('none', 'None', 'null', '0000', 'pass', 'resign', 'win'):
+                continue
+            black_eval = item.value if board.turn == cshogi.BLACK else -item.value
+            if ((eval_min is not None and black_eval < eval_min)
+                    or (eval_max is not None and black_eval > eval_max)):
+                continue
+            move = board.move_from_usi(item.move)
+            if not move or move not in board.legal_moves:
+                raise ValueError(f'illegal book move {item.move!r}: {board.sfen()}')
+            board.push(move)
+            if book.contains(pack_sfen(board)):
+                board.pop()
+                continue
+            sfen, ply = trim_sfen_ply(board.sfen())
+            board.pop()
+            flipped = flipped_start_sfen(sfen)
+            if book.contains(pack_sfen(cshogi.Board(flipped))):
+                continue
+            existing = sfen if sfen in leaves else flipped
+            if existing in leaves:
+                leaves[existing] = min(leaves[existing], ply)
+            else:
+                leaves[sfen] = ply
+    return leaves
+
+
+def extract_ybb_parallel(book: InMemoryYbb, workers: int, eval_min: int | None,
+                         eval_max: int | None, leaves: dict[str, int]) -> None:
+    # 実行待ちと結果を最大2バッチ/workerに制限し、巨大な棋譜でもIPCを溜め込まない。
+    batch_size = 2048
+    batches = iter((start, min(start + batch_size, book.count), eval_min, eval_max)
+                   for start in range(0, book.count, batch_size))
+    pending = deque()
+    with multiprocessing.get_context('spawn').Pool(
+            workers, initializer=init_leaf_worker, initargs=(book.shared.name,)) as pool:
+        def submit():
+            args = next(batches, None)
+            if args is None:
+                return False
+            pending.append((args, pool.apply_async(extract_leaf_batch, (args,))))
+            return True
+
+        for _ in range(workers * 2):
+            if not submit():
+                break
+        with tqdm(total=book.count, desc='末端判定', unit='局面') as progress:
+            while pending:
+                args, result = pending.popleft()
+                for sfen, ply in result.get().items():
+                    flipped = flipped_start_sfen(sfen)
+                    existing = sfen if sfen in leaves else flipped
+                    if existing in leaves:
+                        leaves[existing] = min(leaves[existing], ply)
+                    else:
+                        leaves[sfen] = ply
+                progress.update(args[1] - args[0])
+                submit()
+
+
 def retrieve_yanebook(yanebook_path: str, startsfens_path: str, eval_limit: int | None = None,
-                      *, eval_min: int | None = None, eval_max: int | None = None):
+                      *, eval_min: int | None = None, eval_max: int | None = None,
+                      workers: int = 1):
+    if workers < 1:
+        raise ValueError('workers must be positive')
     if eval_limit is not None and eval_limit < 0:
         raise ValueError('eval_limit must be non-negative')
     if eval_limit is not None and (eval_min is not None or eval_max is not None):
@@ -112,6 +240,8 @@ def retrieve_yanebook(yanebook_path: str, startsfens_path: str, eval_limit: int 
     filter_eval = eval_min is not None or eval_max is not None
     source_path = Path(yanebook_path)
     output_path = Path(startsfens_path)
+    if workers > 1 and source_path.suffix.lower() != '.ybb':
+        raise ValueError('parallel extraction currently supports YBB input only')
     if source_path.resolve() == output_path.resolve() or (
         source_path.exists() and output_path.exists() and os.path.samefile(source_path, output_path)
     ):
@@ -226,21 +356,28 @@ def retrieve_yanebook(yanebook_path: str, startsfens_path: str, eval_limit: int 
                 yield current_sfen, current_moves
 
     if source_path.suffix.lower() == '.ybb':
-        memory_book = InMemoryYbb(source_path)
+        memory_book = InMemoryYbb(source_path, shared=workers > 1)
         total = memory_book.count
-        blocks = ((s, [(m.move, m.value) for m in ms]) for s, ms in memory_book.blocks())
+        blocks = ((s, [(m.move, m.value) for m in ms]) for s, ms in memory_book.blocks()) if workers == 1 else None
     else:
         total = None
         blocks = read_db_blocks()
-    with tqdm(total=total, desc='末端判定' if memory_book is not None else '読込・末端判定', unit='局面') as progress:
-        for sfen_with_ply, moves in blocks:
-            sfen, ply = trim_sfen_ply(sfen_with_ply)
-            ply = max(1, ply)
-            append_to_book()
-            progress.update(1)
-    # 出力用の局面配列を作る前に、入力YBBのバッファを解放する。
-    del blocks
-    memory_book = None
+    try:
+        if memory_book is not None and workers > 1:
+            print(f'末端判定: {workers} プロセス', flush=True)
+            extract_ybb_parallel(memory_book, workers, eval_min, eval_max, startsfens)
+        else:
+            with tqdm(total=total, desc='末端判定' if memory_book is not None else '読込・末端判定', unit='局面') as progress:
+                for sfen_with_ply, moves in blocks:
+                    sfen, ply = trim_sfen_ply(sfen_with_ply)
+                    ply = max(1, ply)
+                    append_to_book()
+                    progress.update(1)
+    finally:
+        del blocks
+        if memory_book is not None:
+            memory_book.close()
+        memory_book = None
     print(f'末端局面: {len(startsfens):,}', flush=True)
 
     # ファイルに書き出す。
@@ -298,6 +435,7 @@ def main():
                         help='末端へ進む指し手の評価値の絶対値の上限（省略時は制限なし）')
     parser.add_argument('--eval-min', type=int, default=None, help='先手から見た評価値の下限（含む）')
     parser.add_argument('--eval-max', type=int, default=None, help='先手から見た評価値の上限（含む）')
+    parser.add_argument('--workers', type=int, default=1, help='YBB末端判定の並列プロセス数（既定: 1）')
 
     args = parser.parse_args()
 
@@ -320,7 +458,7 @@ def main():
     print("startsfens_path : ", startsfens_path)
 
     retrieve_yanebook(yanebook_path, startsfens_path, args.eval_limit,
-                      eval_min=args.eval_min, eval_max=args.eval_max)
+                      eval_min=args.eval_min, eval_max=args.eval_max, workers=args.workers)
 
 if __name__ == "__main__":
     main()

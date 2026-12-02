@@ -2,6 +2,7 @@ import sys
 import os
 import tempfile
 import subprocess
+import random
 import unittest
 from unittest.mock import patch
 from pathlib import Path
@@ -18,6 +19,53 @@ from types import SimpleNamespace
 
 
 class StartSfenExtractionTests(unittest.TestCase):
+    def test_parallel_ybb_matches_single_worker_across_batches(self):
+        rng = random.Random(2701)
+        board = cshogi.Board()
+        book = {}
+        while len(book) < 2200:
+            legal = list(board.legal_moves)
+            if not legal or board.move_number > 100:
+                board.reset()
+                continue
+            book.setdefault(board.sfen(), [BookMove(cshogi.move_to_usi(m), 'none',
+                                                     (i - 1) * 90, 0, 1)
+                                           for i, m in enumerate(legal[:3])])
+            board.push(rng.choice(legal))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'input.ybb'
+            write_ybb_book(book, source)
+            outputs = []
+            for workers in (1, 2):
+                output = root / f'{workers}.txt'
+                retrieve_yanebook(str(source), str(output), eval_min=-150, eval_max=100, workers=workers)
+                outputs.append(output.read_bytes())
+            self.assertEqual(outputs[0], outputs[1])
+
+    def test_invalid_worker_count_and_text_parallelism_are_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / 'out.txt'
+            output.write_text('previous')
+            for source, workers in ((root / 'in.ybb', 0), (root / 'in.db', 2)):
+                with self.subTest(source=source, workers=workers), self.assertRaises(ValueError):
+                    retrieve_yanebook(str(source), str(output), workers=workers)
+                self.assertEqual(output.read_text(), 'previous')
+
+    def test_parallel_failure_preserves_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'input.ybb', root / 'out.txt'
+            write_ybb_book({cshogi.Board().sfen(): [BookMove('7g7f', 'none', 0, 0, 1)]}, source)
+            data = bytearray(source.read_bytes())
+            data[76:78] = (127).to_bytes(2, 'little')
+            source.write_bytes(data)
+            output.write_text('previous')
+            with self.assertRaises(ValueError):
+                retrieve_yanebook(str(source), str(output), workers=2)
+            self.assertEqual(output.read_text(), 'previous')
+
     def test_fast_flip_preserves_two_digit_hand_counts(self):
         sfens = [cshogi.Board().sfen().rsplit(' ', 1)[0],
                  '3k4b/3g5/1G+N1p+Sn2/+P1rR4+S/4B1PP1/1PP2L1Sl/n3n3P/2S4GL/3+l1Pg1K w 10P']
