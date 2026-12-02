@@ -7,6 +7,7 @@ import traceback
 import random
 import threading
 import subprocess
+from collections import Counter
 import sys
 from pathlib import Path
 from tqdm import tqdm
@@ -274,6 +275,8 @@ class ShogiMatch:
         self.engine_settings = [engine1, engine2]
         self.shared  = shared
         self.quit = False
+        self.progress_state = "starting"
+        self.completed_searches = 0
         self.stop_event = threading.Event()
         self.engines = []
         self.open_engines()
@@ -321,12 +324,14 @@ class ShogiMatch:
             while not self.quit:
                 # 対局処理1回分。
                 try:
+                    self.progress_state = "game"
                     kif = self.start_game()
                 except EngineConnectionError as e:
                     if self.quit:
                         break
                     print_log(f"Engine disconnected; discarding unfinished game and stopping worker (no restart): {e}")
                     break
+                self.progress_state = "saving"
                 self.shared.teacher_writer.write_game(kif)
 
         except Exception as e:
@@ -334,6 +339,7 @@ class ShogiMatch:
             if not self.quit:
                 print_log(f"Exception in game between {self.engine_settings[0].engine_name} and {self.engine_settings[1].engine_name} : {type(e).__name__}{e}\n{traceback.format_exc()}")
         finally:
+            self.progress_state = "stopped"
             self.close_engines()
 
         # print_log(f"Game end between {self.engine1.engine_name} and {self.engine2.engine_name}")
@@ -351,6 +357,7 @@ class ShogiMatch:
         # 対局開始局面を取得
         try:
             # BookMiner's comma-separated options are not part of the USI position.
+            self.progress_state = "start-position"
             startpos_sfen = self.shared.get_next_startpos_sfen().split(",", 1)[0].strip()
             game_data.set_startsfen(startpos_sfen)
             board = game_data.board
@@ -380,7 +387,10 @@ class ShogiMatch:
                 break
 
             engine = self.engines[board.turn]  # 手番側のエンジンを取得
+            self.progress_state = "searching"
             usi_move, eval_int = engine.go(engine_position, self.shared.nodes)
+            self.completed_searches = getattr(self, "completed_searches", 0) + 1
+            self.progress_state = "game"
 
             if usi_move == "resign" or (usi_move in ("none", "0000") and board.is_game_over()):
                 # 投了または合法手がない局面
@@ -488,6 +498,7 @@ class ShogiMatch:
 
         try:
             # Strip BookMiner options before both board decoding and engine commands.
+            self.progress_state = "start-position"
             startpos_sfen = self.shared.get_next_startpos_sfen().split(",", 1)[0].strip()
             board = board_from_position_string(startpos_sfen)
             game_data = Hcpe3GameData(board_to_hcp_bytes(board))
@@ -514,6 +525,7 @@ class ShogiMatch:
                 break
 
             engine = self.engines[board.turn]
+            self.progress_state = "searching"
             if self.shared.hcpe3_policy_nodes > 0:
                 self.set_engine_multipv(engine, self.shared.hcpe3_policy_multipv)
                 _policy_move, _policy_eval, multipv_candidates = engine.go_multipv(
@@ -536,6 +548,8 @@ class ShogiMatch:
                 )
                 max_candidates = self.shared.multipv
 
+            self.completed_searches = getattr(self, "completed_searches", 0) + 1
+            self.progress_state = "game"
             if usi_move == "resign" or (usi_move in ("none", "0000") and board.is_game_over()):
                 winner = board.turn ^ 1
                 game_data.set_result(self.hcpe3_result_from_winner(winner))
@@ -682,6 +696,23 @@ class GameMatcher:
 
         print_log("\nAll shogi games have started. Please wait.")
 
+    def report_generation_progress(self):
+        """保存済み局面に加え、対局途中の探索進行も定期的に示す。"""
+        writer = self.shared.teacher_writer
+        matches = list(self.shogi_matches)
+        states = Counter(getattr(match, "progress_state", "starting") for match in matches)
+        searches = sum(getattr(match, "completed_searches", 0) for match in matches)
+        active = sum(1 for match in matches if match.match_thread and match.match_thread.is_alive())
+        details = ", ".join(f"{name}={count}" for name, count in sorted(states.items())) or "none"
+        print_log(f"Generation progress: file={writer.completed + 1}/{writer.loop_count}, "
+                  f"saved positions={writer.position_num}/{writer.limit}, "
+                  f"saved games={writer.writer.game_count}, completed searches={searches}, "
+                  f"workers={active}/{len(self.engine_threads)} ({details}){writer.eta_suffix()}")
+
+    def monitor_generation(self, stop_event):
+        while not stop_event.wait(10):
+            self.report_generation_progress()
+
     def wait_all_threads(self):
         """すべての対局スレッドの終了を待つ。"""
 
@@ -796,6 +827,9 @@ def user_input(argv=None):
     matcher = GameMatcher(shared)
 
     if args.positions is not None:
+        monitor_stop = threading.Event()
+        monitor = Thread(target=matcher.monitor_generation, args=(monitor_stop,), daemon=True)
+        monitor.start()
         try:
             print_log(f"Automatic generation: target positions per file = {args.positions}, files = {args.loop or 1}")
             matcher.start_games()
@@ -807,6 +841,8 @@ def user_input(argv=None):
         except KeyboardInterrupt:
             print_log("Interrupted; stopping generation.")
         finally:
+            monitor_stop.set()
+            monitor.join()
             try:
                 matcher.stop_all_threads()
             finally:

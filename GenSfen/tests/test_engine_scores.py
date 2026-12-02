@@ -60,6 +60,58 @@ class EngineScoreTest(unittest.TestCase):
         matcher.wait_all_threads.assert_called_once()
         shared.teacher_writer.close.assert_called_once()
 
+    @unittest.skipIf(os.name == 'nt', 'POSIX mock engine script')
+    def test_automatic_generation_reaches_target_with_real_engine_pipes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            gen = root / 'GenSfen'
+            (gen / 'settings').mkdir(parents=True)
+            shutil.copy2(ROOT / 'GenSfen/gensfen.py', gen / 'gensfen.py')
+            shutil.copytree(ROOT / 'CommonLib', root / 'CommonLib', ignore=shutil.ignore_patterns('__pycache__'))
+            engine = root / 'engine'
+            engine.write_text('#!' + sys.executable + '\n'
+                              'import sys, cshogi\n'
+                              'board = cshogi.Board()\n'
+                              'for line in sys.stdin:\n'
+                              ' line = line.strip()\n'
+                              ' if line == "isready": print("readyok", flush=True)\n'
+                              ' elif line.startswith("position "): board.set_position(line[9:])\n'
+                              ' elif line.startswith("go "):\n'
+                              '  if board.move_number >= 4: print("bestmove resign", flush=True)\n'
+                              '  else:\n'
+                              '   move = cshogi.move_to_usi(next(iter(board.legal_moves)))\n'
+                              '   print("info score cp 0 pv " + move, flush=True)\n'
+                              '   print("bestmove " + move, flush=True)\n'
+                              ' elif line == "quit": break\n')
+            engine.chmod(0o755)
+            (gen / 'settings/start.txt').write_text('startpos\n', encoding='utf-8')
+            (gen / 'settings/gensfen-settings.json5').write_text(json.dumps({
+                'START_SFENS_PATH': 'settings/start.txt', 'MAX_GAME_PLY': 320,
+                'NODES': 1, 'OUTPUT_FORMAT': 'hcpe3',
+                'ENGINE_SETTING': [{'path': str(engine), 'name': 'fake', 'multi': 1}],
+            }), encoding='utf-8')
+            result = subprocess.run([sys.executable, str(gen / 'gensfen.py'), '--positions', '2'],
+                                    cwd=root, capture_output=True, text=True, timeout=20)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn('Position target reached', result.stdout)
+            self.assertGreater(next((gen / 'hcpe3').glob('*.hcpe3')).stat().st_size, 0)
+
+    def test_progress_reports_active_searches_and_saved_positions(self):
+        writer = SimpleNamespace(completed=0, loop_count=2, position_num=12, limit=100,
+                                 writer=SimpleNamespace(game_count=3), eta_suffix=lambda: ', ETA = unknown')
+        match = SimpleNamespace(progress_state='searching', completed_searches=17,
+                                match_thread=SimpleNamespace(is_alive=lambda: True))
+        matcher = GameMatcher.__new__(GameMatcher)
+        matcher.shared = SimpleNamespace(teacher_writer=writer)
+        matcher.shogi_matches = [match]
+        matcher.engine_threads = [None]
+        with patch('gensfen.print_log') as log:
+            matcher.report_generation_progress()
+        message = log.call_args.args[0]
+        self.assertIn('saved positions=12/100', message)
+        self.assertIn('completed searches=17', message)
+        self.assertIn('searching=1', message)
+
     def test_rotation_keeps_whole_games_and_creates_exact_file_count(self):
         class Writer:
             def __init__(self):
