@@ -916,7 +916,7 @@ def user_input(argv=None):
             print_log(f"Automatic generation: target positions per file = {args.positions}, files = {args.loop or 1}")
             matcher.start_games()
             bar = tqdm(total=args.positions, desc=f"Generate 1/{args.loop or 1}", unit="pos",
-                       unit_scale=True, dynamic_ncols=True, position=0)
+                       unit_scale=True, dynamic_ncols=True, position=0, smoothing=0)
             monitor = Thread(target=matcher.monitor_generation, args=(monitor_stop, bar), daemon=True)
             monitor.start()
             while not shared.teacher_writer.reached.wait(0.2):
