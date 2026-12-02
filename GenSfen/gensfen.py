@@ -749,7 +749,7 @@ class GameMatcher:
 
         max_instances = len(self.engine_threads)
         with tqdm(total=max_instances, desc=f"{'Game Match':<12}", ncols=80, bar_format=BAR_FORMAT,
-                  position=1 if isinstance(shared.teacher_writer, PositionLimitedWriter) else 0) as pbar:
+                  position=0) as pbar:
 
             for i, t in enumerate(self.engine_threads, 1):
                 if isinstance(shared.teacher_writer, PositionLimitedWriter) and shared.teacher_writer.reached.is_set():
@@ -920,7 +920,7 @@ def user_input(argv=None):
     if args.positions is not None:
         monitor_stop = threading.Event()
         bar = tqdm(total=args.positions, desc=f"Generate 1/{args.loop or 1}", unit="pos",
-                   unit_scale=True, dynamic_ncols=True, position=0)
+                   unit_scale=True, dynamic_ncols=True, position=1)
         monitor = Thread(target=matcher.monitor_generation, args=(monitor_stop, bar), daemon=True)
         monitor.start()
         try:
