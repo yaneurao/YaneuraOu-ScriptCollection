@@ -225,12 +225,17 @@ class SharedState:
             self.hcpe3_resign_eval = int(self.hcpe3_resign_eval)
 
         # 教師保存用。ファイルの切り替え時にも既存ファイルを上書きしない。
+        run_timestamp = make_time_stamp()
+        part_number = 0
         def create_writer():
+            nonlocal part_number
+            part_number += 1
+            name_options = dict(positions=positions, part=part_number, timestamp=run_timestamp)
             if self.output_format == "hcpe3":
-                writer = Hcpe3Writer(self.nodes)
+                writer = Hcpe3Writer(self.nodes, **name_options)
                 print_log(f"output hcpe3 file : {writer.get_hcpe3_filename()}")
             else:
-                writer = KifWriter(self.nodes)
+                writer = KifWriter(self.nodes, **name_options)
                 print_log(f"output pack file : {writer.get_kif_filename()}")
             return writer
 

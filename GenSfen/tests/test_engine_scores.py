@@ -14,7 +14,7 @@ from unittest.mock import Mock, mock_open, patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'CommonLib'))
 sys.path.insert(0, str(ROOT / 'GenSfen'))
-from YaneShogiLib import Engine, EngineConnectionError, KifWriter, Hcpe3Writer, SFEN_START_PLY1, usi_mate_to_yaneuraou_eval
+from YaneShogiLib import Engine, EngineConnectionError, KifWriter, Hcpe3Writer, teacher_output_name, SFEN_START_PLY1, usi_mate_to_yaneuraou_eval
 from gensfen import GameMatcher, PositionLimitedWriter, ShogiMatch, SharedState, repetition_game_result, user_input
 import cshogi
 
@@ -90,11 +90,16 @@ class EngineScoreTest(unittest.TestCase):
                 'NODES': 1, 'OUTPUT_FORMAT': 'hcpe3',
                 'ENGINE_SETTING': [{'path': str(engine), 'name': 'fake', 'multi': 1}],
             }), encoding='utf-8')
-            result = subprocess.run([sys.executable, str(gen / 'gensfen.py'), '--positions', '2'],
+            result = subprocess.run([sys.executable, str(gen / 'gensfen.py'), '--positions', '2', '--loop', '2'],
                                     cwd=root, capture_output=True, text=True, timeout=20)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('Position target reached', result.stdout)
-            self.assertGreater(next((gen / 'hcpe3').glob('*.hcpe3')).stat().st_size, 0)
+            outputs = sorted((gen / 'hcpe3').glob('*.hcpe3'))
+            self.assertEqual(len(outputs), 2)
+            self.assertTrue(all(path.stat().st_size > 0 for path in outputs))
+            self.assertTrue(outputs[0].name.endswith('_1-2pos-part1.hcpe3'))
+            self.assertTrue(outputs[1].name.endswith('_1-2pos-part2.hcpe3'))
+            self.assertEqual(outputs[0].name.split('-part')[0], outputs[1].name.split('-part')[0])
 
     def test_progress_bar_reports_positions_and_resets_for_next_file(self):
         writer = SimpleNamespace(completed=0, loop_count=2, position_num=12, limit=100,
@@ -140,6 +145,16 @@ class EngineScoreTest(unittest.TestCase):
         self.assertEqual([w.games for w in writers], [[3, 3], [4, 2], [6]])
         limited.close()
         self.assertTrue(all(w.closed for w in writers))
+
+    def test_teacher_filename_includes_nodes_target_and_part(self):
+        self.assertEqual(teacher_output_name('hcpe3', 1000000, 'hcpe3', positions=5000000,
+                                             part=54, timestamp='20261028110157'),
+                         'hcpe3/hcpe3_20261028110157_1000000-5Mpos-part54.hcpe3')
+        self.assertEqual(teacher_output_name('kif', 100, 'pack', positions=1500000,
+                                             part=1, timestamp='stamp'),
+                         'kif/kif_stamp_100-1500000pos-part1.pack')
+        self.assertEqual(teacher_output_name('kif', 100, 'pack', timestamp='stamp'),
+                         'kif/kif_stamp_100.pack')
 
     def test_writer_never_overwrites_same_timestamp(self):
         previous = os.getcwd()

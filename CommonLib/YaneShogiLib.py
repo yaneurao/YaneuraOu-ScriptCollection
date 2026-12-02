@@ -873,15 +873,26 @@ def open_unique_teacher_file(filename: str):
             suffix += 1
 
 
+def teacher_output_name(prefix: str, nodes: int, extension: str, *, positions=None, part=None, timestamp=None):
+    timestamp = timestamp or make_time_stamp()
+    stem = f'{prefix}_{timestamp}_{nodes}'
+    if positions is not None:
+        count = f'{positions // 1000000}M' if positions % 1000000 == 0 else str(positions)
+        stem += f'-{count}pos'
+        if part is not None:
+            stem += f'-part{part}'
+    return f'{prefix}/{stem}.{extension}'
+
+
 class KifWriter:
     """
     棋譜保存用クラス
     binaryで保存する。
     """
-    def __init__(self, nodes:int):
+    def __init__(self, nodes:int, *, positions=None, part=None, timestamp=None):
         # 書き出すファイル名。自動生成。
         # nodes : ノード数。これをファイル名に付与する。
-        self.kif_filename, self.kif_file = open_unique_teacher_file(f'kif/kif_{make_time_stamp()}_{nodes}.pack')
+        self.kif_filename, self.kif_file = open_unique_teacher_file(teacher_output_name('kif', nodes, 'pack', positions=positions, part=part, timestamp=timestamp))
 
         # 書き出した対局数
         self.game_count = 0
@@ -922,8 +933,9 @@ class Hcpe3Writer:
 
     複数の対局スレッドから呼ばれるので、1局分の書き出し全体をlockで保護する。
     """
-    def __init__(self, nodes:int):
-        self.hcpe3_filename, self.hcpe3_file = open_unique_teacher_file(f'hcpe3/hcpe3_{make_time_stamp()}_{nodes}.hcpe3')
+    def __init__(self, nodes:int, *, positions=None, part=None, timestamp=None):
+        self.hcpe3_filename, self.hcpe3_file = open_unique_teacher_file(
+            teacher_output_name('hcpe3', nodes, 'hcpe3', positions=positions, part=part, timestamp=timestamp))
         self.game_count = 0
         self.position_num = 0
         self.lock = Lock()
