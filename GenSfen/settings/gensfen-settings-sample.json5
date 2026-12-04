@@ -26,6 +26,7 @@
     // 探索中に評価した局面をPSVに採集する場合。
     // コマンドラインの --output-format search_psv でも選択できる。
     // "OUTPUT_FORMAT": "search_psv",
+    "SEARCH_PSV_NODES": 1000000, // 採集用の1手あたりの探索ノード数
     "SEARCH_PSV_OUTPUT_DIR": "teacher",
     "SEARCH_PSV_BASE_NAME": "searchtree",
     "SEARCH_PSV_SAMPLE_RATE": 0.0085,

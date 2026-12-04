@@ -232,8 +232,9 @@ HCPE3直接出力の`MoveVisits`は、dlshogi本体のMCTS自己対局におけ�
 {
     "START_SFENS_PATH": "settings/startpos-sfens.txt",
     "MAX_GAME_PLY": 320,
-    "NODES": 1000000,
+    "NODES": 1000000, // 通常のpack/hcpe3用
     "OUTPUT_FORMAT": "search_psv",
+    "SEARCH_PSV_NODES": 200000, // サンプリング用の1手あたりの探索ノード数
     "SEARCH_PSV_OUTPUT_DIR": "teacher",
     "SEARCH_PSV_BASE_NAME": "searchtree",
     "SEARCH_PSV_SAMPLE_RATE": 0.0085,
@@ -252,7 +253,11 @@ HCPE3直接出力の`MoveVisits`は、dlshogi本体のMCTS自己対局におけ�
 python GenSfen/gensfen.py --output-format search_psv
 # 各エンジンの目標を一時的に変更する場合
 python GenSfen/gensfen.py --output-format search_psv --positions 1000000
+# 採集用の1手あたりの探索ノード数を一時的に変更する場合
+python GenSfen/gensfen.py --output-format search_psv --nodes 300000
 ```
+
+採集モードの探索ノード数には `SEARCH_PSV_NODES` を使い、通常の `NODES` とは別に設定します。開始局面には通常のgensfenと同じ `START_SFENS_PATH` を使います。YBBから末端局面と評価値による絞り込みを行いたい場合は、後述の `yanebook2startsfen.py` で開始局面集を作成してください。
 
 出力ファイル名は `ベース名-実行開始日時-連番.psv` です。既存ファイルは上書き・追記せず、未使用の連番を選びます。ファイルサイズで局面数を監視するため、目標を多少超えます。片方が先に目標に達した場合、その側の採集を停止し、もう一方が達するまで対局相手として動作します。終了時は探索を `stop` し、`bestmove` を受け取ってから `quit` して書き込みの完了を待ちます。`--loop` と `--multipv` はこのモードでは使えません。
 

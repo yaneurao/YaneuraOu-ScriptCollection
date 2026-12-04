@@ -11,7 +11,7 @@ from search_psv import SampleManager, RECORD_BYTES
 
 class SearchPsvTest(unittest.TestCase):
     def settings(self, directory):
-        return {'NODES': 100, 'MAX_GAME_PLY': 320,
+        return {'NODES': 9000, 'SEARCH_PSV_NODES': 100, 'MAX_GAME_PLY': 320,
                 'SEARCH_PSV_POSITIONS_PER_ENGINE': 10, 'SEARCH_PSV_SAMPLE_RATE': .1,
                 'SEARCH_PSV_ENGINE_SETTING': [{'path': '/tmp/engine', 'name': 'test', 'multi': 1}],
                 'SEARCH_PSV_OUTPUT_DIR': directory, 'SEARCH_PSV_BASE_NAME': 'sample'}
@@ -19,6 +19,7 @@ class SearchPsvTest(unittest.TestCase):
     def test_unique_names_and_record_count(self):
         with tempfile.TemporaryDirectory() as directory:
             manager = SampleManager(self.settings(directory), None)
+            self.assertEqual(manager.nodes, 100)
             first = manager.output_path()
             manager.next_number = 1
             second = manager.output_path()

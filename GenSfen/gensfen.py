@@ -849,7 +849,7 @@ def parse_args(argv=None):
     parser.add_argument("--loop", type=int, help="Number of separate position-limited files to generate.")
     parser.add_argument("--output-format", choices=("pack", "hcpe3", "search_psv"),
                         help="Override OUTPUT_FORMAT in the settings file.")
-    parser.add_argument("--nodes", type=int, help="Override NODES in the settings file.")
+    parser.add_argument("--nodes", type=int, help="Override NODES (or SEARCH_PSV_NODES in search_psv mode).")
     parser.add_argument("--multipv", type=int, help="Override MULTIPV in the settings file.")
     args = parser.parse_args(argv)
     for name in ("positions", "nodes", "multipv", "loop"):
@@ -882,11 +882,17 @@ def user_input(argv=None):
     with open(SETTING_JSON_PATH, "r", encoding="utf-8") as f:
         settings = json5.load(f)
 
-    for name in ("nodes", "multipv"):
-        value = getattr(args, name)
-        if value is not None:
-            settings[name.upper()] = value
-            print_log(f"Command-line override: {name.upper()} = {value}")
+    if args.output_format is not None:
+        settings["OUTPUT_FORMAT"] = args.output_format
+        print_log(f"Command-line override: OUTPUT_FORMAT = {args.output_format}")
+    sampling = str(settings.get("OUTPUT_FORMAT", "pack")).lower() == "search_psv"
+    if args.nodes is not None:
+        node_key = "SEARCH_PSV_NODES" if sampling else "NODES"
+        settings[node_key] = args.nodes
+        print_log(f"Command-line override: {node_key} = {args.nodes}")
+    if args.multipv is not None:
+        settings["MULTIPV"] = args.multipv
+        print_log(f"Command-line override: MULTIPV = {args.multipv}")
 
     # エンジンを起動する前に開始局面ファイルを確認する。
     start_path = Path(settings["START_SFENS_PATH"])
@@ -897,11 +903,7 @@ def user_input(argv=None):
         raise OSError(f"Cannot open start positions file: {start_path}: {exc}") from exc
     print_log(f"Start positions file found: {start_path.resolve()}")
 
-    if args.output_format is not None:
-        settings["OUTPUT_FORMAT"] = args.output_format
-        print_log(f"Command-line override: OUTPUT_FORMAT = {args.output_format}")
-
-    if str(settings.get("OUTPUT_FORMAT", "pack")).lower() == "search_psv":
+    if sampling:
         if args.loop is not None or args.multipv is not None:
             raise ValueError("--loop and --multipv are not supported in search_psv mode")
         from search_psv import SampleManager

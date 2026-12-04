@@ -147,12 +147,12 @@ class SampleMatch:
 
 class SampleManager:
     def __init__(self, settings, starts, positions=None):
-        self.nodes = int(settings['NODES'])
+        self.nodes = int(settings['SEARCH_PSV_NODES'])
         self.max_ply = int(settings['MAX_GAME_PLY'])
         self.target = int(positions if positions is not None else settings['SEARCH_PSV_POSITIONS_PER_ENGINE'])
         self.rate = float(settings['SEARCH_PSV_SAMPLE_RATE'])
         if self.nodes <= 0 or self.target <= 0 or not math.isfinite(self.rate) or not 0 < self.rate <= 1:
-            raise ValueError('NODES and SEARCH_PSV_POSITIONS_PER_ENGINE must be positive; SEARCH_PSV_SAMPLE_RATE must be in (0, 1]')
+            raise ValueError('SEARCH_PSV_NODES and SEARCH_PSV_POSITIONS_PER_ENGINE must be positive; SEARCH_PSV_SAMPLE_RATE must be in (0, 1]')
         self.definitions = settings['SEARCH_PSV_ENGINE_SETTING']
         if not self.definitions:
             raise ValueError('SEARCH_PSV_ENGINE_SETTING must not be empty')
