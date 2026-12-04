@@ -1,5 +1,9 @@
 # GenSfen
 
+教師データを生成するスクリプトです。`gensfen.py` は対局から棋譜を、`genpsv.py` は探索中に評価した局面を生成します。
+
+## gensfen.py
+
 `gensfen.py`は、教師局面の生成を行うためのスクリプトです。
 
 USIプロトコル対応のエンジン(特にやねうら王)を用いて教師データの生成を行います。
@@ -30,7 +34,7 @@ pack・hcpe3の両方で自動的に有効です。通信切断以外のプロ�
 DL系の探索部(例えば、dlshogiやふかうら王)での教師生成は考慮していません。その場合、dlshogiのselfplayを用いるのがお勧めです。
 
 
-## 本スクリプトの使い方
+### 本スクリプトの使い方
 
 `gensfen.py` は、どのフォルダから起動しても `GenSfen` フォルダを基準に設定・開始局面・エンジンの相対パスを解決し、教師データとログもそのフォルダ内に出力します。YOSC のルートからは `py GenSfen/gensfen.py` のように実行できます。
 
@@ -87,7 +91,7 @@ python gensfen.py --positions 10000000 --nodes 1000000 --multipv 4
 
 `settings/gensfen-settings.json5`で`"OUTPUT_FORMAT": "hcpe3"`を指定すると、MultiPV探索の候補手からHCPE3の`MoveVisits`を作り、`.hcpe3`ファイルへ直接保存できます。
 
-## 本スクリプトの設定
+### 本スクリプトの設定
 
 `settings/gensfen-settings.json5`の設定に従って教師を生成します。
 
@@ -149,7 +153,7 @@ option name FV_SCALE type spin default 36 min 1 max 128
 - `PvInterval`は、大きな値(例えば`10000000`)に設定して、出力されないように抑制したほうがスクリプトの負荷が下がって良い。
 - `MultiPV`は、`engine_options.txt`で設定してはならない。やねうら王V9.00以降では、このファイルで設定したオプション値はUSIプロトコルの`setoption`コマンドによって変更できないので、GenSfenのスクリプト側から`MultiPV`を変更できなくなる。pack出力では`MultiPV=1`、HCPE3直接出力では事前policy探索なしの場合に`settings/gensfen-settings.json5`の`MULTIPV`を使う。
 
-## 出力形式
+### 出力形式
 
 出力形式は、`GenSfen/settings/gensfen-settings.json5`に書く`OUTPUT_FORMAT`で指定します。省略時は従来どおり`pack`です。
 
@@ -224,41 +228,7 @@ HCPE3直接出力に関係する設定項目:
 
 HCPE3直接出力の`MoveVisits`は、dlshogi本体のMCTS自己対局における実訪問回数ではありません。NNUE系USIエンジンのMultiPV評価値から作った疑似的な方策分布です。
 
-## 探索中の局面をPSVに採集する
-
-やねうら王を `ENABLE_SEARCH_TREE_SAMPLING` 付きでビルドし、対応する評価関数とともに配置します。`settings/genpsv-settings-sample.json5` を `settings/genpsv-settings.json5` にコピーし、採集用のエンジンや出力先を設定します。通常の `gensfen-settings.json5` とは別の設定ファイルです。
-
-```json5
-{
-    "START_SFENS_PATH": "settings/startpos-sfens.txt",
-    "MAX_GAME_PLY": 320,
-    "NODES": 200000,
-    "OUTPUT_DIR": "teacher",
-    "BASE_NAME": "searchtree",
-    "SAMPLE_RATE": 0.0085,
-    "POSITIONS_PER_FILE": 100000000,
-    "ENGINE_SETTING": [
-        { "path": "engines/sampler/YaneuraOu.exe", "name": "sampler", "multi": 16 }
-    ]
-}
-```
-
-`multi` は並列対局数です。1対局あたり2エンジンを起動し、それぞれ異なるファイルに出力します。サンプリング確率は `0 < p <= 1` です。SSH経由のエンジンは使えません。
-
-```sh
-# 設定ファイルの値を使う
-python GenSfen/genpsv.py
-# 各500万局面のPSVを合計100ファイル生成
-python GenSfen/genpsv.py --positions 5000000 --nodes 10000 --loop 100
-```
-
-`--nodes` は採集用設定の `NODES` を上書きします。開始局面には `START_SFENS_PATH` を使います。YBBから末端局面と評価値による絞り込みを行いたい場合は、後述の `yanebook2startsfen.py` で開始局面集を作成してください。
-
-出力ファイル名は `ベース名-実行開始日時-連番.psv` です。既存ファイルは上書き・追記せず、未使用の連番を選びます。ファイルサイズで局面数を監視するため、目標を多少超えます。`--loop` はファイルの総数を指定し、各ファイルが `--positions` の局面数に達するよう生成します。指定しない場合はエンジンごとに1ファイル生成します。目標に達したエンジンは、生成するファイルが残っていれば新しいファイルへ切り替えます。割り当てるファイルがなくなった側は採集を停止し、対局相手が終了するまで動作します。終了時は探索を `stop` し、`bestmove` を受け取ってから `quit` して書き込みの完了を待ちます。
-
-出力は1局面40バイトのPSVで、評価関数の静的評価値を格納します。`move` は0、`game_result` は不明を表す仮値として0です。実際の引き分けと区別できないため、対局結果を用いた学習にはそのまま使わないでください。必要に応じて評価値をre-evalします。
-
-## HCPE3生成の使い方
+### HCPE3生成の使い方
 
 HCPE3を生成するときは、`GenSfen`フォルダをカレントディレクトリにして実行します。
 
@@ -314,7 +284,7 @@ HCPE3生成時の典型的な調整項目:
 
 エンジン側の`engine_options.txt`には`MultiPV`を書かないでください。GenSfenが`OUTPUT_FORMAT`に応じて`setoption name MultiPV value ...`を送ります。
 
-## 対局開始局面について
+### 対局開始局面について
 
 教師生成時の対局開始局面は、`settings/gensfen-settings.json5`に`START_SFENS_PATH`で開始局面を書いたファイルのPATHを指定します。
 
@@ -342,11 +312,11 @@ sfen lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1
 sfen lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1 moves 7g7f
 ```
 
-## 動作に必要なモジュールのインストール
+### 動作に必要なモジュールのインストール
 
 > pip install cshogi json5 tqdm
 
-## NUMAがあるときのエンジン設定について
+### NUMAがあるときのエンジン設定について
 
 NUMAがあると、思考エンジンを複数立ち上げたときにそれぞれのNUMAを使ってくれるとは限りません。
 
@@ -397,7 +367,7 @@ cmd.exe /c start /B /WAIT /NODE 1 YO900_AVX2.exe
 }
 ```
 
-## SSH経由でエンジンを起動するとき
+### SSH経由でエンジンを起動するとき
 
 `settings/gensfen-settings.json5`の`"ENGINE_SETTING"`に以下のように書いて、ssh経由で思考エンジンを使うことができます。
 
@@ -417,19 +387,53 @@ cmd.exe /c start /B /WAIT /NODE 1 YO900_AVX2.exe
     ],
 ```
 
-# packからhcpe/psvへの変換
+## genpsv.py
+
+やねうら王を `ENABLE_SEARCH_TREE_SAMPLING` 付きでビルドし、対応する評価関数とともに配置します。`settings/genpsv-settings-sample.json5` を `settings/genpsv-settings.json5` にコピーし、採集用のエンジンや出力先を設定します。通常の `gensfen-settings.json5` とは別の設定ファイルです。
+
+```json5
+{
+    "START_SFENS_PATH": "settings/startpos-sfens.txt",
+    "MAX_GAME_PLY": 320,
+    "NODES": 200000,
+    "OUTPUT_DIR": "teacher",
+    "BASE_NAME": "searchtree",
+    "SAMPLE_RATE": 0.0085,
+    "POSITIONS_PER_FILE": 100000000,
+    "ENGINE_SETTING": [
+        { "path": "engines/sampler/YaneuraOu.exe", "name": "sampler", "multi": 16 }
+    ]
+}
+```
+
+`multi` は並列対局数です。1対局あたり2エンジンを起動し、それぞれ異なるファイルに出力します。サンプリング確率は `0 < p <= 1` です。SSH経由のエンジンは使えません。
+
+```sh
+# 設定ファイルの値を使う
+python GenSfen/genpsv.py
+# 各500万局面のPSVを合計100ファイル生成
+python GenSfen/genpsv.py --positions 5000000 --nodes 10000 --loop 100
+```
+
+`--nodes` は採集用設定の `NODES` を上書きします。開始局面には `START_SFENS_PATH` を使います。YBBから末端局面と評価値による絞り込みを行いたい場合は、後述の `yanebook2startsfen.py` で開始局面集を作成してください。
+
+出力ファイル名は `ベース名-実行開始日時-連番.psv` です。既存ファイルは上書き・追記せず、未使用の連番を選びます。ファイルサイズで局面数を監視するため、目標を多少超えます。`--loop` はファイルの総数を指定し、各ファイルが `--positions` の局面数に達するよう生成します。指定しない場合はエンジンごとに1ファイル生成します。目標に達したエンジンは、生成するファイルが残っていれば新しいファイルへ切り替えます。割り当てるファイルがなくなった側は採集を停止し、対局相手が終了するまで動作します。終了時は探索を `stop` し、`bestmove` を受け取ってから `quit` して書き込みの完了を待ちます。
+
+出力は1局面40バイトのPSVで、評価関数の静的評価値を格納します。`move` は0、`game_result` は不明を表す仮値として0です。実際の引き分けと区別できないため、対局結果を用いた学習にはそのまま使わないでください。必要に応じて評価値をre-evalします。
+
+## packからhcpe/psvへの変換
 
 GenSfenが出力する`.pack`をHCPEへ変換する処理は、教師データ加工用の`../teacher/convert_teacher.py`で行います。
 
 変換方法、複数`.pack`の扱い、PSVへの変換については、[`../teacher/README.md`](../teacher/README.md) の「教師データのフォーマット変換」を参照してください。
 
-# yanebook2startsfen
+## yanebook2startsfen
 
 `yanebook2startsfen.py`は、やねうら王の `.db` または `.ybb` 定跡ファイルから、開始局面集を作ります。出力の拡張子が `.ybb` ならバイナリ形式、それ以外ならSFENを1行ずつ書いたテキスト形式です。
 
 定跡局面の先端局面(定跡に登録されている局面で、定跡の指し手それぞれを指したあとの局面)を書き出します。
 
-## yanebook2startsfenの使い方
+### yanebook2startsfenの使い方
 
 > python yanebook2startsfen user_book1.db start-sfens.txt
 
@@ -466,7 +470,7 @@ py GenSfen\yanebook2startsfen.py "book.ybb" "GenSfen\settings\startpos-sfens.ybb
 また、変換後のファイルPATHは省略できます。省略すると変換元の定跡ファイルPATHに`-startsfens.txt`をつけたものになります。
 
 
-# pack形式データフォーマット
+## pack形式データフォーマット
 
 ここで紹介するpack形式は、ファイルサイズを限りなく小さくする目的でやねうらおが考案しました。
 
