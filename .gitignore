@@ -12,6 +12,8 @@ book_miner_settings.json5
 !BookMiner/settings/book_miner_settings-sample.json5
 start_sfens*.*
 .vscode
+# SPSA parameters are private; tracked files must also be removed from the index.
+/SPSA/param/**/*.params
 *.params
 KifManager/kif-manager-settings.pickle
 KifManager/downloaded-kif/
