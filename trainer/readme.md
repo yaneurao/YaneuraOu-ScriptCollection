@@ -103,7 +103,7 @@ python .\trainer.py ^
 
 `--network` の文字列はフォルダ名にそのまま使います。`exp___i20x256` を `exp_i20x256` に直すような置換はしません。
 
-HCPE3教師データのeval係数推定は既定で有効です。無効にしたい場合だけ `--no_evalfix` を付けます。
+HCPE/HCPE3教師データのevalfixは既定で有効です。ファイルごとに勝敗結果から倍率とoffsetを推定し、`補正後eval = eval * scale + offset` として教師valueを補正します。評価値の中心の偏りも補正できます。無効にしたい場合だけ `--no_evalfix` を付けます。
 
 HCPE3教師データのMoveVisitsからpolicy targetを作る温度は `--temperature` で指定できます。既定値はDeepLearningShogiと同じ `1.0` です。
 これはGenSfenの `HCPE3_TEMPERATURE` とは別で、GenSfen側は生成時、`trainer.py`側は学習時に効きます。
@@ -399,7 +399,9 @@ python trainer/grid_search.py --train-dir C:\shogi\teacher\train `
 
 evalfixのON/OFFを比較する場合は、既存のコマンドに `--grid evalfix true false` を追加します。他のgrid軸との全組み合わせを実行します。
 
-評価値を勝率へ変換する係数を固定するには、`trainer.py --evalfix-a 600` を指定します。変換は実質的に `p = sigmoid(eval / a)` です（内部の整数評価値への丸めあり）。未指定時は従来どおりファイルごとに自動推定し、`--no_evalfix` の場合は従来の約756.086496を使用します。固定値と `--no_evalfix` の併用はエラーです。テストデータの変換係数は変更しません。
+評価値を勝率へ変換する係数を固定するには、`trainer.py --evalfix-a 600` を指定します。変換は `p = sigmoid(eval / a)` で、この固定指定ではoffsetは0です。未指定時のevalfixはファイルごとに倍率とoffsetを自動推定し、`--no_evalfix` の場合は従来の約756.086496を使用します。固定値と `--no_evalfix` の併用はエラーです。テストデータの変換係数は変更しません。
+
+自動補正は手番側基準の勝敗（勝ち1、引き分け0.5、負け0）と補正後の期待勝率の二乗誤差を最小化します。倍率は正に制限し、ログに `a`, `scale`, `offset` を出力します。推定対象が空、または評価値がすべて同じ場合は補正をスキップします。新方式にはDeepLearningShogiのC++拡張の再ビルドが必要です。既存の教師キャッシュは補正済みvalueを保持しているため、新しい補正を使う場合は再生成してください。教師ファイル自体は変更しません。
 
 grid searchでは `--evalfix-a 600` で固定、`--grid evalfix-a 400 600 756.086496` で比較できます。`--grid evalfix-a 600` だけでも固定係数600を使用し、`--grid evalfix true` の併記は不要です。`evalfix false` を含む指定とは併用できません。フォルダ名に `_evalfixa600` のような係数を付け、CSVに `evalfix_a` 列を追加します。`--summary-only` でもフォルダ名から係数を復元します。指定のない既存フォルダの係数欄は空欄です。
 
