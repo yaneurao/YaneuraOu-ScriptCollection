@@ -140,7 +140,7 @@ def _release_source_setup(recipe: dict[str, Any]) -> list[str]:
             "mkdir -p build",
             "rm -rf build/source",
             'cp -r "$SOURCE_DIR" build/source',
-            *_pgo_helper_setup(recipe.get("pgo", {}).get("enabled", False) or recipe.get("target") == "pgo", "build"),
+            *_build_helper_setup(recipe.get("pgo", {}).get("enabled", False) or recipe.get("target") == "pgo", "build"),
             "cd build/source",
         ]
 
@@ -163,7 +163,7 @@ def _release_source_setup(recipe: dict[str, Any]) -> list[str]:
         "mkdir -p build",
         "rm -rf build/source",
         'cp -r "$SOURCE_DIR" build/source',
-        *_pgo_helper_setup(recipe.get("pgo", {}).get("enabled", False) or recipe.get("target") == "pgo", "build"),
+        *_build_helper_setup(recipe.get("pgo", {}).get("enabled", False) or recipe.get("target") == "pgo", "build"),
         'cp "$TUNE_PY" build/',
         'cp "$PARAM_LIB" build/',
         'cp "$TUNE_FILE" build/',
@@ -177,14 +177,22 @@ def _release_source_setup(recipe: dict[str, Any]) -> list[str]:
     ]
 
 
-def _pgo_helper_setup(enabled: bool, destination: str) -> list[str]:
-    if not enabled:
-        return []
-    return [
-        'if [ ! -f "$SOURCE_DIR/../tools/build/pgo.py" ]; then echo "[ERROR] PGO対応のYaneuraOuソースが必要です (tools/build/pgo.py not found)." >&2; exit 1; fi',
-        f"mkdir -p {destination}/tools/build",
-        f'cp "$SOURCE_DIR/../tools/build/pgo.py" {destination}/tools/build/pgo.py',
+def _build_helper_setup(pgo_enabled: bool, destination: str) -> list[str]:
+    lines = []
+    if pgo_enabled:
+        lines.append(
+            'if [ ! -f "$SOURCE_DIR/../tools/build/pgo.py" ]; then echo "[ERROR] PGO対応のYaneuraOuソースが必要です (tools/build/pgo.py not found)." >&2; exit 1; fi'
+        )
+    # Makefile helpers also include NNUE architecture/dummy generators, even without PGO.
+    # Copy the directory as a unit so helpers can use their sibling files at the original paths.
+    lines += [
+        f"rm -rf {destination}/tools/build",
+        'if [ -d "$SOURCE_DIR/../tools/build" ]; then',
+        f"  mkdir -p {destination}/tools/build",
+        f'  cp -R "$SOURCE_DIR/../tools/build/." {destination}/tools/build/',
+        "fi",
     ]
+    return lines
 
 
 def _winarm_cross_setup() -> list[str]:
@@ -251,7 +259,7 @@ def _write_single_build_script(recipe: dict[str, Any], job: dict[str, Any], scri
         'mkdir -p "$WORK_DIR"',
         'rm -rf "$WORK_DIR/source"',
         'cp -r "$SOURCE_DIR" "$WORK_DIR/source"',
-        *_pgo_helper_setup(bool(job.get("pgo")), '"$WORK_DIR"'),
+        *_build_helper_setup(bool(job.get("pgo")), '"$WORK_DIR"'),
         'cd "$WORK_DIR/source"',
         'echo "[BUILD] 開始: $OUTPUT_PATH"',
         f"make clean YANEURAOU_EDITION={job['edition']}",
@@ -285,7 +293,7 @@ def _write_spsa_build_script(recipe: dict[str, Any], job: dict[str, Any], script
         'mkdir -p "$WORK_DIR"',
         'rm -rf "$WORK_DIR/source"',
         'cp -r "$SOURCE_DIR" "$WORK_DIR/source"',
-        *_pgo_helper_setup(bool(job.get("pgo")), '"$WORK_DIR"'),
+        *_build_helper_setup(bool(job.get("pgo")), '"$WORK_DIR"'),
         'cp "$TUNE_PY" "$WORK_DIR"',
         'cp "$PARAM_LIB" "$WORK_DIR"',
         'cp "$TUNE_FILE" "$WORK_DIR"',

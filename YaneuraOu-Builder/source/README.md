@@ -145,7 +145,7 @@ Release settings のテキスト欄や選択欄を右クリックすると、項
 
 PGOは生成したエンジンを実行して訓練するため、CPU targetを実行できる環境で使ってください。Windows ARMへのクロスビルドでは使用できません。BookMinerCppではPGO設定を使いません。
 
-対象のやねうら王には、更新済みの `source/Makefile` と `tools/build/pgo.py` が必要です。Builderはビルド用コピーにこの補助スクリプトも配置します。単体のmakeでも `PGO_EVAL_DIR=...` を指定して `make pgo` を実行できます。詳しい変数は、やねうら王の `tools/build/README.md` を参照してください。
+対象のやねうら王には、更新済みの `source/Makefile` と `tools/build/pgo.py` が必要です。Builderは通常ビルド・SPSAビルドでも、元リポジトリの`tools/build/`をビルド用フォルダへコピーします。NNUE/SFNNの生成スクリプトとPGOの補助スクリプトは、このコピーから実行します。単体のmakeでも `PGO_EVAL_DIR=...` を指定して `make pgo` を実行できます。詳しい変数は、やねうら王の `tools/build/README.md` を参照してください。
 
 ログタブでは `[PGO] START:` を青い背景、`[PGO] DONE:` を緑の背景、エラーを赤い背景で表示します。変更を反映するにはBuilderを再起動してスクリプトを生成し直してください。以前に生成したrunには古いスクリプトが残ります。
 

@@ -104,7 +104,7 @@ class PgoTest(unittest.TestCase):
             _write_single_build_script({'name': 'pgo'}, job, root)
             text = (root / 'pgo.sh').read_text()
             self.assertIn('"$SOURCE_DIR/../tools/build/pgo.py"', text)
-            self.assertIn('"$WORK_DIR"/tools/build/pgo.py', text)
+            self.assertIn('cp -R "$SOURCE_DIR/../tools/build/." "$WORK_DIR"/tools/build/', text)
 
 
 if __name__ == '__main__':
