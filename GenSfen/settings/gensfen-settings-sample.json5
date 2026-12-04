@@ -23,6 +23,21 @@
     // "HCPE3_POLICY_NODES": 500000,
     // "HCPE3_POLICY_MULTIPV": 30,
 
+    // 探索中に評価した局面をPSVに採集する場合。
+    // コマンドラインの --output-format search_psv でも選択できる。
+    // "OUTPUT_FORMAT": "search_psv",
+    "SEARCH_PSV_OUTPUT_DIR": "teacher",
+    "SEARCH_PSV_BASE_NAME": "searchtree",
+    "SEARCH_PSV_SAMPLE_RATE": 0.0085,
+    "SEARCH_PSV_POSITIONS_PER_ENGINE": 100000000,
+    "SEARCH_PSV_ENGINE_SETTING": [
+        {
+            "path": "C:/shogi/engine/YaneuraOu-sampler.exe",
+            "name": "sampler",
+            "multi": 1 // 並列対局数。1対局につき2プロセス、2ファイル。
+        }
+    ],
+
     "ENGINE_SETTING":
     [
         {

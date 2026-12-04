@@ -845,8 +845,10 @@ class GameMatcher:
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description="Generate shogi teacher data.")
     parser.add_argument("--positions", type=int,
-                        help="Automatically generate at least this many positions, then exit (whole games).")
+                        help="Target positions (per engine for search_psv; whole games for pack/hcpe3).")
     parser.add_argument("--loop", type=int, help="Number of separate position-limited files to generate.")
+    parser.add_argument("--output-format", choices=("pack", "hcpe3", "search_psv"),
+                        help="Override OUTPUT_FORMAT in the settings file.")
     parser.add_argument("--nodes", type=int, help="Override NODES in the settings file.")
     parser.add_argument("--multipv", type=int, help="Override MULTIPV in the settings file.")
     args = parser.parse_args(argv)
@@ -894,6 +896,21 @@ def user_input(argv=None):
     except OSError as exc:
         raise OSError(f"Cannot open start positions file: {start_path}: {exc}") from exc
     print_log(f"Start positions file found: {start_path.resolve()}")
+
+    if args.output_format is not None:
+        settings["OUTPUT_FORMAT"] = args.output_format
+        print_log(f"Command-line override: OUTPUT_FORMAT = {args.output_format}")
+
+    if str(settings.get("OUTPUT_FORMAT", "pack")).lower() == "search_psv":
+        if args.loop is not None or args.multipv is not None:
+            raise ValueError("--loop and --multipv are not supported in search_psv mode")
+        from search_psv import SampleManager
+        starts = SharedState.__new__(SharedState)
+        starts.settings = settings
+        starts.startpos_lock = Lock()
+        starts.startpos_sfens = starts.read_startpos_sfens()
+        SampleManager(settings, starts, args.positions).run()
+        return
 
     # これは全対局スレッドが同じものを指す。
     shared = SharedState(settings, args.positions, args.loop or 1)

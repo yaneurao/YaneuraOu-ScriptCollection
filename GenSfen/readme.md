@@ -224,6 +224,40 @@ HCPE3直接出力に関係する設定項目:
 
 HCPE3直接出力の`MoveVisits`は、dlshogi本体のMCTS自己対局における実訪問回数ではありません。NNUE系USIエンジンのMultiPV評価値から作った疑似的な方策分布です。
 
+## 探索中の局面をPSVに採集する
+
+やねうら王を `ENABLE_SEARCH_TREE_SAMPLING` 付きでビルドし、対応する評価関数とともに配置します。採集専用の設定を `settings/gensfen-settings.json5` に記述します。通常生成用の `ENGINE_SETTING` はそのまま残せます。
+
+```json5
+{
+    "START_SFENS_PATH": "settings/startpos-sfens.txt",
+    "MAX_GAME_PLY": 320,
+    "NODES": 1000000,
+    "OUTPUT_FORMAT": "search_psv",
+    "SEARCH_PSV_OUTPUT_DIR": "teacher",
+    "SEARCH_PSV_BASE_NAME": "searchtree",
+    "SEARCH_PSV_SAMPLE_RATE": 0.0085,
+    "SEARCH_PSV_POSITIONS_PER_ENGINE": 100000000,
+    "SEARCH_PSV_ENGINE_SETTING": [
+        { "path": "engines/sampler/YaneuraOu.exe", "name": "sampler", "multi": 16 }
+    ]
+}
+```
+
+`multi` は並列対局数です。1対局あたり2エンジンを起動し、それぞれ異なるファイルに出力します。上の例では32プロセス・32ファイル、各ファイル約1億局面です。サンプリング確率は `0 < p <= 1` です。SSH経由のエンジンはこのモードでは使えません。
+
+`OUTPUT_FORMAT` を設定するか、コマンドラインで切り替えます。採集モードは自動で対局を開始し、全ファイルが目標局面数に達すると終了します。
+
+```sh
+python GenSfen/gensfen.py --output-format search_psv
+# 各エンジンの目標を一時的に変更する場合
+python GenSfen/gensfen.py --output-format search_psv --positions 1000000
+```
+
+出力ファイル名は `ベース名-実行開始日時-連番.psv` です。既存ファイルは上書き・追記せず、未使用の連番を選びます。ファイルサイズで局面数を監視するため、目標を多少超えます。片方が先に目標に達した場合、その側の採集を停止し、もう一方が達するまで対局相手として動作します。終了時は探索を `stop` し、`bestmove` を受け取ってから `quit` して書き込みの完了を待ちます。`--loop` と `--multipv` はこのモードでは使えません。
+
+出力は1局面40バイトのPSVで、評価関数の静的評価値を格納します。`move` は0、`game_result` は不明を表す仮値として0です。実際の引き分けと区別できないため、対局結果を用いた学習にはそのまま使わないでください。必要に応じて評価値をre-evalします。
+
 ## HCPE3生成の使い方
 
 HCPE3を生成するときは、`GenSfen`フォルダをカレントディレクトリにして実行します。
