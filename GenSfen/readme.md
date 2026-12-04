@@ -226,42 +226,35 @@ HCPE3直接出力の`MoveVisits`は、dlshogi本体のMCTS自己対局におけ�
 
 ## 探索中の局面をPSVに採集する
 
-やねうら王を `ENABLE_SEARCH_TREE_SAMPLING` 付きでビルドし、対応する評価関数とともに配置します。採集専用の設定を `settings/gensfen-settings.json5` に記述します。通常生成用の `ENGINE_SETTING` はそのまま残せます。
+やねうら王を `ENABLE_SEARCH_TREE_SAMPLING` 付きでビルドし、対応する評価関数とともに配置します。`settings/genpsv-settings-sample.json5` を `settings/genpsv-settings.json5` にコピーし、採集用のエンジンや出力先を設定します。通常の `gensfen-settings.json5` とは別の設定ファイルです。
 
 ```json5
 {
     "START_SFENS_PATH": "settings/startpos-sfens.txt",
     "MAX_GAME_PLY": 320,
-    "NODES": 1000000, // 通常のpack/hcpe3用
-    "OUTPUT_FORMAT": "search_psv",
-    "SEARCH_PSV_NODES": 200000, // サンプリング用の1手あたりの探索ノード数
-    "SEARCH_PSV_OUTPUT_DIR": "teacher",
-    "SEARCH_PSV_BASE_NAME": "searchtree",
-    "SEARCH_PSV_SAMPLE_RATE": 0.0085,
-    "SEARCH_PSV_POSITIONS_PER_ENGINE": 100000000,
-    "SEARCH_PSV_ENGINE_SETTING": [
+    "NODES": 200000,
+    "OUTPUT_DIR": "teacher",
+    "BASE_NAME": "searchtree",
+    "SAMPLE_RATE": 0.0085,
+    "POSITIONS_PER_FILE": 100000000,
+    "ENGINE_SETTING": [
         { "path": "engines/sampler/YaneuraOu.exe", "name": "sampler", "multi": 16 }
     ]
 }
 ```
 
-`multi` は並列対局数です。1対局あたり2エンジンを起動し、それぞれ異なるファイルに出力します。上の例では32プロセス・32ファイル、各ファイル約1億局面です。サンプリング確率は `0 < p <= 1` です。SSH経由のエンジンはこのモードでは使えません。
-
-`OUTPUT_FORMAT` を設定するか、コマンドラインで切り替えます。採集モードは自動で対局を開始し、全ファイルが目標局面数に達すると終了します。
+`multi` は並列対局数です。1対局あたり2エンジンを起動し、それぞれ異なるファイルに出力します。サンプリング確率は `0 < p <= 1` です。SSH経由のエンジンは使えません。
 
 ```sh
-python GenSfen/gensfen.py --output-format search_psv
-# 各エンジンの目標を一時的に変更する場合
-python GenSfen/gensfen.py --output-format search_psv --positions 1000000
-# 採集用の1手あたりの探索ノード数を一時的に変更する場合
-python GenSfen/gensfen.py --output-format search_psv --nodes 300000
+# 設定ファイルの値を使う
+python GenSfen/genpsv.py
 # 各500万局面のPSVを合計100ファイル生成
-python GenSfen/gensfen.py --positions 5000000 --nodes 10000 --loop 100 --search_psv
+python GenSfen/genpsv.py --positions 5000000 --nodes 10000 --loop 100
 ```
 
-採集モードの探索ノード数には `SEARCH_PSV_NODES` を使い、通常の `NODES` とは別に設定します。開始局面には通常のgensfenと同じ `START_SFENS_PATH` を使います。YBBから末端局面と評価値による絞り込みを行いたい場合は、後述の `yanebook2startsfen.py` で開始局面集を作成してください。
+`--nodes` は採集用設定の `NODES` を上書きします。開始局面には `START_SFENS_PATH` を使います。YBBから末端局面と評価値による絞り込みを行いたい場合は、後述の `yanebook2startsfen.py` で開始局面集を作成してください。
 
-出力ファイル名は `ベース名-実行開始日時-連番.psv` です。既存ファイルは上書き・追記せず、未使用の連番を選びます。ファイルサイズで局面数を監視するため、目標を多少超えます。`--search_psv` は `--output-format search_psv` と同じです。`--loop` はファイルの総数を指定し、各ファイルが `--positions` の局面数に達するよう生成します。指定しない場合はエンジンごとに1ファイル生成します。生成するファイルが残っていれば、目標に達したエンジンは新しいファイルへ切り替えます。割り当てるファイルがなくなった側は採集を停止し、対局相手が終了するまで動作します。終了時は探索を `stop` し、`bestmove` を受け取ってから `quit` して書き込みの完了を待ちます。`--multipv` はこのモードでは使えません。
+出力ファイル名は `ベース名-実行開始日時-連番.psv` です。既存ファイルは上書き・追記せず、未使用の連番を選びます。ファイルサイズで局面数を監視するため、目標を多少超えます。`--loop` はファイルの総数を指定し、各ファイルが `--positions` の局面数に達するよう生成します。指定しない場合はエンジンごとに1ファイル生成します。目標に達したエンジンは、生成するファイルが残っていれば新しいファイルへ切り替えます。割り当てるファイルがなくなった側は採集を停止し、対局相手が終了するまで動作します。終了時は探索を `stop` し、`bestmove` を受け取ってから `quit` して書き込みの完了を待ちます。
 
 出力は1局面40バイトのPSVで、評価関数の静的評価値を格納します。`move` は0、`game_result` は不明を表す仮値として0です。実際の引き分けと区別できないため、対局結果を用いた学習にはそのまま使わないでください。必要に応じて評価値をre-evalします。
 

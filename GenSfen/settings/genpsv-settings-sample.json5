@@ -1,0 +1,17 @@
+{
+    // 対局開始局面集。通常のgensfenと同様にtxt / ybbを指定できる。
+    "START_SFENS_PATH": "settings/startpos-sfens.txt",
+    "MAX_GAME_PLY": 320,
+    // 採集時の1手あたりの探索ノード数。
+    "NODES": 1000000,
+    "OUTPUT_DIR": "teacher",
+    "BASE_NAME": "searchtree",
+    // 評価関数呼び出し時の抽出確率。
+    "SAMPLE_RATE": 0.0085,
+    // --positions省略時のファイルごとの目標局面数。
+    "POSITIONS_PER_FILE": 100000000,
+    // multiは並列対局数。1対局につき2プロセス。
+    "ENGINE_SETTING": [
+        { "path": "C:/shogi/engine/YaneuraOu-sampler.exe", "name": "sampler", "multi": 1 }
+    ]
+}

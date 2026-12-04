@@ -845,12 +845,9 @@ class GameMatcher:
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description="Generate shogi teacher data.")
     parser.add_argument("--positions", type=int,
-                        help="Target positions (per engine for search_psv; whole games for pack/hcpe3).")
+                        help="Automatically generate at least this many positions, then exit (whole games).")
     parser.add_argument("--loop", type=int, help="Number of separate position-limited files to generate.")
-    parser.add_argument("--output-format", choices=("pack", "hcpe3", "search_psv"),
-                        help="Override OUTPUT_FORMAT in the settings file.")
-    parser.add_argument("--search_psv", action="store_true", help="Generate search-tree PSV files.")
-    parser.add_argument("--nodes", type=int, help="Override NODES (or SEARCH_PSV_NODES in search_psv mode).")
+    parser.add_argument("--nodes", type=int, help="Override NODES in the settings file.")
     parser.add_argument("--multipv", type=int, help="Override MULTIPV in the settings file.")
     args = parser.parse_args(argv)
     for name in ("positions", "nodes", "multipv", "loop"):
@@ -859,8 +856,6 @@ def parse_args(argv=None):
             parser.error(f"--{name} must be a positive integer")
     if args.loop is not None and args.positions is None:
         parser.error("--loop requires --positions")
-    if args.search_psv and args.output_format not in (None, "search_psv"):
-        parser.error("--search_psv conflicts with --output-format")
     return args
 
 
@@ -885,17 +880,11 @@ def user_input(argv=None):
     with open(SETTING_JSON_PATH, "r", encoding="utf-8") as f:
         settings = json5.load(f)
 
-    if args.search_psv or args.output_format is not None:
-        settings["OUTPUT_FORMAT"] = "search_psv" if args.search_psv else args.output_format
-        print_log(f"Command-line override: OUTPUT_FORMAT = {settings['OUTPUT_FORMAT']}")
-    sampling = str(settings.get("OUTPUT_FORMAT", "pack")).lower() == "search_psv"
-    if args.nodes is not None:
-        node_key = "SEARCH_PSV_NODES" if sampling else "NODES"
-        settings[node_key] = args.nodes
-        print_log(f"Command-line override: {node_key} = {args.nodes}")
-    if args.multipv is not None:
-        settings["MULTIPV"] = args.multipv
-        print_log(f"Command-line override: MULTIPV = {args.multipv}")
+    for name in ("nodes", "multipv"):
+        value = getattr(args, name)
+        if value is not None:
+            settings[name.upper()] = value
+            print_log(f"Command-line override: {name.upper()} = {value}")
 
     # エンジンを起動する前に開始局面ファイルを確認する。
     start_path = Path(settings["START_SFENS_PATH"])
@@ -905,17 +894,6 @@ def user_input(argv=None):
     except OSError as exc:
         raise OSError(f"Cannot open start positions file: {start_path}: {exc}") from exc
     print_log(f"Start positions file found: {start_path.resolve()}")
-
-    if sampling:
-        if args.multipv is not None:
-            raise ValueError("--multipv is not supported in search_psv mode")
-        from search_psv import SampleManager
-        starts = SharedState.__new__(SharedState)
-        starts.settings = settings
-        starts.startpos_lock = Lock()
-        starts.startpos_sfens = starts.read_startpos_sfens()
-        SampleManager(settings, starts, args.positions, args.loop).run()
-        return
 
     # これは全対局スレッドが同じものを指す。
     shared = SharedState(settings, args.positions, args.loop or 1)

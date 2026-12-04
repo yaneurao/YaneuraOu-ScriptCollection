@@ -155,15 +155,15 @@ class SampleMatch:
 
 class SampleManager:
     def __init__(self, settings, starts, positions=None, loop_count=None):
-        self.nodes = int(settings['SEARCH_PSV_NODES'])
+        self.nodes = int(settings['NODES'])
         self.max_ply = int(settings['MAX_GAME_PLY'])
-        self.target = int(positions if positions is not None else settings['SEARCH_PSV_POSITIONS_PER_ENGINE'])
-        self.rate = float(settings['SEARCH_PSV_SAMPLE_RATE'])
+        self.target = int(positions if positions is not None else settings['POSITIONS_PER_FILE'])
+        self.rate = float(settings['SAMPLE_RATE'])
         if self.nodes <= 0 or self.target <= 0 or not math.isfinite(self.rate) or not 0 < self.rate <= 1:
-            raise ValueError('SEARCH_PSV_NODES and SEARCH_PSV_POSITIONS_PER_ENGINE must be positive; SEARCH_PSV_SAMPLE_RATE must be in (0, 1]')
-        self.definitions = settings['SEARCH_PSV_ENGINE_SETTING']
+            raise ValueError('NODES and POSITIONS_PER_FILE must be positive; SAMPLE_RATE must be in (0, 1]')
+        self.definitions = settings['ENGINE_SETTING']
         if not self.definitions:
-            raise ValueError('SEARCH_PSV_ENGINE_SETTING must not be empty')
+            raise ValueError('ENGINE_SETTING must not be empty')
         for definition in self.definitions:
             if definition['path'].lstrip().lower().startswith('ssh'):
                 raise ValueError('search_psv does not support SSH engines')
@@ -174,11 +174,11 @@ class SampleManager:
             raise ValueError('loop count must be positive')
         self.output_files = []
         self.output_lock = threading.Lock()
-        self.directory = Path(settings['SEARCH_PSV_OUTPUT_DIR']).resolve()
+        self.directory = Path(settings['OUTPUT_DIR']).resolve()
         self.directory.mkdir(parents=True, exist_ok=True)
-        self.basename = settings['SEARCH_PSV_BASE_NAME']
+        self.basename = settings['BASE_NAME']
         if not self.basename or self.basename in ('.', '..') or Path(self.basename).name != self.basename or '/' in self.basename or '\\' in self.basename:
-            raise ValueError('SEARCH_PSV_BASE_NAME must be a simple filename')
+            raise ValueError('BASE_NAME must be a simple filename')
         self.timestamp = datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
         self.next_number = 1
         self.starts = starts

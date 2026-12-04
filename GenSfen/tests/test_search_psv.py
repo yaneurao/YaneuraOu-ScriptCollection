@@ -6,15 +6,16 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import gensfen  # loads CommonLib into sys.path
+import genpsv
 from search_psv import SampleManager, RECORD_BYTES
 
 
 class SearchPsvTest(unittest.TestCase):
     def settings(self, directory):
-        return {'NODES': 9000, 'SEARCH_PSV_NODES': 100, 'MAX_GAME_PLY': 320,
-                'SEARCH_PSV_POSITIONS_PER_ENGINE': 10, 'SEARCH_PSV_SAMPLE_RATE': .1,
-                'SEARCH_PSV_ENGINE_SETTING': [{'path': '/tmp/engine', 'name': 'test', 'multi': 1}],
-                'SEARCH_PSV_OUTPUT_DIR': directory, 'SEARCH_PSV_BASE_NAME': 'sample'}
+        return {'NODES': 100, 'MAX_GAME_PLY': 320,
+                'POSITIONS_PER_FILE': 10, 'SAMPLE_RATE': .1,
+                'ENGINE_SETTING': [{'path': '/tmp/engine', 'name': 'test', 'multi': 1}],
+                'OUTPUT_DIR': directory, 'BASE_NAME': 'sample'}
 
     def test_unique_names_and_record_count(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -33,16 +34,16 @@ class SearchPsvTest(unittest.TestCase):
 
     def test_reject_invalid_settings_before_launch(self):
         with tempfile.TemporaryDirectory() as directory:
-            for field, value in [('SEARCH_PSV_SAMPLE_RATE', float('nan')),
-                                 ('SEARCH_PSV_SAMPLE_RATE', 0),
-                                 ('SEARCH_PSV_POSITIONS_PER_ENGINE', 0),
-                                 ('SEARCH_PSV_BASE_NAME', '../sample')]:
+            for field, value in [('SAMPLE_RATE', float('nan')),
+                                 ('SAMPLE_RATE', 0),
+                                 ('POSITIONS_PER_FILE', 0),
+                                 ('BASE_NAME', '../sample')]:
                 settings = self.settings(directory)
                 settings[field] = value
                 with self.subTest(field=field, value=value), self.assertRaises(ValueError):
                     SampleManager(settings, None)
             settings = self.settings(directory)
-            settings['SEARCH_PSV_ENGINE_SETTING'][0]['path'] = 'ssh server engine'
+            settings['ENGINE_SETTING'][0]['path'] = 'ssh server engine'
             with self.assertRaisesRegex(ValueError, 'SSH'):
                 SampleManager(settings, None)
 
@@ -54,16 +55,25 @@ class SearchPsvTest(unittest.TestCase):
             self.assertIsNone(files[3])
             self.assertEqual(len(set(files[:3])), 3)
 
-    def test_search_psv_flag_and_loop(self):
-        args = gensfen.parse_args(['--positions', '5000000', '--nodes', '10000',
-                                   '--loop', '100', '--search_psv'])
-        self.assertTrue(args.search_psv)
+    def test_sample_settings_are_separate(self):
+        import json5
+        settings_dir = Path(__file__).resolve().parents[1] / 'settings'
+        with (settings_dir / 'genpsv-settings-sample.json5').open(encoding='utf-8') as f:
+            sampling = json5.load(f)
+        with (settings_dir / 'gensfen-settings-sample.json5').open(encoding='utf-8') as f:
+            normal = json5.load(f)
+        self.assertIn('SAMPLE_RATE', sampling)
+        self.assertIn('ENGINE_SETTING', sampling)
+        self.assertNotIn('SAMPLE_RATE', normal)
+        self.assertNotIn('SEARCH_PSV_ENGINE_SETTING', normal)
+
+    def test_genpsv_command_line(self):
+        args = genpsv.parse_args(['--positions', '5000000', '--nodes', '10000', '--loop', '100'])
         self.assertEqual((args.positions, args.nodes, args.loop), (5000000, 10000, 100))
 
-    def test_command_line_format(self):
-        args = gensfen.parse_args(['--output-format', 'search_psv', '--positions', '100'])
-        self.assertEqual(args.output_format, 'search_psv')
-        self.assertEqual(args.positions, 100)
+    def test_gensfen_rejects_removed_sampling_flag(self):
+        with patch('sys.stderr'), self.assertRaises(SystemExit):
+            gensfen.parse_args(['--search_psv'])
 
 
 if __name__ == '__main__':
