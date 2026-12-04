@@ -255,11 +255,13 @@ python GenSfen/gensfen.py --output-format search_psv
 python GenSfen/gensfen.py --output-format search_psv --positions 1000000
 # 採集用の1手あたりの探索ノード数を一時的に変更する場合
 python GenSfen/gensfen.py --output-format search_psv --nodes 300000
+# 各500万局面のPSVを合計100ファイル生成
+python GenSfen/gensfen.py --positions 5000000 --nodes 10000 --loop 100 --search_psv
 ```
 
 採集モードの探索ノード数には `SEARCH_PSV_NODES` を使い、通常の `NODES` とは別に設定します。開始局面には通常のgensfenと同じ `START_SFENS_PATH` を使います。YBBから末端局面と評価値による絞り込みを行いたい場合は、後述の `yanebook2startsfen.py` で開始局面集を作成してください。
 
-出力ファイル名は `ベース名-実行開始日時-連番.psv` です。既存ファイルは上書き・追記せず、未使用の連番を選びます。ファイルサイズで局面数を監視するため、目標を多少超えます。片方が先に目標に達した場合、その側の採集を停止し、もう一方が達するまで対局相手として動作します。終了時は探索を `stop` し、`bestmove` を受け取ってから `quit` して書き込みの完了を待ちます。`--loop` と `--multipv` はこのモードでは使えません。
+出力ファイル名は `ベース名-実行開始日時-連番.psv` です。既存ファイルは上書き・追記せず、未使用の連番を選びます。ファイルサイズで局面数を監視するため、目標を多少超えます。`--search_psv` は `--output-format search_psv` と同じです。`--loop` はファイルの総数を指定し、各ファイルが `--positions` の局面数に達するよう生成します。指定しない場合はエンジンごとに1ファイル生成します。生成するファイルが残っていれば、目標に達したエンジンは新しいファイルへ切り替えます。割り当てるファイルがなくなった側は採集を停止し、対局相手が終了するまで動作します。終了時は探索を `stop` し、`bestmove` を受け取ってから `quit` して書き込みの完了を待ちます。`--multipv` はこのモードでは使えません。
 
 出力は1局面40バイトのPSVで、評価関数の静的評価値を格納します。`move` は0、`game_result` は不明を表す仮値として0です。実際の引き分けと区別できないため、対局結果を用いた学習にはそのまま使わないでください。必要に応じて評価値をre-evalします。
 

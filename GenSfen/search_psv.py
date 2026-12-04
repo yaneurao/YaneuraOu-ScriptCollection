@@ -18,7 +18,7 @@ class SampleEngine(Engine):
         self.searching = False
         self.stop_sent = False
         self.output = output
-        self.sample_enabled = True
+        self.sample_enabled = output is not None
         super().__init__(path, thread_id)
         try:
             self.send_usi('usi')
@@ -33,8 +33,9 @@ class SampleEngine(Engine):
             missing = {'SearchTreeSampleFile', 'SearchTreeSampleRate'} - options
             if missing:
                 raise ValueError(f'{path}: sampling options not available: {", ".join(sorted(missing))}')
-            self.send_usi(f'setoption name SearchTreeSampleFile value {output}')
-            self.send_usi(f'setoption name SearchTreeSampleRate value {rate}')
+            if output is not None:
+                self.send_usi(f'setoption name SearchTreeSampleFile value {output}')
+            self.send_usi(f'setoption name SearchTreeSampleRate value {rate if output is not None else 0}')
             self.send_usi('setoption name MultiPV value 1')
             self.isready()
         except BaseException:
@@ -118,8 +119,15 @@ class SampleMatch:
                     engine.send_usi('usinewgame')
                 while not self.manager.stop.is_set():
                     for engine in self.engines:
-                        if self.manager.reached(engine):
+                        if engine.sample_enabled and self.manager.reached(engine):
                             engine.disable_sampling()
+                            output = self.manager.output_path()
+                            if output is not None:
+                                engine.send_usi(f'setoption name SearchTreeSampleFile value {output}')
+                                engine.send_usi(f'setoption name SearchTreeSampleRate value {self.manager.rate}')
+                                engine.output = output
+                                engine.sample_enabled = True
+                                print_log(f'output psv file: {output}')
                     if all(not engine.sample_enabled for engine in self.engines):
                         break
                     if repetition_game_result(board) is not None or board.move_number > self.manager.max_ply:
@@ -146,7 +154,7 @@ class SampleMatch:
 
 
 class SampleManager:
-    def __init__(self, settings, starts, positions=None):
+    def __init__(self, settings, starts, positions=None, loop_count=None):
         self.nodes = int(settings['SEARCH_PSV_NODES'])
         self.max_ply = int(settings['MAX_GAME_PLY'])
         self.target = int(positions if positions is not None else settings['SEARCH_PSV_POSITIONS_PER_ENGINE'])
@@ -161,6 +169,11 @@ class SampleManager:
                 raise ValueError('search_psv does not support SSH engines')
             if not isinstance(definition['multi'], int) or isinstance(definition['multi'], bool) or definition['multi'] <= 0:
                 raise ValueError('engine multi must be a positive number of games')
+        self.file_limit = loop_count if loop_count is not None else 2 * sum(d['multi'] for d in self.definitions)
+        if self.file_limit <= 0:
+            raise ValueError('loop count must be positive')
+        self.output_files = []
+        self.output_lock = threading.Lock()
         self.directory = Path(settings['SEARCH_PSV_OUTPUT_DIR']).resolve()
         self.directory.mkdir(parents=True, exist_ok=True)
         self.basename = settings['SEARCH_PSV_BASE_NAME']
@@ -181,15 +194,19 @@ class SampleManager:
             return self.starts.get_next_startpos_sfen()
 
     def output_path(self):
-        while True:
-            path = self.directory / f'{self.basename}-{self.timestamp}-{self.next_number:04d}.psv'
-            self.next_number += 1
-            try:
-                with path.open('xb'):
-                    pass
-                return path
-            except FileExistsError:
-                continue
+        with self.output_lock:
+            if len(self.output_files) >= self.file_limit:
+                return None
+            while True:
+                path = self.directory / f'{self.basename}-{self.timestamp}-{self.next_number:04d}.psv'
+                self.next_number += 1
+                try:
+                    with path.open('xb'):
+                        pass
+                    self.output_files.append(path)
+                    return path
+                except FileExistsError:
+                    continue
 
     def reached(self, engine):
         return engine.output.stat().st_size >= self.target * RECORD_BYTES
@@ -201,14 +218,18 @@ class SampleManager:
         self.stop.set()
 
     def run(self):
+        completed = False
         try:
             # 全エンジンのUSIオプションを確認してから対局を開始する。
             for definition in self.definitions:
                 for _ in range(definition['multi']):
+                    if len(self.output_files) >= self.file_limit:
+                        break
                     pair = []
                     for _ in range(2):
                         path = self.output_path()
-                        print_log(f'output psv file: {path}')
+                        if path is not None:
+                            print_log(f'output psv file: {path}')
                         engine = SampleEngine(definition['path'], len(self.engines), path, self.rate)
                         self.engines.append(engine)
                         pair.append(engine)
@@ -220,6 +241,7 @@ class SampleManager:
                     if self.stop.is_set() or (engine.sample_enabled and self.reached(engine)):
                         engine.stop_search()
                 time.sleep(0.2)
+            completed = self.error is None and not self.stop.is_set()
         except KeyboardInterrupt:
             print_log('Interrupted; stopping searches and flushing PSV files.')
             self.stop.set()
@@ -239,10 +261,14 @@ class SampleManager:
             for engine in self.engines:
                 if engine.engine.poll() is None:
                     engine.close()
-            for engine in self.engines:
-                size = engine.output.stat().st_size
+            if completed and len(self.output_files) != self.file_limit:
+                self.fail(ValueError('PSV file count did not reach the requested total'))
+            for path in self.output_files:
+                size = path.stat().st_size
+                if completed and size < self.target * RECORD_BYTES:
+                    self.fail(ValueError(f'PSV file did not reach the requested position count: {path}'))
                 if size % RECORD_BYTES:
-                    self.fail(ValueError(f'PSV file size is not a multiple of {RECORD_BYTES}: {engine.output}'))
-                print_log(f'output psv: {engine.output} ({size // RECORD_BYTES:,} positions)')
+                    self.fail(ValueError(f'PSV file size is not a multiple of {RECORD_BYTES}: {path}'))
+                print_log(f'output psv: {path} ({size // RECORD_BYTES:,} positions)')
         if self.error is not None:
             raise RuntimeError('search_psv generation failed') from self.error

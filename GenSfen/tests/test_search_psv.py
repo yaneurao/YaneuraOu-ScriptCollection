@@ -46,6 +46,20 @@ class SearchPsvTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'SSH'):
                 SampleManager(settings, None)
 
+    def test_loop_allocates_exact_total_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager = SampleManager(self.settings(directory), None, positions=5, loop_count=3)
+            files = [manager.output_path() for _ in range(4)]
+            self.assertTrue(all(files[:3]))
+            self.assertIsNone(files[3])
+            self.assertEqual(len(set(files[:3])), 3)
+
+    def test_search_psv_flag_and_loop(self):
+        args = gensfen.parse_args(['--positions', '5000000', '--nodes', '10000',
+                                   '--loop', '100', '--search_psv'])
+        self.assertTrue(args.search_psv)
+        self.assertEqual((args.positions, args.nodes, args.loop), (5000000, 10000, 100))
+
     def test_command_line_format(self):
         args = gensfen.parse_args(['--output-format', 'search_psv', '--positions', '100'])
         self.assertEqual(args.output_format, 'search_psv')
