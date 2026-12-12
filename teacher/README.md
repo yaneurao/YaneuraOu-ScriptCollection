@@ -127,6 +127,14 @@ shuffled_hcpe3/mixed-manifest.tsv
 | `--tmp-dir` | 出力フォルダ | 一時bucketファイルの作成先。 |
 | `--keep-temp` | off | 一時bucketファイルを削除せず残す。 |
 
+`--seed` を省略すると、毎回固定の `0` が使われます。同じ入力ファイルとその順序、同じオプション、同じ実行環境であれば、再実行しても同じ順序にシャッフルされます。結果を再現したいときは同じseedを使い、異なる順序にしたいときは `--seed 1`、次回は `--seed 2` のように変更してください。これはHCPE出力（`--output-format hcpe`）にも共通です。
+
+```bat
+py teacher/concat_hcpe3_round_robin.py --source 入力フォルダ --output 出力フォルダ --shuffle-positions --split 10 --output-format hcpe --seed 1
+```
+
+別のseedで再実行するときは別の出力フォルダを指定するか、既存の出力を上書きしてよければ `--force` を指定します。`--shuffle-positions` を付けない場合、round-robinは入力の比率に従って決まった順序で混ぜる処理で、乱数シャッフルではありません。
+
 注意点:
 
 - 出力HCPE3は、各recordの `moveNum` が1の局面単位HCPE3です。DeepLearningShogiのHCPE3ローダからは通常のHCPE3として読めます。
@@ -662,6 +670,7 @@ python teacher/concat_hcpe3_round_robin.py `
 - 入力形式は拡張子で判別します。フォルダ指定も可能で、このモードでは省略時に `*.hcpe*` を列挙します。`--pattern` で絞り込めます。
 - HCPEはそのまま、HCPE3は盤面・selectedMove16・eval・勝敗をHCPEに変換します。候補手数0の局面は出力しませんが、盤面を進めるために指し手を使用します。勝敗は先後の絶対結果のまま保持します。
 - 候補手が複数あるHCPE3局面は、分布情報を失うためエラーにします。MultiPV 1で生成した教師を対象にしてください。
+- `--seed` の既定値は固定の `0` です。同じ条件なら同じ順序になり、異なる順序にしたい場合は `--seed` の値を変えます。詳しくは上の「HCPE3フォルダを局面単位でオフメモリshuffleする」を参照してください。
 - `--shuffle-positions` は入力元をまたいで局面をシャッフルします。既存の一時バケット方式を使い、一度に読み込むのは1バケットです。全局面をRAMに載せませんが、一時ディスク容量が必要です。
 - `--split 5` は局面数の差が最大1になる5ファイルを生成します。出力名は `mixed-00001.hcpe` などです。フォルダ名によって出力形式が変わることはありません。
 - `--split` を省略すると `--positions` 単位で分割します。HCPE出力では `--max-output-size` と `--max-outputs` は使用できません。シャッフルを指定しない場合もHCPEへの変換は可能です。
