@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import http.client
 import json
+import unicodedata
 import uuid
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
@@ -55,8 +56,25 @@ def engine_group_name(engine_name: str, edition: str, variant: str) -> str:
     if not engine_name or not edition or not variant:
         raise ValueError("ShogiZone engine name, edition and variant are required.")
     name = f"{engine_name}-{edition}-{variant}"
-    if len(name) > 80 or name != name.strip() or name.endswith('.') or any(ord(c) < 32 or c in '/\\:*?"<>|' for c in name):
-        raise ValueError(f"Invalid ShogiZone engine name: {name}")
+    problems = []
+    if len(name) > 80:
+        problems.append(f"名前が{len(name)}文字です。ShogiZoneの上限は80文字です。"
+                        "Engine name、Edition、Variantを合わせた長さを短くしてください。")
+    invalid = sorted(set(c for c in name if c in '/\\:*?"<>|'))
+    if invalid:
+        problems.append("フォルダ名に使えない文字が含まれています: " + " ".join(invalid))
+    if any(unicodedata.category(c) == "Cc" for c in name):
+        problems.append("改行やタブなどの制御文字を含めることはできません。")
+    if name != name.strip():
+        problems.append("名前の先頭または末尾に空白を含めることはできません。")
+    if name.endswith('.'):
+        problems.append("名前の末尾にピリオドを使用することはできません。")
+    reserved = {"CON", "PRN", "AUX", "NUL"} | {f"COM{i}" for i in range(1, 10)} | {f"LPT{i}" for i in range(1, 10)}
+    if name.split('.', 1)[0].upper() in reserved:
+        problems.append("Windowsの予約名はフォルダ名に使用できません。")
+    if problems:
+        raise ValueError("ShogiZoneのエンジン名を登録できません。\n"
+                         + "\n".join(problems) + f"\n生成された名前: {name!r}")
     return name
 
 

@@ -9,7 +9,7 @@ import unittest
 from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from lib.shogizone import check_connection, collect_artifact_groups, collect_artifacts, upload_artifact
+from lib.shogizone import check_connection, collect_artifact_groups, collect_artifacts, engine_group_name, upload_artifact
 
 
 class UploadTest(unittest.TestCase):
@@ -38,6 +38,26 @@ class UploadTest(unittest.TestCase):
         groups = collect_artifact_groups(self.root, 'YaneuraOu V980')
         self.assertEqual(set(groups), {'YaneuraOu V980-MATERIAL-Git', 'YaneuraOu V980-MATERIAL-DEV'})
         self.assertEqual(groups['YaneuraOu V980-MATERIAL-Git'][0][1:], ('x64', 'AVX2'))
+
+    def test_engine_name_length_error_includes_actual_and_limit(self):
+        name = 'A' * 77
+        with self.assertRaises(ValueError) as error:
+            engine_group_name(name, 'E', 'V')
+        self.assertIn('81文字', str(error.exception))
+        self.assertIn('80文字', str(error.exception))
+        self.assertIn(name + '-E-V', str(error.exception))
+        self.assertEqual(len(engine_group_name('A' * 76, 'E', 'V')), 80)
+
+    def test_engine_name_error_identifies_invalid_characters_and_other_reasons(self):
+        for value, reason in [('name:bad', ':'), ('name/dir', '/'), ('name\n', '制御文字'),
+                              ('name', '末尾にピリオド'), ('CON.txt', '予約名')]:
+            variant = 'v.' if reason == '末尾にピリオド' else 'v'
+            if reason == '制御文字':
+                value = 'na\nme'
+            with self.subTest(reason=reason), self.assertRaises(ValueError) as error:
+                engine_group_name(value, 'ed', variant)
+            self.assertIn(reason, str(error.exception))
+            self.assertIn('生成された名前', str(error.exception))
 
     def test_missing_artifact_stops_before_upload(self):
         self.plan([self.job, dict(self.job, artifact='missing.exe')])
