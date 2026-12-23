@@ -9,6 +9,7 @@ import uuid
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
+_ENGINE_NAME_LIMIT = 128
 _ARCHES = {"win64": "x64", "win32": "x86", "winarm": "ARM64"}
 
 
@@ -57,8 +58,8 @@ def engine_group_name(engine_name: str, edition: str, variant: str) -> str:
         raise ValueError("ShogiZone engine name, edition and variant are required.")
     name = f"{engine_name}-{edition}-{variant}"
     problems = []
-    if len(name) > 80:
-        problems.append(f"名前が{len(name)}文字です。ShogiZoneの上限は80文字です。"
+    if len(name) > _ENGINE_NAME_LIMIT:
+        problems.append(f"名前が{len(name)}文字です。ShogiZoneの上限は{_ENGINE_NAME_LIMIT}文字です。"
                         "Engine name、Edition、Variantを合わせた長さを短くしてください。")
     invalid = sorted(set(c for c in name if c in '/\\:*?"<>|'))
     if invalid:

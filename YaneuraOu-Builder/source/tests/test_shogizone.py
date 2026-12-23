@@ -40,13 +40,13 @@ class UploadTest(unittest.TestCase):
         self.assertEqual(groups['YaneuraOu V980-MATERIAL-Git'][0][1:], ('x64', 'AVX2'))
 
     def test_engine_name_length_error_includes_actual_and_limit(self):
-        name = 'A' * 77
+        name = '飛' * 125
         with self.assertRaises(ValueError) as error:
             engine_group_name(name, 'E', 'V')
-        self.assertIn('81文字', str(error.exception))
-        self.assertIn('80文字', str(error.exception))
+        self.assertIn('129文字', str(error.exception))
+        self.assertIn('128文字', str(error.exception))
         self.assertIn(name + '-E-V', str(error.exception))
-        self.assertEqual(len(engine_group_name('A' * 76, 'E', 'V')), 80)
+        self.assertEqual(len(engine_group_name('飛' * 124, 'E', 'V')), 128)
 
     def test_engine_name_error_identifies_invalid_characters_and_other_reasons(self):
         for value, reason in [('name:bad', ':'), ('name/dir', '/'), ('name\n', '制御文字'),
