@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 
-DEFAULT_DLSHOGI_DIR = Path(r"C:\shogi\DeepLearningShogi")
+DEFAULT_DLSHOGI_DIR = Path(__file__).resolve().parents[2] / "DeepLearningShogi"
 DEFAULT_TRAIN_DIR = Path(r"C:\shogi\teacher\yane-distill")
 DEFAULT_TEST_DATA = Path(
     r"C:\shogi\teacher\test\test20231010_fg2021_dls5_ryfc20_ev8250k825.hcpe"
@@ -1232,7 +1232,8 @@ def main() -> None:
         default="train",
         help="Use legacy dlshogi.train or PyTorch Lightning dlshogi.ptl.",
     )
-    parser.add_argument("--dlshogi_dir", type=Path, default=DEFAULT_DLSHOGI_DIR)
+    parser.add_argument("--dlshogi-dir", "--dlshogi_dir", type=Path, default=DEFAULT_DLSHOGI_DIR,
+                        help="DeepLearningShogi checkout (default: %(default)s)")
     parser.add_argument("--train_dir", type=Path, default=DEFAULT_TRAIN_DIR)
     parser.add_argument("--test_data", type=Path, default=DEFAULT_TEST_DATA)
     parser.add_argument(
@@ -1444,6 +1445,9 @@ def main() -> None:
         log_target = args.out_dir.resolve() if args.out_dir else make_out_dir(model_root, args.network)
         show_train_log([log_target], teacher_root=train_dir.parent)
         return
+
+    if not (dlshogi_dir / "dlshogi").is_dir():
+        parser.error(f"Missing dlshogi package in {dlshogi_dir}. Set --dlshogi-dir to the DeepLearningShogi checkout.")
 
     teacher_files = collect_teacher_files(train_dir)
     if not teacher_files:

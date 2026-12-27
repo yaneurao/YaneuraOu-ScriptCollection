@@ -18,7 +18,9 @@ py trainer/grid_search.py `
 
 # trainer.py
 
-`trainer.py` は、`C:\shogi\DeepLearningShogi` の `dlshogi.train` または `dlshogi.ptl` を、教師ファイル1個ずつ呼び出して学習を進めるためのラッパーです。
+`trainer.py` は、`dlshogi.train` または `dlshogi.ptl` を、教師ファイル1個ずつ呼び出して学習を進めるためのラッパーです。
+
+既定では起動場所に関係なく、`YaneuraOu-ScriptCollection` と同じ親ディレクトリにある `DeepLearningShogi` を使います。別の場所に置く場合は、`grid_search.py` と `trainer.py` のどちらでも `--dlshogi-dir D:\repos\DeepLearningShogi` のように指定できます。`--dlshogi_dir` も使用できます。
 
 既定では `C:\shogi\teacher\yane-distill` にある `*.hcpe` / `*.hcpe3` をすべて使い、`exp___i20x256` を bfloat16 で学習します。
 
@@ -68,7 +70,7 @@ grid searchでは、通常の学習引数に次を追加して比較できます
 ## 既定値
 
 ```txt
-dlshogi_dir  = C:\shogi\DeepLearningShogi
+dlshogi_dir  = <YaneuraOu-ScriptCollection の親ディレクトリ>\DeepLearningShogi
 train_dir    = C:\shogi\teacher\yane-distill
 model_root   = C:\shogi\model
 network      = exp___i20x256

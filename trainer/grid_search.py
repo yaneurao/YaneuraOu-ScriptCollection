@@ -92,6 +92,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--checkpoint", type=Path,
                         help="Initial model checkpoint. Omit to train from scratch.")
     parser.add_argument("--train-dir", type=Path)
+    parser.add_argument('--dlshogi-dir', '--dlshogi_dir', type=Path,
+                        help='DeepLearningShogi checkout (default: alongside YaneuraOu-ScriptCollection).')
     parser.add_argument('--test-data', type=Path, help='Validation HCPE file (defaults to trainer setting).')
     parser.add_argument("--network")
     parser.add_argument("--model-root", type=Path, required=True)
@@ -407,6 +409,7 @@ def append_optional_trainer_args(args: argparse.Namespace, command: list[str]) -
         ("hcpe_val_lambda", "--hcpe_val_lambda"),
         ("hcpe3_val_lambda", "--hcpe3_val_lambda"),
         ("gpu", "--gpu"),
+        ('dlshogi_dir', '--dlshogi_dir'),
         ('test_data', '--test_data'),
         ('optimizer', '--optimizer'),
         ('weight_decay', '--weight_decay'),
