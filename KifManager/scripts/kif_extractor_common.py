@@ -476,6 +476,16 @@ def extracted_archive_roots(
     tmp_root_exists = tmp_root.exists()
     tmp_root.mkdir(parents=True, exist_ok=True)
     work_dir = Path(tempfile.mkdtemp(prefix="kif-extractor-archives-", dir=tmp_root))
+    # WindowsのMAX_PATHを超えるアーカイブ内の棋譜名も、走査・削除まで同じパスで扱う。
+    if os.name == "nt":
+        absolute = str(work_dir.absolute())
+        if absolute.startswith("\\\\?\\"):
+            pass
+        elif absolute.startswith("\\\\"):
+            absolute = "\\\\?\\UNC\\" + absolute[2:]
+        else:
+            absolute = "\\\\?\\" + absolute
+        work_dir = Path(absolute)
     (work_dir / ARCHIVE_WORKDIR_MARKER).touch()
 
     roots: list[Path] = []
