@@ -85,3 +85,48 @@ class LegacyKifuTests(unittest.TestCase):
                 path.write_text(text.replace(old, new), encoding='cp932')
                 with self.assertRaises(extractor.ParseError):
                     extractor.parse_games(path)
+
+    def test_legacy_csa_drop_and_final_placeholder(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'legacy.csa'
+            opening = 'N+Alice\nN-Bob\nPI\n+\n+7776FU, T1\n-3334FU\n+8822UM\n-3122GI\n'
+            path.write_text(opening + '+045KA\n-0000OU\nT0\n')
+            game, = extractor.parse_csa(path)
+            self.assertEqual(game.moves, ['7g7f', '3c3d', '8h2b+', '3a2b', 'B*4e'])
+            self.assertIsNone(game.winner)
+            self.assertFalse(game.draw)
+            for invalid in ('+045HI', '-045KA', '+0000OU\n-8384FU'):
+                path.write_text(opening + invalid + '\n%TORYO\n')
+                with self.assertRaises(extractor.ParseError):
+                    extractor.parse_csa(path)
+
+    def test_legacy_csa_missing_turn_requires_known_position(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'game.csa'
+            board = extractor.cshogi.Board().csa_pos().splitlines()[:-1]
+            for position in ('PI', '\n'.join(board).replace('*', ' ') + '\nP+\nP-'):
+                path.write_text(f'N+Alice\nN-Bob\n{position}\n+7776FU\n-3334FU\n%TORYO\n')
+                game, = extractor.parse_csa(path)
+                self.assertEqual(game.moves, ['7g7f', '3c3d'])
+            path.write_text('N+Alice\nN-Bob\nPI82HI\n+7776FU\n%TORYO\n')
+            with self.assertRaisesRegex(extractor.ParseError, 'missing CSA turn'):
+                extractor.parse_csa(path, allow_non_startpos=True)
+
+    def test_legacy_csa_nul_padding_is_only_removed_after_terminal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'game.csa'
+            opening = 'N+Alice\nN-Bob\nPI\n+\n+7776FU\n'
+            for ending in ('%TORYO\x00\n', "%TORYO,T51,'\n\x00\x00"):
+                path.write_text(opening + ending)
+                game, = extractor.parse_csa(path)
+                self.assertEqual(game.moves, ['7g7f'])
+            path.write_text(opening + '\x00\n%TORYO\n')
+            with self.assertRaisesRegex(extractor.ParseError, 'NUL'):
+                extractor.parse_csa(path)
+
+    def test_legacy_csa_promotion_suffix_is_a_move(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'game.csa'
+            path.write_text('N+Alice\nN-Bob\nPI\n+\n+7776FU\n-3334FU\n+8822UM:P\n%TORYO\n')
+            game, = extractor.parse_csa(path)
+            self.assertEqual(game.moves, ['7g7f', '3c3d', '8h2b+'])

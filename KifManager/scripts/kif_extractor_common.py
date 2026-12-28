@@ -33,7 +33,7 @@ from CsaSafety import iter_csa_statements, remove_pre_move_eval_comments
 
 SUPPORTED_SUFFIXES = {".csa", ".csv", ".kif", ".kifu"}
 ARCHIVE_SUFFIXES = {".zip", ".7z"}
-CSA_MOVE_LINE_RE = re.compile(r"^([+-])\d{4}[A-Z]{2}(?:$|[,\s])")
+CSA_MOVE_LINE_RE = re.compile(r"^([+-])\d{4}[A-Z]{2}(?:$|[,\s]|:P$)")
 CSA_BLACK_NAME_RE = re.compile(r"^N\+(.*)$")
 CSA_WHITE_NAME_RE = re.compile(r"^N-(.*)$")
 CSA_BLACK_RATE_RE = re.compile(r"^'black_rate\s*:\s*(.+)$", re.IGNORECASE)
@@ -1684,50 +1684,103 @@ def extract_eval_records(path: Path) -> list[EvalRecord]:
     return []
 
 
+_START_ROWS = [row.replace("*", " ") for row in cshogi.Board().csa_pos().splitlines()
+               if row.startswith("P")]
+
+
+def prepare_csa_section(lines: list[str]) -> list[str]:
+    """旧式CSAを正規化し、ネイティブパーサーが異常終了し得る入力を除外する。"""
+    normalized = []
+    ended = has_position = has_move = turn_seen = False
+    for raw in lines:
+        line = raw.strip()
+        if "\x00" in line:
+            raise ParseError("NUL in CSA input")
+        if line.startswith("%"):
+            ended = True
+        elif line.startswith(("PI", "P1", "P+", "P-")):
+            has_position = True
+        elif line.startswith("T"):
+            # WCSC7の一部の破損棋譜は初手の前に消費時間が現れる。
+            if not has_move:
+                raise ParseError("time before first CSA move")
+            raw = line
+        elif line in ("+", "-"):
+            turn_seen = True
+        elif line.startswith(("+", "-")):
+            # WCSC13 矢野将棋では駒打ちの移動元が 00 ではなく 0。
+            if len(line) == 6 and re.fullmatch(r"[+-]0[1-9]{2}(?:FU|KY|KE|GI|KI|KA|HI)", line):
+                raw = line = line[0] + "0" + line[1:]
+            if not CSA_MOVE_LINE_RE.match(line):
+                raise ParseError("invalid CSA move")
+            if not has_position:
+                raise ParseError("missing CSA initial position")
+            if ended:
+                raise ParseError("CSA move after game end")
+            if not has_move and not turn_seen:
+                positions = [item for item in normalized if item.startswith("P")]
+                rows = [item.replace("*", " ") for item in positions if item not in ("P+", "P-")]
+                if positions != ["PI"] and rows != _START_ROWS:
+                    raise ParseError("missing CSA turn")
+                normalized.append(line[0])
+            has_move = True
+        normalized.append(raw)
+
+    if not has_move:
+        return []
+    # 永世名人の末尾の 0000OU は盤上の手ではない。勝敗は不明のままにする。
+    last = len(normalized) - 1
+    while last >= 0 and (not normalized[last].strip() or normalized[last].startswith(("'", "T"))):
+        last -= 1
+    if last >= 0 and normalized[last] in ("+0000OU", "-0000OU"):
+        del normalized[last:]
+    return normalized
+
+
+def verify_legacy_csa_moves(lines: list[str], parsed) -> bool:
+    """補正後は手番・駒種・手数も含めて、全手が元の記録と対応することを確認する。"""
+    board = cshogi.Board(parsed.sfen)
+    moves = iter(parsed.moves)
+    for line in lines:
+        line = line.strip()
+        if not line.startswith(("+", "-")) or len(line) == 1:
+            continue
+        move = next(moves, None)
+        if move is None or move not in board.legal_moves:
+            return False
+        if line.removesuffix(":P") != ("+" if board.turn == cshogi.BLACK else "-") + cshogi.move_to_csa(move):
+            return False
+        board.push(move)
+    return next(moves, None) is None
+
+
 def parse_csa(
     path: Path, *, include_eval_records: bool = False, allow_non_startpos: bool = False,
     require_names: bool = True,
 ) -> list[GameRecord]:
     text = read_text(path)
+    # 終局行の後ろのNULパディングのみ許容し、ヘッダー・手順中のNULは拒否する。
+    had_padding = "\x00" in text
+    if had_padding:
+        text = re.sub(r"(?m)^(%[+A-Z_-]+(?:,T[0-9]+)?(?:,'[^\n\x00]*)?\s*)\x00+\s*\Z", r"\1", text)
     sections = [list(section) for section in iter_csa_sections(text.splitlines())]
     records: list[GameRecord] = []
     skipped_error: ParseError | None = None
-    for index, game_lines in enumerate(sections):
-        # WCSC7の一部の棋譜は先頭が壊れ、初手の前に消費時間が現れる。
-        # ネイティブのCSAパーサーが異常終了し得るため、呼び出す前に検査する。
-        ended = has_move = has_position = False
-        error = None
-        for raw_line in game_lines:
-            line = raw_line.strip()
-            if "\x00" in line:
-                error = "NUL in CSA input"
-                break
-            if line.startswith("%"):
-                ended = True
-            elif line.startswith(("PI", "P1", "P+", "P-")):
-                has_position = True
-            elif CSA_MOVE_LINE_RE.match(line):
-                if not has_position:
-                    error = "missing CSA initial position"
-                    break
-                if ended:
-                    error = "CSA move after game end"
-                    break
-                has_move = True
-            elif not has_move and line.startswith("T"):
-                error = "time before first CSA move"
-                break
-        if error:
-            skipped_error = skipped_error or ParseError(f"{error} in game {index + 1}: {path}")
+    for index, original_lines in enumerate(sections):
+        try:
+            game_lines = prepare_csa_section(original_lines)
+        except ParseError as exc:
+            skipped_error = skipped_error or ParseError(f"{exc} in game {index + 1}: {path}")
             continue
-        if not has_move:
+        if not game_lines:
             continue
         try:
             parsed, = CSA.Parser.parse_str(remove_pre_move_eval_comments("\n".join(game_lines) + "\n"))
-        except ValueError as exc:
+        except (ValueError, IndexError) as exc:
             skipped_error = skipped_error or ParseError(f"invalid CSA game {index + 1}: {path}: {exc}")
             continue
-        if any(move == cshogi.MOVE_NONE for move in parsed.moves):
+        if (any(move == cshogi.MOVE_NONE for move in parsed.moves)
+                or ((had_padding or game_lines != original_lines) and not verify_legacy_csa_moves(game_lines, parsed))):
             skipped_error = skipped_error or ParseError(f"invalid CSA move in game {index + 1}: {path}")
             continue
         moves = moves_to_usi(parsed.moves)
