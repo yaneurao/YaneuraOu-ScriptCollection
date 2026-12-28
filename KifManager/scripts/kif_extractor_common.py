@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Iterable, Sequence
+from typing import Iterable, Sequence, TypeVar
 
 import cshogi
 from cshogi import CSA, KIF
@@ -1226,6 +1226,25 @@ def reversal_passes(game: GameRecord, threshold: int | None) -> bool:
     return False
 
 
+_Line = TypeVar("_Line", str, bytes)
+
+
+def iter_csa_sections(lines: Iterable[_Line]) -> Iterable[Iterable[_Line]]:
+    """Consume each section before advancing. Ignore empty or comment-only sections."""
+    for separator, section in itertools.groupby(iter_csa_statements(lines),
+                                                key=lambda line: line.strip() in ("/", b"/")):
+        if separator:
+            continue
+        # Preserve rating comments before the first statement, without buffering moves.
+        prefix = []
+        for line in section:
+            prefix.append(line)
+            stripped = line.strip()
+            if stripped and stripped[:1] not in ("'", b"'"):
+                yield itertools.chain(prefix, section)
+                break
+
+
 def read_csa_header(
     path: Path,
     *,
@@ -1234,8 +1253,9 @@ def read_csa_header(
     require_date: bool = True,
 ) -> CsaHeader:
     with path.open("rb") as f:
+        sections = iter_csa_sections(f)
         return scan_csa_header_lines(
-            decode_lines(f),
+            decode_lines(next(sections, ())),
             require_names=require_names,
             require_ratings=require_ratings,
             require_date=require_date,
@@ -1245,9 +1265,8 @@ def read_csa_header(
 def iter_csa_headers(path: Path, *, require_date: bool = True) -> Iterable[CsaHeader]:
     """Read each game's header while skipping its move lines without decoding them."""
     with path.open("rb") as file:
-        for is_separator, section in itertools.groupby(iter_csa_statements(file), key=lambda line: line.strip() == b"/"):
-            if not is_separator:
-                yield scan_csa_header_lines(decode_lines(section), require_date=require_date)
+        for section in iter_csa_sections(file):
+            yield scan_csa_header_lines(decode_lines(section), require_date=require_date)
 
 
 def decode_lines(lines: Iterable[bytes]) -> Iterable[str]:
@@ -1390,7 +1409,7 @@ def should_skip_by_csa_header(
 
 def csa_has_multiple_games(path: Path) -> bool:
     with path.open("rb") as file:
-        return any(line.strip() == b"/" for line in iter_csa_statements(file))
+        return next(itertools.islice(iter_csa_sections(file), 1, 2), None) is not None
 
 
 def csa_header_date_is_authoritative(path: Path, header: CsaHeader, *, multiple_games: bool) -> bool:
@@ -1598,25 +1617,17 @@ def parse_csa(
     require_names: bool = True,
 ) -> list[GameRecord]:
     text = read_text(path)
-    statements = list(iter_csa_statements(text.splitlines()))
-    parsed_games = CSA.Parser.parse_str(remove_pre_move_eval_comments("\n".join(statements) + "\n"))
-    if not parsed_games:
-        raise ParseError("no CSA game found")
-
+    sections = [list(section) for section in iter_csa_sections(text.splitlines())]
     records: list[GameRecord] = []
     skipped_error: ParseError | None = None
-    sections = None
-    if len(parsed_games) > 1:
-        sections = [[]]
-        for line in statements:
-            if line.strip() == "/":
-                sections.append([])
-            else:
-                sections[-1].append(line)
-        if len(sections) < len(parsed_games):
-            raise ParseError("CSA game separators do not match parsed games")
-    for index, parsed in enumerate(parsed_games):
-        game_lines = sections[index] if sections is not None else statements
+    for index, game_lines in enumerate(sections):
+        # cshogi rejects the entire input on one malformed statement. Keep each
+        # game's moves, header and evaluation comments together even on failure.
+        try:
+            parsed, = CSA.Parser.parse_str(remove_pre_move_eval_comments("\n".join(game_lines) + "\n"))
+        except ValueError as exc:
+            skipped_error = skipped_error or ParseError(f"invalid CSA game {index + 1}: {path}: {exc}")
+            continue
         ended = False
         move_after_end = False
         for raw_line in game_lines:
@@ -1635,13 +1646,9 @@ def parse_csa(
         moves = moves_to_usi(parsed.moves)
         if not moves:
             continue
-        if sections is None:
-            header = scan_csa_header_lines(statements)
-            eval_records = extract_csa_eval_records_from_lines(statements) if include_eval_records else []
-        else:
-            header = scan_csa_header_lines(sections[index])
-            eval_records = extract_csa_eval_records_from_lines(sections[index]) if include_eval_records else []
-        date_from_csa_game = csa_header_date_is_authoritative(path, header, multiple_games=sections is not None)
+        header = scan_csa_header_lines(game_lines)
+        eval_records = extract_csa_eval_records_from_lines(game_lines) if include_eval_records else []
+        date_from_csa_game = csa_header_date_is_authoritative(path, header, multiple_games=len(sections) > 1)
         game_date = header.game_date if date_from_csa_game else (infer_game_date_from_path(path) or header.game_date)
         try:
             names = read_names(parsed.names, path, required=require_names)

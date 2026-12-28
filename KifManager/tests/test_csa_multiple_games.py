@@ -11,6 +11,42 @@ import kif_extractor_common as extractor
 
 
 class MultipleCsaGamesTest(unittest.TestCase):
+    def test_malformed_statement_only_drops_its_own_game(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / 'games.csa'
+            path.write_text(self.make_game('Alice', 'Bob', 4000, 100, '+7776FU') +
+                            '/\nV2.2\nN+Broken\nN-Game\nBAD\n/\n' +
+                            self.make_game('Carol', 'Dave', 4500, -50, '+2726FU'))
+            games = extractor.parse_csa(path, include_eval_records=True)
+            self.assertEqual([(g.black, g.black_rating, g.moves[0], g.eval_records[0].value)
+                              for g in games],
+                             [('Alice', 4000, '7g7f', 100), ('Carol', 4500, '2g2f', -50)])
+            output = root / 'result.txt'
+            stats = extractor.run_extractor(root, output, source_kind='floodgate')
+            self.assertEqual(stats.selected, 2)
+            self.assertEqual(output.read_text().splitlines(),
+                             ['startpos moves 7g7f 3c3d', 'startpos moves 2g2f 3c3d'])
+
+    def test_single_game_date_and_ratings_ignore_empty_sections(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'wdoor+20250101120000.csa'
+            game = ("V2.2\nN+Alice\nN-Bob\n$START_TIME:2026/01/02 12:00:00\n"
+                    "'black_rate: 4000\n'white_rate: 4100\nPI\n+\n+7776FU\n%TORYO\n")
+            for prefix, suffix in [('', '/\n'), ('/\n', '/\n\n'), ("'intro\n/\n", "/\n'footer\n")]:
+                with self.subTest(prefix=prefix, suffix=suffix):
+                    source.write_text(prefix + game + suffix)
+                    self.assertFalse(extractor.csa_has_multiple_games(source))
+                    self.assertEqual(extractor.read_csa_header(source).black, 'Alice')
+                    self.assertEqual(len(list(extractor.iter_csa_headers(source))), 1)
+                    output = root / 'result.txt'
+                    for year, expected in [('2025', 1), ('2026', 0)]:
+                        stats = extractor.run_extractor(root, output, source_kind='floodgate',
+                                                        start_date=year, end_date=year,
+                                                        min_rating=3800, require_rating=True)
+                        self.assertEqual(stats.selected, expected)
+
     def test_unparsed_move_is_not_written_as_none(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
