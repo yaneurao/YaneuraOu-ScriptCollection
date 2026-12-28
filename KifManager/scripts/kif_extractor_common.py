@@ -859,12 +859,11 @@ def infer_year_from_path(path: Path, source_kind: str) -> int | None:
         return game_date.year if game_date is not None else None
 
     if source_kind == "wcsc":
-        if any(part == "wcso1" or part.startswith("wcso1_") for part in parts):
+        event = infer_wcsc_event_key(path)
+        if event == "wcso1":
             return 2020
-        for part in parts:
-            match = re.search(r"wcsc(\d+)", part)
-            if match:
-                return wcsc_year_from_number(int(match.group(1)))
+        if event is not None:
+            return wcsc_year_from_number(int(event[4:]))
 
     return None
 
@@ -990,27 +989,36 @@ def make_date_from_parts(year_text: str, month_text: str, day_text: str) -> date
 
 
 def infer_wcsc_event_key(path: Path) -> str | None:
-    for part in (part.lower() for part in source_path_parts(path)):
-        if part == "wcso1" or part.startswith("wcso1_"):
+    for part in reversed(source_path_parts(path)):
+        part = part.lower()
+        if re.match(r"wcso1(?:$|[+_.-])", part):
             return "wcso1"
+        # 第12～16回の配布フォルダには回数の代わりに西暦が使われている。
+        if part == "csa2002":
+            return "wcsc12"
         match = re.search(r"wcsc(\d+)", part)
         if match:
-            return f"wcsc{int(match.group(1))}"
+            number = int(match.group(1))
+            if 2000 <= number <= 2099:
+                number -= 1990
+            return f"wcsc{number}"
     return None
 
 
 def infer_wcsc_stage(path: Path) -> str | None:
-    for part in (part.lower() for part in source_path_parts(path)):
-        if part in {"final", "finals"}:
+    # 棋譜に近い情報を優先する。保存先が final でも U1 の棋譜は予選。
+    for part in reversed(source_path_parts(path.with_suffix(""))):
+        part = part.lower()
+        if part in {"final", "finals", "honsen"}:
             return "F"
         if part in {"upper", "upper_division", "upper-division"}:
             return "U"
-        if part in {"lower", "lower_division", "lower-division"}:
+        if part in {"lower", "lower_division", "lower-division", "yosen"}:
             return "L"
-
-    text = "/".join(source_path_parts(path.with_suffix(""))).upper()
-    match = re.search(r"(?:^|[+_/\-])([FUL])\d+(?:$|[+_/\-.])", text)
-    return match.group(1) if match else None
+        match = re.search(r"(?:^|[+_\-])([ful])\d+(?:$|[+_\-.])", part)
+        if match:
+            return match.group(1).upper()
+    return None
 
 
 def infer_denryu_event_key(path: Path) -> str | None:

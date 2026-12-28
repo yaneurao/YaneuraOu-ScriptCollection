@@ -184,6 +184,28 @@ class ExtractorScanErrorsTest(unittest.TestCase):
                 self.assertEqual(stats.selected, 1)
                 self.assertEqual(output.read_text().splitlines(), ['startpos moves 7g7f'])
 
+    def test_wcsc_distribution_year_and_event_keys_agree(self):
+        for folder, number in [('CSA2002', 12), ('WCSC2003', 13), ('WCSC2006', 16)]:
+            game = Path(folder) / 'final' / 'game.csa'
+            self.assertEqual(extractor.infer_wcsc_event_key(game), f'wcsc{number}')
+            self.assertEqual(extractor.infer_year_from_path(game, 'wcsc'), 1990 + number)
+        self.assertEqual(extractor.infer_year_from_path(Path('wcso1.zip'), 'wcsc'), 2020)
+        self.assertEqual(extractor.infer_year_from_path(Path('wcso1/WCSC36+F1_1.csa'), 'wcsc'), 2026)
+        self.assertEqual(extractor.infer_wcsc_stage(Path('final/WCSC36+U1_1.csa')), 'U')
+
+    def test_wcsc_early_main_league_qualifies_players(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / 'wcsc7'
+            for folder, name, move in [('HONSEN', 'Alice', '+7776FU'),
+                                       ('YOSEN', 'Alice', '+2726FU'),
+                                       ('YOSEN', 'Other', '+9796FU')]:
+                (root / folder).mkdir(parents=True, exist_ok=True)
+                (root / folder / f'{name}.csa').write_text(
+                    f'V2.2\nN+{name}\nN-{folder}\nPI\n+\n{move}\n%TORYO\n')
+            output = root / 'out.txt'
+            extractor.run_extractor(root, output, source_kind='wcsc', wcsc_finalists_only=True)
+            self.assertEqual(set(output.read_text().splitlines()), {'startpos moves 7g7f', 'startpos moves 2g2f'})
+
     def test_archive_in_tournament_folder_keeps_year_for_filtering(self):
         for tournament, year in [('wcsc36', 2026), ('wcso1', 2020)]:
             for selection in ('parent', 'tournament', 'nested'):
