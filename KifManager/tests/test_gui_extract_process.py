@@ -139,6 +139,27 @@ class ExtractProcessTests(unittest.TestCase):
                 }, 'test')
             self.assertEqual(source.read_text(), original)
 
+    def test_staging_protects_text_output_referenced_by_input_links(self):
+        for name in ("game.csa", "wdoor2014.7z"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                output = root / "result.txt"
+                original = "V2.2\nN+Alice\nN-Bob\nPI\n+\n+7776FU\n%TORYO\n"
+                output.write_text(original)
+                try:
+                    (root / name).symlink_to(output)
+                except OSError as exc:
+                    self.skipTest(f"symlinks unavailable: {exc}")
+                instance = self.instance()
+                with self.assertRaisesRegex(RuntimeError, "棋譜抽出プロセス"):
+                    manager.KifManager._run_extract_process(instance, {
+                        "input_dir": directory, "output_path": str(output),
+                        "source_kind": "floodgate", "start_year": 2016,
+                    }, "test")
+                self.assertTrue(any("output must not be a kifu or archive" in str(call)
+                                    for call in instance._put_log.call_args_list))
+                self.assertEqual(output.read_text(), original)
+
     def test_cancel_after_publish_does_not_report_cancellation(self):
         instance = self.instance()
         instance.running_action = 'extract'

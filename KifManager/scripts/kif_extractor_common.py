@@ -2204,8 +2204,15 @@ def run_extractor(
     use_floodgate14_rating: bool = False,
     log_target_files: bool = False,
     verbose: bool = False,
+    original_output_path: Path | None = None,
 ) -> Stats:
-    validate_extractor_output(input_dir, output_path, (both_player_list, either_player_list))
+    player_lists = (both_player_list, either_player_list)
+    validate_extractor_output(input_dir, output_path, player_lists)
+    # GUIは一時ファイルへ書いた後に本来の出力を置換する。入力リンクの
+    # 参照先が本来の出力と一致する場合も、走査中に検出する。
+    if original_output_path is not None:
+        validate_extractor_output(input_dir, original_output_path, player_lists)
+    protected_output = original_output_path if original_output_path is not None else output_path
     player_filters = PlayerFilters(
         load_player_patterns(both_player_list),
         load_player_patterns(either_player_list),
@@ -2216,7 +2223,7 @@ def run_extractor(
         input_dir,
         player_filters,
         min_rating,
-        protected_output=output_path if output_path.exists() else None,
+        protected_output=protected_output if protected_output.exists() else None,
         source_kind=source_kind,
         year_filter=year_filter,
         date_filter=date_filter,
