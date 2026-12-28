@@ -120,6 +120,33 @@ class ExtractorScanErrorsTest(unittest.TestCase):
                         extractor.run_extractor(source, output)
                 self.assertEqual(output.read_text(), 'previous\n')
 
+    def test_denryu_final_uses_tournament_header_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'game.kif'
+            for title, expected in [('第3回電竜戦【A級】', True), ('【決勝リーグ】', True),
+                                    ('【<span class="red_color">A級', True), ('準決勝', False),
+                                    ('予選', False), ('【B級】', False)]:
+                with self.subTest(title=title):
+                    path.write_text(f'棋戦：{title}\n先手：決勝太郎\n後手：Bob\n*決勝進出を目指す\n',
+                                    encoding='cp932')
+                    self.assertEqual(extractor.denryu_header_contains_final(path), expected)
+
+    def test_denryu_multi_game_final_does_not_promote_preliminary_players(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / 'dr7_prd'
+            root.mkdir()
+            def game(event, black, white, move):
+                return (f'V2.2\nN+{black}\nN-{white}\n$EVENT:{event}\nPI\n+\n'
+                        f"{move}\n'決勝\n%TORYO\n")
+            (root / 'games.csa').write_text('/\n'.join([
+                game('予選', 'Other', 'Guest', '+7776FU'),
+                game('決勝リーグ', 'Alice', 'Bob', '+2726FU'),
+                game('予選', 'Alice', 'Other', '+9796FU'),
+            ]), encoding='utf-8')
+            output = root / 'out.txt'
+            extractor.run_extractor(root, output, source_kind='denryu', wcsc_finalists_only=True)
+            self.assertEqual(set(output.read_text().splitlines()), {'startpos moves 2g2f', 'startpos moves 9g9f'})
+
     def test_denryu_dr7_prd_folder_identifies_finalists(self):
         self.assertIsNone(extractor.infer_denryu_event_key(Path('dr7_tsec7') / 'game.csa'))
         with tempfile.TemporaryDirectory() as directory:

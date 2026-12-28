@@ -168,6 +168,7 @@ class GameRecord:
     draw: bool = False
     date_from_csa_game: bool = False
     csa_game_datetime: datetime | None = None
+    csa_event: str = ""
 
 
 @dataclass
@@ -1059,16 +1060,33 @@ def infer_denryu_stage(path: Path) -> str | None:
     return None
 
 
+def denryu_final_event(event: str) -> bool:
+    # 第2回の配布KIFでは【A級】にHTMLタグが混ざっている。
+    title = re.sub(r"<[^>]*>", "", event)
+    return bool(re.search(r"(?<!準)決勝(?!進出|出場|進級)|(?<![A-Za-zＡ-Ｚ])[AＡ]級", title))
+
+
+def csa_event_title(lines: Iterable[str]) -> str:
+    for line in lines:
+        if line.startswith("$EVENT:"):
+            return line.partition(":")[2].strip()
+        if line.startswith(("%", "+", "-")):
+            break
+    return ""
+
+
 def denryu_header_contains_final(path: Path) -> bool:
     with path.open("rb") as file:
-        data = file.read(4096)
-
-    for encoding in ("utf-8-sig", "utf-8", "cp932", "shift_jis"):
-        try:
-            return "決勝" in data.decode(encoding)
-        except UnicodeDecodeError:
-            continue
-    return "決勝" in data.decode("utf-8", errors="replace")
+        if path.suffix.lower() in {".csa", ".csv"}:
+            return any(denryu_final_event(csa_event_title(decode_lines(section)))
+                       for section in iter_csa_sections(file))
+        for line in decode_lines(file):
+            if KIF_MOVE_LINE_RE.match(line) or line.startswith("手数----"):
+                break
+            match = re.match(r"^\s*\*?棋戦名?\s*[:：](.*)", line)
+            if match and denryu_final_event(match.group(1)):
+                return True
+    return False
 
 
 def collect_wcsc_finalist_names(
@@ -1118,7 +1136,9 @@ def collect_denryu_finalist_names(
         for path in iter_kifu_files(input_root, exclude_dirs=exclude_dirs):
             if year_filter is not None and not year_filter_passes(path, year_filter):
                 continue
-            if infer_denryu_stage(path) != "F":
+            stage = infer_denryu_stage_from_path(path)
+            use_csa_event = stage is None and path.suffix.lower() in {".csa", ".csv"}
+            if stage is None and not denryu_header_contains_final(path):
                 continue
             event_key = infer_denryu_event_key(path)
             if event_key is None:
@@ -1135,6 +1155,8 @@ def collect_denryu_finalist_names(
 
             finalists = finalists_by_event.setdefault(event_key, set())
             for game in parsed_games:
+                if use_csa_event and not denryu_final_event(game.csa_event):
+                    continue
                 finalists.add(normalize_player_name(game.black))
                 finalists.add(normalize_player_name(game.white))
 
@@ -1708,6 +1730,7 @@ def parse_csa(
                 draw=csa_is_draw(getattr(parsed, "endgame", None), getattr(parsed, "win", None)),
                 date_from_csa_game=date_from_csa_game,
                 csa_game_datetime=header.game_datetime if date_from_csa_game else None,
+                csa_event=csa_event_title(game_lines),
             )
         )
     if not records:
