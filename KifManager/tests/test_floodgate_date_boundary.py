@@ -14,14 +14,24 @@ class FloodgateDateBoundaryTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for name in ('wdoor2014.7z', 'wdoor2015.7z', 'wdoor2016.7z',
-                         'wdoor2017.7z', 'custom.zip'):
+                         'wdoor2017.7z', 'wdoor2026-20260607.7z',
+                         'wdoor2016-20160607.7z', 'custom.zip'):
                 (root / name).touch()
             selected = []
             year_filter = extractor.make_year_filter('floodgate', 2016, 2016)
             with patch.object(extractor, 'extract_archive', side_effect=lambda src, dst: selected.append(src.name)):
                 with extractor.extracted_archive_roots(root, year_filter=year_filter, verbose=False):
                     pass
-            self.assertCountEqual(selected, ['wdoor2016.7z', 'custom.zip'])
+            self.assertCountEqual(selected, ['wdoor2016.7z', 'wdoor2016-20160607.7z', 'custom.zip'])
+
+    def test_player_timestamp_does_not_override_game_timestamp(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / 'wdoor+floodgate-300-10F+engine_20250101120000+Bob+20260607120000.csa'
+            path.write_text("V2.2\nN+Alice\nN-Bob\nPI\n+\n+7776FU\n%TORYO\n")
+            stats = extractor.run_extractor(root, root / 'output.txt', source_kind='floodgate',
+                                            start_year=2026, start_date='2026-06-07', end_date='2026-06-07')
+            self.assertEqual(stats.selected, 1)
 
     def test_end_of_year_boundary_keeps_following_year_archive(self):
         date_filter = extractor.make_date_filter('floodgate', '2016', '2016')

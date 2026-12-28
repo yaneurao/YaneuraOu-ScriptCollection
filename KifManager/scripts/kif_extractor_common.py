@@ -470,7 +470,7 @@ def extracted_archive_roots(
         if year_filter.source_kind == "floodgate":
             # 公式の年次アーカイブ名だけは対象年を示す。任意のzip等は
             # 異なる年の棋譜を含むことがあるので展開してから日付を調べる。
-            match = re.fullmatch(r"wdoor(20\d{2})\.7z", archive.name, re.IGNORECASE)
+            match = re.fullmatch(r"wdoor(20\d{2})(?:-\d{8})?\.7z", archive.name, re.IGNORECASE)
             if not match:
                 return True
             year = int(match.group(1))
@@ -894,6 +894,14 @@ def infer_game_datetime_from_path(path: Path) -> datetime | None:
 
 
 def find_datetime_in_text(text: str) -> datetime | None:
+    # floodgateの対局日時は末尾。プレイヤー名に含まれる日時より優先する。
+    if text.lower().endswith((".csa", ".csv")) and "+" in text:
+        stamp = COMPACT_DATETIME_RE.fullmatch(text.rsplit("+", 1)[1][:-4])
+        if stamp is not None:
+            parsed = make_datetime_from_parts(*stamp.groups())
+            if parsed is not None:
+                return parsed
+
     for match in SEPARATED_DATETIME_RE.finditer(text):
         parsed = make_datetime_from_parts(
             match.group(1),
