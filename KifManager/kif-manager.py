@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 from datetime import date, datetime, timedelta
 import pickle
@@ -92,7 +93,7 @@ def parse_download_interval(value: str) -> float:
     except ValueError as exc:
         raise ValueError("アクセス間隔(秒)は数値で指定してください。") from exc
 
-    if interval < 0:
+    if not math.isfinite(interval) or interval < 0:
         raise ValueError("アクセス間隔(秒)は 0 以上を指定してください。")
     if interval < 2 and not bypass_limit:
         raise ValueError("アクセス間隔(秒)は 2 以上を指定してください。")
@@ -687,7 +688,7 @@ class ExtractorPane(ttk.Frame):
             rating = float(value)
         except ValueError as exc:
             raise ValueError(f"min-rating が数値ではありません: {value}") from exc
-        if rating < 0:
+        if not math.isfinite(rating) or rating < 0:
             raise ValueError("min-rating は 0 以上を指定してください。")
         return rating
 
@@ -701,7 +702,7 @@ class ExtractorPane(ttk.Frame):
             rating = float(value)
         except ValueError as exc:
             raise ValueError(f"負けた棋譜のratingが数値ではありません: {value}") from exc
-        if rating < 0:
+        if not math.isfinite(rating) or rating < 0:
             raise ValueError("負けた棋譜のratingは 0 以上を指定してください。")
         return rating
 
@@ -715,7 +716,7 @@ class ExtractorPane(ttk.Frame):
             rating = float(value)
         except ValueError as exc:
             raise ValueError(f"引き分けた棋譜のratingが数値ではありません: {value}") from exc
-        if rating < 0:
+        if not math.isfinite(rating) or rating < 0:
             raise ValueError("引き分けた棋譜のratingは 0 以上を指定してください。")
         return rating
 
@@ -771,7 +772,8 @@ class ExtractorPane(ttk.Frame):
         )
         self.both_player_list.set(str(settings.get("both_player_list", settings.get("filtered_player_list", ""))))
         self.either_player_list.set(str(settings.get("either_player_list", "")))
-        self.min_rating.set(str(settings.get("min_rating", self.kind.default_min_rating) or self.kind.default_min_rating))
+        rating = settings.get("min_rating")
+        self.min_rating.set(self.kind.default_min_rating if rating is None else str(rating))
         default_losing_player_min_rating = "4000" if is_floodgate_extractor_key(self.kind.key) else ""
         self.losing_player_min_rating.set(
             str(settings.get("losing_player_min_rating", default_losing_player_min_rating))

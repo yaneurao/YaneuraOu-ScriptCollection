@@ -23,6 +23,27 @@ class ExtractProcessTests(unittest.TestCase):
         instance._run_staged_extract_process = lambda *args: manager.KifManager._run_staged_extract_process(instance, *args)
         return instance
 
+    def test_rating_disabled_survives_settings_reload(self):
+        for kind in manager.EXTRACTORS:
+            if not manager.is_floodgate_extractor_key(kind.key):
+                continue
+            pane = Mock(kind=kind)
+            manager.ExtractorPane.apply_settings(pane, {})
+            pane.min_rating.set.assert_called_with("4000")
+            pane.min_rating.get.return_value = ""
+            manager.ExtractorPane.apply_settings(pane, manager.ExtractorPane.settings(pane))
+            pane.min_rating.set.assert_called_with("")
+
+    def test_nonfinite_filters_and_intervals_are_rejected(self):
+        pane = Mock(kind=next(k for k in manager.EXTRACTORS if k.key == "floodgate"))
+        for value in ("nan", "inf", "1e999"):
+            with self.assertRaises(ValueError):
+                manager.parse_download_interval(value)
+            for field in ("min_rating", "losing_player_min_rating", "drawing_player_min_rating"):
+                getattr(pane, field).get.return_value = value
+                with self.assertRaises(ValueError):
+                    getattr(manager.ExtractorPane, "_parse_" + field)(pane)
+
     def test_real_subprocess_extracts_kifu_and_returns_progress(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
