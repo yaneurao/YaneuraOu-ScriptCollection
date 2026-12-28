@@ -1770,6 +1770,46 @@ def parse_csa(
     return records
 
 
+def normalize_amano_kif(text: str) -> str:
+    """第6・7回の天野将棋の平手棋譜。左右2列の手順を手数順に並べる。"""
+    if not re.match(r"\s*-+\s*天野将棋\s+棋譜ファイル\s*-+", text):
+        return text
+    rows = re.findall(r"^P (\d):([ 0-9,]+)$", text, re.MULTILINE)
+    board = [[int(n) for n in row.rstrip(", ").split(",")] for _, row in rows]
+    if [n for n, _ in rows] != list("123456789") or board != [
+        [2, 3, 4, 5, 8, 5, 4, 3, 2], [0, 7, 0, 0, 0, 0, 0, 6, 0], [1] * 9,
+        [0] * 9, [0] * 9, [0] * 9,
+        [17] * 9, [0, 22, 0, 0, 0, 0, 0, 23, 0], [18, 19, 20, 21, 24, 21, 20, 19, 18],
+    ] or set(re.findall(r"M([+-])(?: *0,){7} *$", text, re.MULTILINE)) != {"+", "-"}:
+        raise ParseError("unsupported Amano initial position")
+
+    result = []
+    ply = 1
+    move_re = re.compile(r"\s*(\d+)\s*([▲▽])((?:同|[１２３４５６７８９][一二三四五六七八九])"
+                         r"(?:成[銀桂香]|[歩香桂銀金角飛玉馬龍と])[成打]?)"
+                         r"\s*(\([1-9]{2}\))?\( *\d+/ *\d+\)")
+    for line in text.splitlines():
+        if match := re.fullmatch(r"\s*([先後])\s*手\s*[:：]?\s*(.+)", line):
+            if "持 駒" not in line:
+                result.append(f"{match[1]}手：{match[2].strip()}")
+            continue
+        if not re.match(r"\s*\d", line):
+            if ply > 1 and line.strip() and not line.strip().startswith(("まで", "以上", "にて", "\x1a")):
+                raise ParseError(f"unexpected line in Amano KIF: {line}")
+            continue
+        while line.strip():
+            m = move_re.match(line)
+            if not m or int(m[1]) != ply or m[2] != ("▲" if ply % 2 else "▽"):
+                raise ParseError(f"invalid Amano move {ply}: {line}")
+            if m[3].endswith("打") == bool(m[4]) or (ply == 1 and m[3].startswith("同")):
+                raise ParseError(f"invalid Amano move source: {line}")
+            notation = m[3].replace("同", "同　") + (m[4] or "")
+            result.append(f"{ply} {notation}")
+            line = line[m.end():]
+            ply += 1
+    return "\n".join(result)
+
+
 def number_legacy_kif_moves(text: str) -> str:
     """WCSC7の丸山将棋形式。1行1手で、手数の代わりに先後記号が付く。"""
     if "▲" not in text:
@@ -1807,7 +1847,7 @@ def parse_kif(
     path: Path, *, include_eval_records: bool = False, allow_non_startpos: bool = False,
     require_names: bool = True,
 ) -> list[GameRecord]:
-    text = number_legacy_kif_moves(read_text(path))
+    text = number_legacy_kif_moves(normalize_amano_kif(read_text(path)))
     headers = list(KIF_VARIATION_RE.finditer(text))
     mainline_text = text[:headers[0].start()] if headers else text
     parsed, initial_sfen, raw_moves = parse_kif_text(mainline_text)

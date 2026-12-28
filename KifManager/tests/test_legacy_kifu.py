@@ -62,3 +62,26 @@ class LegacyKifuTests(unittest.TestCase):
                     path.write_text(text.replace('△２二同銀(31)', wrong), encoding='utf-8')
                     with self.assertRaises(extractor.ParseError):
                         extractor.parse_games(path)
+
+    def test_amano_two_columns_are_replayed_in_order_only_from_startpos(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'amano.kif'
+            text = (
+                ' ----  天野将棋  棋譜ファイル  ----\n 先      手 ：Alice\n 後手 Bob\n'
+                'P 1: 2, 3, 4, 5, 8, 5, 4, 3, 2,\nP 2: 0, 7, 0, 0, 0, 0, 0, 6, 0,\n'
+                'P 3: 1, 1, 1, 1, 1, 1, 1, 1, 1,\n'
+                'P 4: 0, 0, 0, 0, 0, 0, 0, 0, 0,\nP 5: 0, 0, 0, 0, 0, 0, 0, 0, 0,\n'
+                'P 6: 0, 0, 0, 0, 0, 0, 0, 0, 0,\nP 7:17,17,17,17,17,17,17,17,17,\n'
+                'P 8: 0,22, 0, 0, 0, 0, 0,23, 0,\nP 9:18,19,20,21,24,21,20,19,18,\n'
+                '先 手 持 駒：M+ 0, 0, 0, 0, 0, 0, 0,\n後 手 持 駒：M- 0, 0, 0, 0, 0, 0, 0,\n'
+                '  1 ▲７六歩 (77)(00002/00002)   2▽３四歩 (33)( 1/ 1)\n'
+                '  3▲２二角成 (88)( 2/ 4)    4▽同銀 (31)( 1/ 2)\n'
+                '  5▲４五角打 ( 2/ 6)\n 以上５手にて先手の勝ち\n')
+            path.write_text(text, encoding='cp932')
+            game, = extractor.parse_games(path)
+            self.assertEqual((game.black, game.white), ('Alice', 'Bob'))
+            self.assertEqual(game.moves, ['7g7f', '3c3d', '8h2b+', '3a2b', 'B*4e'])
+            for old, new in [('0,22', '0, 0'), ('2▽', '3▽'), ('4▽', '4▲'), ('(77)', '')]:
+                path.write_text(text.replace(old, new), encoding='cp932')
+                with self.assertRaises(extractor.ParseError):
+                    extractor.parse_games(path)
