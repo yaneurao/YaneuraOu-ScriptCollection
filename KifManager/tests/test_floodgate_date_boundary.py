@@ -3,12 +3,39 @@ import sys
 import tempfile
 import unittest
 import zipfile
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import kif_extractor_common as extractor
 
 
 class FloodgateDateBoundaryTest(unittest.TestCase):
+    def test_official_yearly_archives_outside_range_are_not_extracted(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in ('wdoor2014.7z', 'wdoor2015.7z', 'wdoor2016.7z',
+                         'wdoor2017.7z', 'custom.zip'):
+                (root / name).touch()
+            selected = []
+            year_filter = extractor.make_year_filter('floodgate', 2016, 2016)
+            with patch.object(extractor, 'extract_archive', side_effect=lambda src, dst: selected.append(src.name)):
+                with extractor.extracted_archive_roots(root, year_filter=year_filter, verbose=False):
+                    pass
+            self.assertCountEqual(selected, ['wdoor2016.7z', 'custom.zip'])
+
+    def test_end_of_year_boundary_keeps_following_year_archive(self):
+        date_filter = extractor.make_date_filter('floodgate', '2016', '2016')
+        year_filter = extractor.make_effective_year_filter('floodgate', None, None, date_filter)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for year in (2015, 2016, 2017, 2018):
+                (root / f'wdoor{year}.7z').touch()
+            selected = []
+            with patch.object(extractor, 'extract_archive', side_effect=lambda src, dst: selected.append(src.name)):
+                with extractor.extracted_archive_roots(root, year_filter=year_filter, verbose=False):
+                    pass
+            self.assertCountEqual(selected, ['wdoor2016.7z', 'wdoor2017.7z'])
+
     def test_split_date_precedes_older_dated_ancestor_and_archive_year(self):
         for ancestor in ('20250101120000', 'wdoor2025'):
             with self.subTest(ancestor=ancestor), tempfile.TemporaryDirectory() as directory:

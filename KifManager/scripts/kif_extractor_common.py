@@ -464,10 +464,22 @@ def extracted_archive_roots(
         for archive in all_archives:
             if archive.is_symlink() and os.path.samefile(archive, protected_output):
                 raise ValueError(f"output must not be a kifu or archive input: {protected_output}")
-    archives = [archive for archive in all_archives
-                if (year_filter is None or year_filter.source_kind == "floodgate"
-                    or infer_year_from_path(archive, year_filter.source_kind) is None
-                    or year_filter_passes(archive, year_filter))]
+    def archive_in_range(archive: Path) -> bool:
+        if year_filter is None:
+            return True
+        if year_filter.source_kind == "floodgate":
+            # 公式の年次アーカイブ名だけは対象年を示す。任意のzip等は
+            # 異なる年の棋譜を含むことがあるので展開してから日付を調べる。
+            match = re.fullmatch(r"wdoor(20\d{2})\.7z", archive.name, re.IGNORECASE)
+            if not match:
+                return True
+            year = int(match.group(1))
+            return ((year_filter.start_year is None or year >= year_filter.start_year)
+                    and (year_filter.end_year is None or year <= year_filter.end_year))
+        return (infer_year_from_path(archive, year_filter.source_kind) is None
+                or year_filter_passes(archive, year_filter))
+
+    archives = [archive for archive in all_archives if archive_in_range(archive)]
     if not archives:
         yield []
         return
