@@ -186,6 +186,7 @@ def download_to_file(
 ) -> int:
     request = Request(url, headers={"User-Agent": USER_AGENT})
     bytes_written = 0
+    prefix = b""
     with urlopen(request, timeout=timeout) as response, destination.open("wb") as output:
         header = getattr(response, "headers", {}).get("Content-Length")
         try:
@@ -200,6 +201,8 @@ def download_to_file(
             chunk = response.read(DOWNLOAD_CHUNK_SIZE)
             if not chunk:
                 break
+            if len(prefix) < 512:
+                prefix += chunk[:512 - len(prefix)]
             output.write(chunk)
             bytes_written += len(chunk)
         if stop_requested(should_stop):
@@ -208,6 +211,14 @@ def download_to_file(
             raise FloodgateDownloadError(
                 f"ダウンロードサイズが一致しません: expected={response_bytes} actual={bytes_written}"
             )
+    # HTTP 200でも空の応答やエラーページで既存の棋譜を置き換えない。
+    if not prefix:
+        raise FloodgateDownloadError(f"ダウンロード内容が空です: {url}")
+    if urlparse(url).path.lower().endswith(".7z"):
+        if bytes_written < 32 or not prefix.startswith(b"7z\xbc\xaf\x27\x1c"):
+            raise FloodgateDownloadError(f"7zヘッダーが不正です: {url}")
+    elif prefix.removeprefix(b"\xef\xbb\xbf").lstrip().startswith(b"<"):
+        raise FloodgateDownloadError(f"棋譜の代わりにHTML等が返されました: {url}")
     return bytes_written
 
 
