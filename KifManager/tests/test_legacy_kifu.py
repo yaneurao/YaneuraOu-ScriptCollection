@@ -41,3 +41,24 @@ class LegacyKifuTests(unittest.TestCase):
             path.write_bytes(macbinary(data)[:128 + len(data) - 1])
             with self.assertRaisesRegex(extractor.ParseError, 'truncated MacBinary'):
                 extractor.parse_games(path)
+
+    def test_diagram_file_numbers_are_not_moves(self):
+        for numbers in ('９ ８ ７ ６ ５ ４ ３ ２ １', '9 8 7 6 5 4 3 2 1'):
+            with self.subTest(numbers=numbers), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / 'diagram.kif'
+                path.write_text(f'先手：Alice\n後手：Bob\n  {numbers}\n手数----指手---------消費時間--\n'
+                                '1 ７六歩(77)\n2 ３四歩(33)\n', encoding='utf-8')
+                self.assertEqual(extractor.parse_games(path)[0].moves, ['7g7f', '3c3d'])
+
+    def test_unnumbered_moves_with_explicit_source_and_same_destination(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'legacy.kif'
+            text = ('先手：Alice\n後手：Bob\n▲７六歩(77)  (00:00:02/00:00:02)\n'
+                    '△３四歩(33)\n▲２二角成(88)\n△２二同銀(31)\n▲投了\n')
+            path.write_text(text, encoding='utf-8')
+            self.assertEqual(extractor.parse_games(path)[0].moves, ['7g7f', '3c3d', '8h2b+', '3a2b'])
+            for wrong in ('▲２二同銀(31)', '△４二同銀(31)', '△２二同銀(31) ▲投了', '不明'):
+                with self.subTest(wrong=wrong):
+                    path.write_text(text.replace('△２二同銀(31)', wrong), encoding='utf-8')
+                    with self.assertRaises(extractor.ParseError):
+                        extractor.parse_games(path)

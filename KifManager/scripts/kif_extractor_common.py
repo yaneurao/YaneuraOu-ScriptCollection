@@ -38,7 +38,8 @@ CSA_BLACK_NAME_RE = re.compile(r"^N\+(.*)$")
 CSA_WHITE_NAME_RE = re.compile(r"^N-(.*)$")
 CSA_BLACK_RATE_RE = re.compile(r"^'black_rate\s*:\s*(.+)$", re.IGNORECASE)
 CSA_WHITE_RATE_RE = re.compile(r"^'white_rate\s*:\s*(.+)$", re.IGNORECASE)
-KIF_MOVE_LINE_RE = re.compile(r"^\s*(\d+)\s")
+# 盤面図の筋番号（９ ８ … １）は指し手ではない。
+KIF_MOVE_LINE_RE = re.compile(r"^\s*(?![９9]\s+[８8]\s+[７7]\s+[６6]\s+[５5]\s+[４4]\s+[３3]\s+[２2]\s+[１1]\s*$)(\d+)\s")
 KIF_VARIATION_RE = re.compile(r"^[ \t\u3000]*変化[：:][ \t\u3000]*(\d+)[ \t\u3000]*手[^\r\n]*$", re.MULTILINE)
 SEPARATED_DATE_RE = re.compile(r"(20\d{2})[-_/](\d{1,2})[-_/](\d{1,2})")
 SEPARATED_DATETIME_RE = re.compile(
@@ -1769,11 +1770,44 @@ def parse_csa(
     return records
 
 
+def number_legacy_kif_moves(text: str) -> str:
+    """WCSC7の丸山将棋形式。1行1手で、手数の代わりに先後記号が付く。"""
+    if "▲" not in text:
+        return text
+    lines = text.splitlines()
+    if any(KIF_MOVE_LINE_RE.match(line) for line in lines):
+        return text
+    previous = None
+    ply = 0
+    for index, line in enumerate(lines):
+        line = line.strip()
+        if not line.startswith(("▲", "△")):
+            if ply and line and not line.startswith(("*", "#")):
+                raise ParseError(f"unexpected line in unnumbered KIF: {line}")
+            continue
+        ply += 1
+        if line[0] != ("▲" if ply % 2 else "△"):
+            raise ParseError(f"unexpected side in unnumbered KIF: {line}")
+        notation = line[1:].strip().split(maxsplit=1)
+        if not notation or (len(notation) == 2 and not re.fullmatch(r"\([0-9:]+/[0-9:]+\)", notation[1])):
+            raise ParseError(f"invalid unnumbered KIF move: {line}")
+        move = notation[0]
+        if move != "投了":
+            match = re.fullmatch(r"([１２３４５６７８９][一二三四五六七八九])(同?)(成?[歩香桂銀金角飛玉王と馬龍竜])"
+                                 r"[左右寄引行上直]?(打|(?:不成|成)?\([1-9]{2}\))", move)
+            if not match or (match[2] and match[1] != previous):
+                raise ParseError(f"invalid unnumbered KIF move: {line}")
+            previous = match[1]
+            move = match[1] + match[3] + match[4]
+        lines[index] = f"{ply} {move}"
+    return "\n".join(lines) if ply else text
+
+
 def parse_kif(
     path: Path, *, include_eval_records: bool = False, allow_non_startpos: bool = False,
     require_names: bool = True,
 ) -> list[GameRecord]:
-    text = read_text(path)
+    text = number_legacy_kif_moves(read_text(path))
     headers = list(KIF_VARIATION_RE.finditer(text))
     mainline_text = text[:headers[0].start()] if headers else text
     parsed, initial_sfen, raw_moves = parse_kif_text(mainline_text)
