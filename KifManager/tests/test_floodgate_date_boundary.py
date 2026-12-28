@@ -234,6 +234,33 @@ class FloodgateDateBoundaryTest(unittest.TestCase):
             self.assertEqual(stats.selected, 1)
             self.assertEqual(output.read_text().strip(), 'startpos moves 7g7f')
 
+    def test_date_only_folder_uses_matching_header_time_for_games_and_ratings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            paths = []
+            for day, clock, move, name in (
+                ('31', '00:00:00', '+7776FU', 'Start'),
+                ('31', '12:00:00', '+2726FU', 'Day'),
+                ('01', '00:00:00', '+9796FU', 'End'),
+                ('01', '00:00:01', '+1716FU', 'Late'),
+            ):
+                date = '2025/12/31' if day == '31' else '2026/01/01'
+                folder = root / date.replace('/', '')
+                folder.mkdir(exist_ok=True)
+                path = folder / f'{name}.csa'
+                path.write_text(f"V2.2\nN+{name}\nN-Bob\n$START_TIME:{date} {clock}\n"
+                                f"'black_rate: 4000\n'white_rate: 4000\nPI\n+\n{move}\n%TORYO\n")
+                paths.append(path)
+            dates = extractor.make_date_filter('floodgate', '2025-12-31', '2025-12-31')
+            years = extractor.make_effective_year_filter('floodgate', None, None, dates)
+            ratings = extractor.collect_high_rating_players_from_headers(
+                paths, thresholds=[3800], year_filter=years, date_filter=dates, verbose=False)
+            self.assertEqual(ratings[3800], {'day', 'end', 'bob'})
+            output = root / 'out.txt'
+            extractor.run_extractor(root, output, source_kind='floodgate', min_rating=3800,
+                                    require_rating=True, start_date='2025-12-31', end_date='2025-12-31')
+            self.assertEqual(set(output.read_text().splitlines()), {'startpos moves 2g2f', 'startpos moves 9g9f'})
+
     def test_single_game_header_datetimes_obey_midnight_boundaries(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

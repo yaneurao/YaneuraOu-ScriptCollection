@@ -404,6 +404,10 @@ def path_may_pass_date_filter(path: Path, date_filter: DateFilter | None) -> boo
     game_date = infer_game_date_from_path(path)
     if game_date is None:
         return True
+    # パスに日付しかない場合、翌日0時ちょうどかはCSAヘッダーで判定する。
+    if (date_filter.end_datetime is not None and game_date == date_filter.end_datetime.date()
+            and path.suffix.lower() in {".csa", ".csv"}):
+        return True
     passes = date_filter_passes(game_date, date_filter)
     return passes or (path.suffix.lower() in {".csa", ".csv"} and csa_has_multiple_games(path))
 
@@ -1390,7 +1394,13 @@ def csa_has_multiple_games(path: Path) -> bool:
 
 
 def csa_header_date_is_authoritative(path: Path, header: CsaHeader, *, multiple_games: bool) -> bool:
-    return header.game_date is not None and (multiple_games or infer_game_date_from_path(path) is None)
+    if header.game_date is None:
+        return False
+    if multiple_games:
+        return True
+    day, timestamp = infer_game_time_from_path(path)
+    # 1局ファイルではパスの日付を優先し、同日なら不足している時刻を補う。
+    return day is None or (day == header.game_date and timestamp is None and header.game_datetime is not None)
 
 
 def collect_high_rating_players_from_headers(
