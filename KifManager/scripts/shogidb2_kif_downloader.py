@@ -535,7 +535,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"page_load_errors={stats.page_load_errors} "
         f"output={stats.output_dir}"
     )
-    return 0
+    return 1 if stats.failed or stats.page_load_errors else 0
 
 
 if __name__ == "__main__":

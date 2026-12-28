@@ -2374,11 +2374,7 @@ class KifManager(tk.Tk):
 
             self._put_log(f"[floodgate年次] {self._floodgate_download_stats_text(stats)}\n")
 
-        if failed:
-            self._put_log("[floodgate年次] done with failures\n")
-            self.log_queue.put(("done", "失敗あり"))
-            return
-        self._finish_download_worker("floodgate年次")
+        self._finish_download_worker("floodgate年次", failed=failed)
 
     def _floodgate_daily_download_worker(self, job: FloodgateDailyDownloadJob) -> None:
         self._put_log("[floodgate日別] start\n")
@@ -2401,7 +2397,7 @@ class KifManager(tk.Tk):
             return
 
         self._put_log(f"[floodgate日別] {self._floodgate_daily_download_stats_text(stats)}\n")
-        self._finish_download_worker("floodgate日別")
+        self._finish_download_worker("floodgate日別", failed=stats.failed > 0)
 
     def _wcsc_download_worker(self, job: WcscDownloadJob) -> None:
         self._put_log("[WCSC] start\n")
@@ -2490,12 +2486,16 @@ class KifManager(tk.Tk):
             return
 
         self._put_log(f"[shogidb2] {self._shogidb2_download_stats_text(stats)}\n")
-        self._finish_download_worker("shogidb2")
+        self._finish_download_worker("shogidb2", failed=bool(stats.failed or stats.page_load_errors))
 
-    def _finish_download_worker(self, prefix: str) -> None:
+    def _finish_download_worker(self, prefix: str, *, failed: bool = False) -> None:
         if self.cancel_event.is_set():
             self._put_log(f"[{prefix}] stopped\n")
             self.log_queue.put(("done", "停止"))
+            return
+        if failed:
+            self._put_log(f"[{prefix}] done with failures\n")
+            self.log_queue.put(("done", "失敗あり"))
             return
         self._put_log(f"[{prefix}] done\n")
         self.log_queue.put(("done", "完了"))

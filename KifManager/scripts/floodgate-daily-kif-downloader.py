@@ -51,7 +51,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"skipped={stats.skipped} failed={stats.failed} bytes={stats.bytes_written} "
         f"output={stats.output_dir}"
     )
-    return 0
+    return 1 if stats.failed else 0
 
 
 if __name__ == "__main__":

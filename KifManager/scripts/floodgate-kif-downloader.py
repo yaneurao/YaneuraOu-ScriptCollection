@@ -33,7 +33,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("error: start_year must be less than or equal to end_year", file=sys.stderr)
         return 1
 
-    failed = False
+    failed = 0
     stats_list = []
     for year in range(args.start_year, end_year + 1):
         try:
@@ -47,13 +47,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         except (FloodgateDownloadError, OSError) as exc:
             print(f"error: {year}: {exc}", file=sys.stderr)
-            failed = True
+            failed += 1
             continue
         stats_list.append(stats)
 
         print(f"year={stats.year} skipped={stats.skipped} downloaded={stats.bytes_written} destination={stats.destination}")
 
-    print(f"completed={len(stats_list)} failed={int(failed)}")
+    print(f"completed={len(stats_list)} failed={failed}")
     return 1 if failed else 0
 
 
