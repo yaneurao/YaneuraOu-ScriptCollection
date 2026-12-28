@@ -20,6 +20,7 @@ from CsaSafety import iter_csa_statements
 
 
 FLOODGATE_TOP_URL = "https://wdoor.c.u-tokyo.ac.jp/shogi/"
+FLOODGATE_ARCHIVE_PAGE_URL = urljoin(FLOODGATE_TOP_URL, "docs/archive/")
 FLOODGATE_DAILY_BASE_URL = "https://wdoor.c.u-tokyo.ac.jp/shogi/x/"
 FLOODGATE_TODAY_URL = "https://wdoor.c.u-tokyo.ac.jp/shogi/x/today/"
 USER_AGENT = "YaneuraOu-KifManager-Floodgate-Kif-Downloader/1.0"
@@ -286,14 +287,14 @@ def decode_text(data: bytes) -> str:
 def find_archive_url(year: int, *, timeout: float = 60.0) -> str:
     year = validate_year(year)
     expected_name = f"wdoor{year}.7z"
-    html = decode_text(fetch_bytes(FLOODGATE_TOP_URL, timeout))
+    html = decode_text(fetch_bytes(FLOODGATE_ARCHIVE_PAGE_URL, timeout))
 
     parser = LinkExtractor()
     parser.feed(html)
     for href in parser.hrefs:
         filename = unquote(Path(urlparse(href).path).name)
         if filename == expected_name:
-            return urljoin(FLOODGATE_TOP_URL, href)
+            return urljoin(FLOODGATE_ARCHIVE_PAGE_URL, href)
 
     direct_url = urljoin(FLOODGATE_TOP_URL, f"archive/{expected_name}")
     if re.search(rf'href=["\'][^"\']*{re.escape(expected_name)}["\']', html, re.IGNORECASE):
