@@ -6,6 +6,7 @@ import contextlib
 import gc
 import html
 import itertools
+import io
 import math
 import os
 import re
@@ -21,7 +22,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Iterable, Sequence, TypeVar
+from typing import BinaryIO, Iterable, Iterator, Sequence, TypeVar
 
 import cshogi
 from cshogi import CSA, KIF
@@ -218,13 +219,41 @@ class DateFilter:
     end_datetime: datetime | None = None
 
 
+@contextlib.contextmanager
+def open_kifu_bytes(path: Path) -> Iterator[BinaryIO]:
+    """WCSC6のMacBinary形式では、128バイトのヘッダーに続くデータフォークだけを読む。"""
+    with path.open("rb") as file:
+        if path.suffix.lower() not in SUPPORTED_SUFFIXES or not file.peek(1).startswith(b"\0"):
+            yield file
+            return
+        header = file.read(128)
+        if not (len(header) == 128 and 1 <= header[1] <= 63 and header[65:69] == b"TEXT"
+                and header[74] == header[82] == 0):
+            file.seek(0)
+            yield file
+            return
+        size = int.from_bytes(header[83:87], "big")
+        if size > os.fstat(file.fileno()).st_size - 128:
+            raise ParseError(f"truncated MacBinary data fork: {path}")
+        data = file.read(size)
+        if len(data) != size:
+            raise OSError(f"short read of MacBinary data fork: {path}")
+        with io.BytesIO(data.replace(b"\r\n", b"\n").replace(b"\r", b"\n")) as body:
+            yield body
+
+
 def read_text(path: Path) -> str:
-    for encoding in ("utf-8-sig", "utf-8", "cp932", "shift_jis"):
+    with open_kifu_bytes(path) as file:
+        data = file.read()
+    for encoding in ("utf-8-sig", "cp932", "shift_jis"):
         try:
-            return path.read_text(encoding=encoding)
+            text = data.decode(encoding)
+            break
         except UnicodeDecodeError:
             pass
-    return path.read_text(encoding="utf-8", errors="replace")
+    else:
+        text = data.decode("utf-8", errors="replace")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def decode_http_body(data: bytes, content_type: str | None = None) -> str:
@@ -1076,7 +1105,7 @@ def csa_event_title(lines: Iterable[str]) -> str:
 
 
 def denryu_header_contains_final(path: Path) -> bool:
-    with path.open("rb") as file:
+    with open_kifu_bytes(path) as file:
         if path.suffix.lower() in {".csa", ".csv"}:
             return any(denryu_final_event(csa_event_title(decode_lines(section)))
                        for section in iter_csa_sections(file))
@@ -1294,7 +1323,7 @@ def read_csa_header(
     require_ratings: bool = True,
     require_date: bool = True,
 ) -> CsaHeader:
-    with path.open("rb") as f:
+    with open_kifu_bytes(path) as f:
         sections = iter_csa_sections(f)
         return scan_csa_header_lines(
             decode_lines(next(sections, ())),
@@ -1306,7 +1335,7 @@ def read_csa_header(
 
 def iter_csa_headers(path: Path, *, require_date: bool = True) -> Iterable[CsaHeader]:
     """Read each game's header while skipping its move lines without decoding them."""
-    with path.open("rb") as file:
+    with open_kifu_bytes(path) as file:
         for section in iter_csa_sections(file):
             yield scan_csa_header_lines(decode_lines(section), require_date=require_date)
 
@@ -1450,7 +1479,7 @@ def should_skip_by_csa_header(
 
 
 def csa_has_multiple_games(path: Path) -> bool:
-    with path.open("rb") as file:
+    with open_kifu_bytes(path) as file:
         return next(itertools.islice(iter_csa_sections(file), 1, 2), None) is not None
 
 
