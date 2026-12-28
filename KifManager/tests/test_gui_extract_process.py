@@ -202,6 +202,52 @@ class ExtractProcessTests(unittest.TestCase):
         self.assertEqual(instance.log_queue.qsize(), 50)
         instance.after.assert_called_once_with(100, instance._poll_log_queue)
 
+    def test_close_after_process_exit_prevents_pending_publication(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / "result.txt"
+            output.write_text("previous")
+            instance = self.instance()
+            instance.running = True
+            instance._save_settings = Mock()
+            instance.destroy = Mock()
+            process = Mock()
+            process.poll.return_value = 0
+            process.stdout = Mock()
+            process.stdout.__iter__ = Mock(return_value=iter(["KIF_MANAGER_RESULT {}\n"]))
+
+            def finish(*args, **kwargs):
+                (kwargs["cwd"] / output.name).write_text("new")
+                return process
+
+            def close_before_publish():
+                if not instance.closing:
+                    manager.KifManager._on_close(instance)
+                return 0
+
+            process.wait.side_effect = close_before_publish
+            with patch.object(manager.subprocess, "Popen", side_effect=finish), \
+                 patch.object(manager.messagebox, "askyesno", return_value=True):
+                with self.assertRaises(manager.ExtractionCancelled):
+                    manager.KifManager._run_extract_process(instance, {
+                        "input_dir": directory, "output_path": str(output),
+                    }, "test")
+            self.assertEqual(output.read_text(), "previous")
+            self.assertEqual(list(root.iterdir()), [output])
+            self.assertIsNone(instance.extract_process)
+
+    def test_close_handles_process_exiting_during_termination(self):
+        instance = self.instance()
+        instance.running = True
+        instance._save_settings = Mock()
+        instance.destroy = Mock()
+        instance.extract_process = Mock()
+        instance.extract_process.poll.side_effect = [None, 0]
+        instance.extract_process.terminate.side_effect = ProcessLookupError()
+        with patch.object(manager.messagebox, "askyesno", return_value=True):
+            manager.KifManager._on_close(instance)
+        instance.destroy.assert_called_once_with()
+
     def test_close_terminates_running_extraction(self):
         process = Mock()
         process.poll.return_value = None

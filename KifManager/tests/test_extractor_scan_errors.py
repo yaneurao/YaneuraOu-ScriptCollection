@@ -1,4 +1,4 @@
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import os
 import sys
 import tempfile
@@ -13,6 +13,18 @@ import kif_extractor_common as extractor
 
 
 class ExtractorScanErrorsTest(unittest.TestCase):
+    def test_windows_extraction_paths_support_drive_and_unc_without_double_prefix(self):
+        for original, expected in (
+            (r"C:\book\tmp", r"\\?\C:\book\tmp"),
+            (r"\\server\share\book", r"\\?\UNC\server\share\book"),
+            (r"\\?\C:\book\tmp", r"\\?\C:\book\tmp"),
+        ):
+            with self.subTest(original=original), patch.object(extractor, "os") as windows, \
+                    patch.object(extractor, "Path", PureWindowsPath):
+                windows.name = "nt"
+                windows.path.abspath.return_value = original
+                self.assertEqual(str(extractor.extraction_path(PureWindowsPath(original))), expected)
+
     def test_truncated_floodgate14_table_is_not_used_or_cached(self):
         truncated = ('<table class="player-rating"><tr><td>Alice</td><td>4000</td></tr>'
                      '<tr><td>Bob</td><td>')

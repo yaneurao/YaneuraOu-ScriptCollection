@@ -63,7 +63,7 @@ from denryu_kif_downloader_core import (  # noqa: E402
     fallback_denryu_tournament_options,
     fetch_denryu_tournament_options,
 )
-from kif_extractor_common import Stats, parse_date_value, run_extractor  # noqa: E402
+from kif_extractor_common import Stats, extraction_path, parse_date_value, run_extractor  # noqa: E402
 from wcsc_kif_downloader_core import (  # noqa: E402
     DownloadError,
     WcscDownloadJob,
@@ -80,6 +80,17 @@ from shogidb2_kif_downloader import (  # noqa: E402
     fetch_shogidb2_tournament_options,
     normalize_tournament_url,
 )
+
+
+def terminate_extraction(process: subprocess.Popen | None) -> None:
+    if process is None or process.poll() is not None:
+        return
+    try:
+        process.terminate()
+    except OSError:
+        # poll() と terminate() の間に正常終了する場合がある。
+        if process.poll() is None:
+            raise
 
 
 def parse_download_interval(value: str) -> float:
@@ -1999,12 +2010,7 @@ class KifManager(tk.Tk):
                     self._put_log("[KIF Manager] 抽出は既に完了しています。\n")
                     return
                 self.cancel_event.set()
-                if self.extract_process is not None and self.extract_process.poll() is None:
-                    try:
-                        self.extract_process.terminate()
-                    except OSError:
-                        if self.extract_process.poll() is None:
-                            raise
+                terminate_extraction(self.extract_process)
         else:
             self.cancel_event.set()
         self.status.set("停止要求中")
@@ -2119,7 +2125,8 @@ class KifManager(tk.Tk):
         self._clear_log()
         self.status.set("実行中")
 
-        worker = threading.Thread(target=self._worker, args=(jobs,), daemon=True)
+        # ウィンドウを閉じても、子プロセスの回収と一時フォルダの削除を完了させる。
+        worker = threading.Thread(target=self._worker, args=(jobs,), daemon=False)
         worker.start()
 
     def _start_floodgate_download(self, jobs: list[FloodgateDownloadJob]) -> None:
@@ -2294,7 +2301,7 @@ class KifManager(tk.Tk):
         for key in ('input_dir', 'output_path', 'both_player_list', 'either_player_list'):
             if options.get(key) is not None:
                 options[key] = str(Path(options[key]).absolute())
-        output = Path(options['output_path'])
+        output = extraction_path(Path(options['output_path']))
         output.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix='.kif-extract-', dir=output.parent) as directory:
             staged = Path(directory) / output.name
@@ -2329,15 +2336,14 @@ class KifManager(tk.Tk):
             if result != 0 or stats is None:
                 raise RuntimeError(f'棋譜抽出プロセスが終了しました (code={result})')
             with self.extract_process_lock:
-                if self.cancel_event.is_set():
+                if self.closing or self.cancel_event.is_set():
                     raise ExtractionCancelled()
                 os.replace(staged, output)
                 self.extract_published = True
             return stats
         finally:
-            if process.poll() is None:
-                process.terminate()
-                process.wait()
+            terminate_extraction(process)
+            process.wait()
             if process.stdout is not None:
                 process.stdout.close()
             with self.extract_process_lock:
@@ -2716,8 +2722,7 @@ class KifManager(tk.Tk):
                 return
         with self.extract_process_lock:
             self.closing = True
-            if self.extract_process is not None and self.extract_process.poll() is None:
-                self.extract_process.terminate()
+            terminate_extraction(self.extract_process)
         self._save_settings()
         self.destroy()
 

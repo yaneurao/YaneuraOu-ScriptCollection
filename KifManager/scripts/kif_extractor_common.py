@@ -451,6 +451,18 @@ def archive_parent_context(input_dir: Path) -> list[str]:
     return context
 
 
+def extraction_path(path: Path) -> Path:
+    """Windowsでは親プロセスによるキャンセル後の再帰削除にも長いパスを使う。"""
+    if os.name != "nt":
+        return path
+    absolute = os.path.abspath(path)
+    if absolute.startswith("\\\\?\\"):
+        return Path(absolute)
+    if absolute.startswith("\\\\"):
+        return Path("\\\\?\\UNC\\" + absolute[2:])
+    return Path("\\\\?\\" + absolute)
+
+
 @contextlib.contextmanager
 def extracted_archive_roots(
     input_dir: Path,
@@ -484,20 +496,10 @@ def extracted_archive_roots(
         yield []
         return
 
-    tmp_root = Path.cwd() / "tmp"
+    tmp_root = extraction_path(Path.cwd() / "tmp")
     tmp_root_exists = tmp_root.exists()
     tmp_root.mkdir(parents=True, exist_ok=True)
     work_dir = Path(tempfile.mkdtemp(prefix="kif-extractor-archives-", dir=tmp_root))
-    # WindowsのMAX_PATHを超えるアーカイブ内の棋譜名も、走査・削除まで同じパスで扱う。
-    if os.name == "nt":
-        absolute = str(work_dir.absolute())
-        if absolute.startswith("\\\\?\\"):
-            pass
-        elif absolute.startswith("\\\\"):
-            absolute = "\\\\?\\UNC\\" + absolute[2:]
-        else:
-            absolute = "\\\\?\\" + absolute
-        work_dir = Path(absolute)
     (work_dir / ARCHIVE_WORKDIR_MARKER).touch()
 
     roots: list[Path] = []
