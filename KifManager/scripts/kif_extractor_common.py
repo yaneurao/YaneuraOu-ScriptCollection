@@ -1633,24 +1633,39 @@ def parse_csa(
     records: list[GameRecord] = []
     skipped_error: ParseError | None = None
     for index, game_lines in enumerate(sections):
-        # cshogi rejects the entire input on one malformed statement. Keep each
-        # game's moves, header and evaluation comments together even on failure.
+        # WCSC7の一部の棋譜は先頭が壊れ、初手の前に消費時間が現れる。
+        # ネイティブのCSAパーサーが異常終了し得るため、呼び出す前に検査する。
+        ended = has_move = has_position = False
+        error = None
+        for raw_line in game_lines:
+            line = raw_line.strip()
+            if "\x00" in line:
+                error = "NUL in CSA input"
+                break
+            if line.startswith("%"):
+                ended = True
+            elif line.startswith(("PI", "P1", "P+", "P-")):
+                has_position = True
+            elif CSA_MOVE_LINE_RE.match(line):
+                if not has_position:
+                    error = "missing CSA initial position"
+                    break
+                if ended:
+                    error = "CSA move after game end"
+                    break
+                has_move = True
+            elif not has_move and line.startswith("T"):
+                error = "time before first CSA move"
+                break
+        if error:
+            skipped_error = skipped_error or ParseError(f"{error} in game {index + 1}: {path}")
+            continue
+        if not has_move:
+            continue
         try:
             parsed, = CSA.Parser.parse_str(remove_pre_move_eval_comments("\n".join(game_lines) + "\n"))
         except ValueError as exc:
             skipped_error = skipped_error or ParseError(f"invalid CSA game {index + 1}: {path}: {exc}")
-            continue
-        ended = False
-        move_after_end = False
-        for raw_line in game_lines:
-            line = raw_line.strip()
-            if line.startswith('%'):
-                ended = True
-            elif ended and CSA_MOVE_LINE_RE.match(line):
-                move_after_end = True
-                break
-        if move_after_end:
-            skipped_error = skipped_error or ParseError(f"CSA move after game end in game {index + 1}: {path}")
             continue
         if any(move == cshogi.MOVE_NONE for move in parsed.moves):
             skipped_error = skipped_error or ParseError(f"invalid CSA move in game {index + 1}: {path}")

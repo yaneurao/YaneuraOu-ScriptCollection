@@ -47,6 +47,20 @@ class MultipleCsaGamesTest(unittest.TestCase):
                                                         min_rating=3800, require_rating=True)
                         self.assertEqual(stats.selected, expected)
 
+    def test_damaged_game_is_rejected_before_native_parser(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "game.csa"
+            for prefix in ("'broken\x00\x00\n", "PI,+,T0,", "N+A,N-B,+,"):
+                with self.subTest(prefix=prefix):
+                    source.write_text(prefix + "+7776FU,T1,%TORYO\n")
+                    with patch.object(extractor, "CSA") as parser:
+                        with self.assertRaises(extractor.ParseError):
+                            extractor.parse_csa(source)
+                        parser.Parser.parse_str.assert_not_called()
+                    source.write_text(source.read_text() + "/\n" +
+                                      self.make_game('Alice', 'Bob', 4000, 100, '+7776FU'))
+                    self.assertEqual([game.black for game in extractor.parse_csa(source)], ['Alice'])
+
     def test_unparsed_move_is_not_written_as_none(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
