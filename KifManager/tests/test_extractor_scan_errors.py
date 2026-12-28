@@ -156,6 +156,18 @@ class ExtractorScanErrorsTest(unittest.TestCase):
                 self.assertEqual(stats.selected, 1)
                 self.assertEqual(output.read_text().splitlines(), ['startpos moves 7g7f'])
 
+    def test_archive_work_dir_cannot_supply_tournament_stage_or_date(self):
+        # This random temporary name was previously read as lower division L2554.
+        work = Path('wcsc30/20250101/tmp/kif-extractor-archives-l2554_8o/0000')
+        game = work / 'wcsc36/F1/records/games/game.csa'
+        self.assertEqual(extractor.infer_wcsc_stage(game), 'F')
+        self.assertEqual(extractor.infer_wcsc_event_key(game), 'wcsc36')
+        self.assertEqual(extractor.infer_year_from_path(game, 'wcsc'), 2026)
+        self.assertIsNone(extractor.infer_game_date_from_path(game))
+        self.assertIsNone(extractor.infer_year_from_path(game, 'floodgate'))
+        self.assertIsNone(extractor.infer_wcsc_stage(work / 'wcsc36/game.csa'))
+        self.assertIsNone(extractor.infer_denryu_stage_from_path(Path('dr7prdf1') / work / 'game.csa'))
+
     def test_archive_preserves_final_stage_in_parent_folder(self):
         cases = [('wcsc', 'wcsc36', 'F1'), ('denryu', 'dr3_production', 'dr3prda')]
         for source_kind, tournament, final_folder in cases:

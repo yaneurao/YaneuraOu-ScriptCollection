@@ -826,8 +826,19 @@ def date_filter_passes(
     return True
 
 
+def source_path_parts(path: Path) -> tuple[str, ...]:
+    # 解凍先のランダム名や出力フォルダ名は大会名・予選/決勝・日付の根拠にしない。
+    # 連番の後ろに archive_parent_context と入力側の相対パスが保存されている。
+    parts = path.parts
+    for index, part in enumerate(parts):
+        if (part.startswith("kif-extractor-archives-") and index + 2 < len(parts)
+                and re.fullmatch(r"[0-9]{4,}", parts[index + 1])):
+            return parts[index + 2:]
+    return parts
+
+
 def infer_year_from_path(path: Path, source_kind: str) -> int | None:
-    parts = [part.lower() for part in path.parts]
+    parts = [part.lower() for part in source_path_parts(path)]
     if source_kind == "floodgate":
         for index in range(len(parts) - 1, -1, -1):
             part = parts[index]
@@ -871,20 +882,21 @@ def split_path_date(parts: Sequence[str], end_index: int) -> date | None:
 def infer_game_time_from_path(path: Path) -> tuple[date | None, datetime | None]:
     # The closest component with a date describes the game more specifically
     # than a dated ancestor. Keep the date and time from the same component.
-    for index in range(len(path.parts) - 1, -1, -1):
-        part = path.parts[index]
+    parts = source_path_parts(path)
+    for index in range(len(parts) - 1, -1, -1):
+        part = parts[index]
         timestamp = find_datetime_in_text(part)
         if timestamp is not None:
             return timestamp.date(), timestamp
         day = find_date_in_text(part)
         if day is not None:
             return day, None
-        day = split_path_date(path.parts, index)
+        day = split_path_date(parts, index)
         if day is not None:
             return day, None
 
     # Retain support for dates split across components, such as 2026/01/02.
-    text = "/".join(path.parts)
+    text = "/".join(parts)
     timestamp = find_datetime_in_text(text)
     if timestamp is not None:
         return timestamp.date(), timestamp
@@ -978,7 +990,7 @@ def make_date_from_parts(year_text: str, month_text: str, day_text: str) -> date
 
 
 def infer_wcsc_event_key(path: Path) -> str | None:
-    for part in (part.lower() for part in path.parts):
+    for part in (part.lower() for part in source_path_parts(path)):
         if part == "wcso1" or part.startswith("wcso1_"):
             return "wcso1"
         match = re.search(r"wcsc(\d+)", part)
@@ -988,7 +1000,7 @@ def infer_wcsc_event_key(path: Path) -> str | None:
 
 
 def infer_wcsc_stage(path: Path) -> str | None:
-    for part in (part.lower() for part in path.parts):
+    for part in (part.lower() for part in source_path_parts(path)):
         if part in {"final", "finals"}:
             return "F"
         if part in {"upper", "upper_division", "upper-division"}:
@@ -996,18 +1008,18 @@ def infer_wcsc_stage(path: Path) -> str | None:
         if part in {"lower", "lower_division", "lower-division"}:
             return "L"
 
-    text = "/".join(path.with_suffix("").parts).upper()
+    text = "/".join(source_path_parts(path.with_suffix(""))).upper()
     match = re.search(r"(?:^|[+_/\-])([FUL])\d+(?:$|[+_/\-.])", text)
     return match.group(1) if match else None
 
 
 def infer_denryu_event_key(path: Path) -> str | None:
-    for part in (part.lower() for part in path.parts):
+    for part in (part.lower() for part in source_path_parts(path)):
         match = re.fullmatch(r"dr(\d+)_(?:production|prd)", part)
         if match:
             return f"dr{int(match.group(1))}_production"
 
-    text = "/".join(part.lower() for part in path.parts)
+    text = "/".join(part.lower() for part in source_path_parts(path))
     match = re.search(r"dr(\d+)(?:prd|prod)\+", text)
     if match:
         return f"dr{int(match.group(1))}_production"
@@ -1015,7 +1027,7 @@ def infer_denryu_event_key(path: Path) -> str | None:
 
 
 def infer_denryu_stage_from_path(path: Path) -> str | None:
-    text = "/".join(path.with_suffix("").parts).lower()
+    text = "/".join(source_path_parts(path.with_suffix(""))).lower()
 
     if re.search(r"(?:^|[+_/\-])sr2pa(?:$|[+_/\-.])", text):
         return "F"
