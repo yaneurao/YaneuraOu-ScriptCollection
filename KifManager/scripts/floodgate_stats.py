@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import argparse
+import itertools
 from dataclasses import dataclass, field
 from pathlib import Path
 import sys
-from typing import Sequence
+from typing import Iterable, Sequence
 
 import cshogi
 
@@ -143,6 +144,10 @@ def opponent(side: int | None) -> int | None:
 
 
 def game_result_from_token(token: str, side_to_move: int | None) -> tuple[int | None, bool]:
+    if token == "%+ILLEGAL_ACTION":
+        return cshogi.WHITE, False
+    if token == "%-ILLEGAL_ACTION":
+        return cshogi.BLACK, False
     if token in DRAW_RESULTS:
         return None, True
     if token in WIN_BY_OPPONENT_OF_SIDE_TO_MOVE_RESULTS:
@@ -154,7 +159,7 @@ def game_result_from_token(token: str, side_to_move: int | None) -> tuple[int | 
     raise ParseError(f"unsupported result: {token}")
 
 
-def parse_csa_game_summary(path: Path) -> CsaGameSummary:
+def parse_csa_section(lines: Iterable[str]) -> CsaGameSummary:
     black = ""
     white = ""
     side_to_move: int | None = cshogi.BLACK
@@ -162,38 +167,51 @@ def parse_csa_game_summary(path: Path) -> CsaGameSummary:
     draw = False
     saw_result = False
 
-    with path.open("rb") as file:
-        for raw_line in decode_lines(file):
-            line = raw_line.strip()
-            if not line:
-                continue
-
-            if match := CSA_BLACK_NAME_RE.match(line):
-                black = match.group(1).strip()
-                continue
-            if match := CSA_WHITE_NAME_RE.match(line):
-                white = match.group(1).strip()
-                continue
-            if line == "+":
-                side_to_move = cshogi.BLACK
-                continue
-            if line == "-":
-                side_to_move = cshogi.WHITE
-                continue
-            if match := CSA_MOVE_LINE_RE.match(line):
-                moved_side = cshogi.BLACK if match.group(1) == "+" else cshogi.WHITE
-                side_to_move = opponent(moved_side)
-                continue
-            if token := result_token(line):
-                winner, draw = game_result_from_token(token, side_to_move)
-                saw_result = True
-                break
+    for line in lines:
+        if match := CSA_BLACK_NAME_RE.match(line):
+            black = match.group(1).strip()
+            continue
+        if match := CSA_WHITE_NAME_RE.match(line):
+            white = match.group(1).strip()
+            continue
+        if line == "+":
+            side_to_move = cshogi.BLACK
+            continue
+        if line == "-":
+            side_to_move = cshogi.WHITE
+            continue
+        if match := CSA_MOVE_LINE_RE.match(line):
+            moved_side = cshogi.BLACK if match.group(1) == "+" else cshogi.WHITE
+            side_to_move = opponent(moved_side)
+            continue
+        if token := result_token(line):
+            winner, draw = game_result_from_token(token, side_to_move)
+            saw_result = True
+            break
 
     if not black or not white:
-        raise ParseError(f"missing player name: {path}")
+        raise ParseError("missing player name")
     if not saw_result:
-        raise ParseError(f"missing game result: {path}")
+        raise ParseError("missing game result")
     return CsaGameSummary(black=black, white=white, winner=winner, draw=draw)
+
+
+def iter_game_summaries(path: Path, stats: PlayerStats | AllPlayerStats) -> Iterable[CsaGameSummary]:
+    # 「/」ごとに対局を独立して扱い、欠けた名前や終局行を別の局から補わない。
+    found = False
+    with path.open("rb") as file:
+        lines = (line.strip() for line in decode_lines(file))
+        statements = (line for line in lines if line and not line.startswith("'"))
+        for separator, section in itertools.groupby(statements, key=lambda line: line == "/"):
+            if separator:
+                continue
+            found = True
+            try:
+                yield parse_csa_section(section)
+            except ParseError:
+                stats.skipped_parse += 1
+    if not found:
+        stats.skipped_parse += 1
 
 
 def log_player_progress(index: int, total: int, stats: PlayerStats, progress_interval: int) -> None:
@@ -230,23 +248,17 @@ def collect_player_stats(
 
     for index, path in enumerate(paths, start=1):
         stats.scanned_files += 1
-        try:
-            game = parse_csa_game_summary(path)
-        except Exception:
-            stats.skipped_parse += 1
-            log_player_progress(index, len(paths), stats, progress_interval)
-            continue
-
-        stats.parsed_games += 1
-        matched = False
-        if player_matches(game.black, player, contains=contains):
-            add_result(stats.black, game)
-            matched = True
-        if player_matches(game.white, player, contains=contains):
-            add_reverse_result(stats.white, game)
-            matched = True
-        if matched:
-            stats.matched_games += 1
+        for game in iter_game_summaries(path, stats):
+            stats.parsed_games += 1
+            matched = False
+            if player_matches(game.black, player, contains=contains):
+                add_result(stats.black, game)
+                matched = True
+            if player_matches(game.white, player, contains=contains):
+                add_reverse_result(stats.white, game)
+                matched = True
+            if matched:
+                stats.matched_games += 1
         log_player_progress(index, len(paths), stats, progress_interval)
 
     return stats
@@ -271,16 +283,10 @@ def collect_all_player_stats(
 
     for index, path in enumerate(paths, start=1):
         stats.scanned_files += 1
-        try:
-            game = parse_csa_game_summary(path)
-        except Exception:
-            stats.skipped_parse += 1
-            log_all_players_progress(index, len(paths), stats, progress_interval)
-            continue
-
-        stats.parsed_games += 1
-        add_result(get_player_entry(stats, game.black).stats.black, game)
-        add_reverse_result(get_player_entry(stats, game.white).stats.white, game)
+        for game in iter_game_summaries(path, stats):
+            stats.parsed_games += 1
+            add_result(get_player_entry(stats, game.black).stats.black, game)
+            add_reverse_result(get_player_entry(stats, game.white).stats.white, game)
         log_all_players_progress(index, len(paths), stats, progress_interval)
 
     return stats
