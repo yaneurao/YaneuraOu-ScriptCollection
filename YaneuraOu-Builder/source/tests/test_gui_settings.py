@@ -65,6 +65,16 @@ class GuiSettingsTest(unittest.TestCase):
             self.assertTrue(text.tag_cget(tag, 'background'))
         self.assertEqual(text.tag_names('5.0'), ())
 
+    def test_shogizone_password_toggle_preserves_value(self):
+        gui = self.gui
+        gui.shogizone_password_var.set('secret')
+        entry = gui.shogizone_password_entry
+        self.assertEqual(entry.cget('show'), '*')
+        for expected in ('', '*'):
+            gui.password_toggle_button.invoke()
+            self.assertEqual(entry.cget('show'), expected)
+            self.assertEqual(entry.get(), 'secret')
+
     def test_shogizone_settings_persist_outside_recipe(self):
         gui = self.gui
         gui.shogizone_url_var.set('https://zone.example')
@@ -328,7 +338,7 @@ class GuiSettingsTest(unittest.TestCase):
     def test_shogizone_upload_fields_are_preset_specific(self):
         gui = self.gui
         self.assertEqual([gui.notebook.tab(tab, 'text') for tab in gui.notebook.tabs()],
-                         ['Recipe', 'Logs', 'ShogiZone', 'Macros'])
+                         ['Recipe', 'Macros', 'ShogiZone', 'Logs'])
         gui.shogizone_engine_name_var.set('Engine One')
         gui.shogizone_auto_upload_var.set(True)
         gui.preset_var.set('yo-material')

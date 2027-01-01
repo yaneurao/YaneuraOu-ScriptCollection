@@ -409,9 +409,9 @@ class BuildGui(tk.Tk):
         self.paths_tab = ttk.Frame(self.notebook, padding=10)
 
         self.notebook.add(self.recipe_tab, text="Recipe")
-        self.notebook.add(self.log_tab, text="Logs")
-        self.notebook.add(self.shogizone_tab, text="ShogiZone")
         self.notebook.add(self.paths_tab, text="Macros")
+        self.notebook.add(self.shogizone_tab, text="ShogiZone")
+        self.notebook.add(self.log_tab, text="Logs")
 
         self._build_recipe_tab()
         self._build_log_tab()
@@ -563,9 +563,20 @@ class BuildGui(tk.Tk):
         self.shogizone_password_var = tk.StringVar(value=str(self.gui_settings.get("shogizone_password", "")))
         self._entry(tab, 0, "Server URL", self.shogizone_url_var, width=72)
         ttk.Label(tab, text="Upload password").grid(row=1, column=0, sticky="w", padx=(0, 8), pady=4)
-        ttk.Entry(tab, textvariable=self.shogizone_password_var, show="*", width=40).grid(row=1, column=1, sticky="w", pady=4)
+        password_row = ttk.Frame(tab)
+        password_row.grid(row=1, column=1, sticky="w", pady=4)
+        self.shogizone_password_entry = ttk.Entry(password_row, textvariable=self.shogizone_password_var, show="*", width=40)
+        self.shogizone_password_entry.pack(side="left")
+        self.password_toggle_button = ttk.Button(
+            password_row, text="🔍", width=3, command=self._toggle_shogizone_password
+        )
+        self.password_toggle_button.pack(side="left", padx=(4, 0))
         self.connection_test_button = ttk.Button(tab, text="Test connection", command=self._test_shogizone_connection)
         self.connection_test_button.grid(row=2, column=0, columnspan=2, sticky="w", pady=(10, 4))
+
+    def _toggle_shogizone_password(self) -> None:
+        entry = self.shogizone_password_entry
+        entry.configure(show="" if entry.cget("show") else "*")
 
     def _test_shogizone_connection(self) -> None:
         if self.run_active:
