@@ -44,7 +44,8 @@ PLATFORM_LABEL_TO_KEY = {
 PLATFORM_KEY_TO_LABEL = {value: key for key, value in PLATFORM_LABEL_TO_KEY.items()}
 PLATFORM_LABELS = tuple(PLATFORM_LABEL_TO_KEY.keys())
 BUILD_TARGET = "tournament"
-FIXED_BUILD_JOBS = 8
+DEFAULT_BUILD_JOBS = 8
+MAX_BUILD_JOBS = 2**31 - 1
 COMPILER_OPTIONS = (WINARM_CROSS_COMPILER, "clang++", "g++", "x86_64-w64-mingw32-g++-posix")
 SPSA_MODES = ("none", "tune", "apply")
 DEFAULT_MSYS2_ROOT = r"C:\msys64"
@@ -225,6 +226,9 @@ class BuildGui(tk.Tk):
         self.title("YO-Build")
 
         self.gui_settings, self.startup_messages = load_gui_settings()
+        saved_jobs = self.gui_settings.get("build_jobs")
+        self.build_jobs = saved_jobs if type(saved_jobs) is int and 1 <= saved_jobs <= MAX_BUILD_JOBS else DEFAULT_BUILD_JOBS
+        self.build_jobs_var = tk.StringVar(self, value=str(self.build_jobs))
         self.geometry(NORMAL_WINDOW_GEOMETRY)
         self.minsize(*NORMAL_WINDOW_MINSIZE)
         self.user_presets = self._load_user_presets(self.gui_settings.get("presets"))
@@ -347,6 +351,15 @@ class BuildGui(tk.Tk):
         self.user_presets[name] = deepcopy(recipe)
         return True
 
+    def _read_build_jobs(self, *, strict: bool = False) -> int:
+        # Allow a temporarily empty field while switching presets without losing edits.
+        text = self.build_jobs_var.get().strip()
+        if text.isascii() and text.isdigit() and len(text) <= 10 and 1 <= int(text) <= MAX_BUILD_JOBS:
+            self.build_jobs = int(text)
+        elif strict:
+            raise ValueError(f"Jobs (-j) must be an integer between 1 and {MAX_BUILD_JOBS}.")
+        return self.build_jobs
+
     def _save_gui_settings(self, *, update_current_preset: bool = True) -> bool:
         if update_current_preset:
             if not self._save_current_preset_from_form():
@@ -355,6 +368,7 @@ class BuildGui(tk.Tk):
             "schema_version": GUI_SETTINGS_VERSION,
             "current_preset": self.current_preset_name,
             "preset_order": list(self.preset_order),
+            "build_jobs": self._read_build_jobs(),
             "shogizone_url": self.shogizone_url_var.get(),
             "shogizone_password": self.shogizone_password_var.get(),
             "path_aliases": [{"name": name.get().strip(), "path": path.get().strip()} for name, path in self.path_alias_rows],
@@ -370,6 +384,11 @@ class BuildGui(tk.Tk):
     def _on_close(self) -> None:
         if self.run_active and self.run_mode == "connection_test":
             messagebox.showinfo("ShogiZone", "Wait for the connection test to finish before closing.")
+            return
+        try:
+            self._read_build_jobs(strict=True)
+        except ValueError as exc:
+            messagebox.showerror("Settings", str(exc))
             return
         if self._read_recipe_from_form_silent() is None:
             messagebox.showerror("Settings", "Settings could not be saved. Check the quotation marks in the flags fields.")
@@ -527,6 +546,10 @@ class BuildGui(tk.Tk):
         self.open_build_button.pack(side="left", padx=(0, 6))
         self.run_direct_button = ttk.Button(build_actions, text="Run Direct", command=self._run_scripts_direct)
         self.run_direct_button.pack(side="left")
+        ttk.Label(build_actions, text="Jobs (-j)").pack(side="left", padx=(16, 4))
+        ttk.Spinbox(build_actions, textvariable=self.build_jobs_var, from_=1, to=MAX_BUILD_JOBS,
+                    width=6).pack(side="left")
+        ttk.Label(build_actions, text="(all presets)").pack(side="left", padx=(4, 0))
         ttk.Label(top, text="Right-click a Release settings text field to copy its value between presets.").grid(row=2, column=0, sticky="w", pady=(4, 0))
 
         self.settings_tabs = ttk.Notebook(self.recipe_tab)
@@ -1166,7 +1189,7 @@ class BuildGui(tk.Tk):
             "variants": [{"name": "Git", "extra_cppflags": [], "enabled": True}],
             "target": BUILD_TARGET,
             "compiler": str(recipe.get("compiler", "clang++")),
-            "jobs": FIXED_BUILD_JOBS,
+            "jobs": self._read_build_jobs(),
             "engine_name": str(recipe.get("engine_name", "YaneuraOu")),
             "common_cppflags": list(recipe.get("common_cppflags", [])),
             "material_level": recipe.get("material_level"),
@@ -1364,6 +1387,7 @@ class BuildGui(tk.Tk):
 
     def _read_recipe_from_form(self) -> dict[str, Any] | None:
         try:
+            self._read_build_jobs(strict=True)
             if self.form_recipe_kind == "bookminer_cpp":
                 recipe = self._bookminer_cpp_recipe_from_form()
             else:
@@ -1381,6 +1405,7 @@ class BuildGui(tk.Tk):
         return {
             "schema_version": 1,
             "kind": kind,
+            "jobs": self._read_build_jobs(),
             "name": name,
             "run_root": _normalized_run_root_text(
                 self.run_root_var.get().strip() or str(self.yobuild_root / "runs"),
@@ -1439,7 +1464,6 @@ class BuildGui(tk.Tk):
                 "variants": variants,
                 "target": BUILD_TARGET,
                 "compiler": (_required(self.release_compiler_var.get(), "Compiler") if validate else self.release_compiler_var.get().strip()),
-                "jobs": FIXED_BUILD_JOBS,
                 "engine_name": self.release_engine_name_var.get().strip() or "YaneuraOu",
                 "common_cppflags": _split_words(self.release_common_flags_var.get()),
                 "msys2_root": self.msys2_root_var.get().strip() or DEFAULT_MSYS2_ROOT,
@@ -1477,7 +1501,6 @@ class BuildGui(tk.Tk):
                 "common_cppflags": _split_words(self.release_common_flags_var.get()),
                 "platforms": [platform_name],
                 "compiler": self.release_compiler_var.get().strip(),
-                "jobs": FIXED_BUILD_JOBS,
                 "msys2_root": self.msys2_root_var.get().strip() or DEFAULT_MSYS2_ROOT,
                 "cpus": {**self.cpu_selections, platform_name: selected_cpus},
             }

@@ -23,6 +23,38 @@ class GuiSettingsTest(unittest.TestCase):
         self.gui.withdraw()
         self.addCleanup(self.gui.destroy)
 
+    def test_build_jobs_shared_across_presets_and_restarts(self):
+        gui = self.gui
+        self.assertEqual(gui.build_jobs_var.get(), '8')
+        gui.build_jobs_var.set('16')
+        for preset in ('release-all', 'bookminer-cpp'):
+            gui.preset_var.set(preset)
+            gui._select_preset()
+            gui.run_root_var.set(str(Path(self.tmp.name) / 'runs'))
+            self.assertEqual(gui.build_jobs_var.get(), '16')
+            with patch.object(app.messagebox, 'showerror', side_effect=AssertionError):
+                run = gui._write_scripts(show_message=False)
+            self.assertIsNotNone(run)
+            self.assertEqual(gui.build_recipe['jobs'], 16)
+            for script in (run / 'scripts').iterdir():
+                self.assertIn(' -j16 ', script.read_text(encoding='utf8'))
+        restored = app.BuildGui(gui.yobuild_root)
+        self.addCleanup(restored.destroy)
+        self.assertEqual(restored.build_jobs_var.get(), '16')
+
+    def test_invalid_build_jobs_do_not_overwrite_saved_value(self):
+        gui = self.gui
+        gui.build_jobs_var.set('12')
+        gui._save_gui_settings()
+        for value in ('', '0', '-1', '1.5', '2 -k'):
+            gui.build_jobs_var.set(value)
+            with patch.object(app.messagebox, 'showerror') as error:
+                gui._create_plan_from_form()
+                self.assertFalse(gui.plan)
+                self.assertIn('Jobs (-j)', error.call_args.args[1])
+            gui._save_gui_settings()
+            self.assertEqual(app.load_gui_settings()[0]['build_jobs'], 12)
+
     def test_build_log_highlights_status_without_mislabeling_output(self):
         text = self.gui.log_text
         text.delete('1.0', 'end')
